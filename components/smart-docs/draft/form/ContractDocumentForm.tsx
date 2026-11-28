@@ -2557,10 +2557,13 @@ export function ContractDocumentForm({
   const handleFclTypeChange = (val: string) => {
     markDirty();
     setFclType(val);
-    setErrors((prev) => ({ ...prev, fclType: '', fclQty: '', fclCapacity: '', mtQty: '' }));
+    setErrors((prev) => ({ ...prev, fclType: '', fclQty: '', fclCapacity: '', mtQty: '', bagQty: '' }));
     if (!isFclType(val)) {
       setFclQty('');
       setFclCapacity('');
+    } else {
+      setMtQty('');
+      setBagQty('');
     }
   };
 
@@ -6033,7 +6036,7 @@ export function ContractDocumentForm({
       }
 
       if (calcMt > 0 && bagKg && bagKg > 0) {
-        const calcBags = Math.round((calcMt * 1000) / bagKg);
+        const calcBags = Math.ceil((calcMt * 1000) / bagKg);
         if (String(bagQty) !== String(calcBags)) {
           setBagQty(calcBags);
         }
@@ -6052,7 +6055,7 @@ export function ContractDocumentForm({
     } else {
       const mt = parseFloat(String(mtQty).replace(/[^\d.]/g, '')) || 0;
       if (mt > 0 && bagKg && bagKg > 0) {
-        const calcBags = Math.round((mt * 1000) / bagKg);
+        const calcBags = Math.ceil((mt * 1000) / bagKg);
         if (String(bagQty) !== String(calcBags)) {
           setBagQty(calcBags);
         }
@@ -8062,7 +8065,7 @@ export function ContractDocumentForm({
                     onChange={(val) => {
                       markDirty();
                       setFclQty(val);
-                      setErrors((prev) => ({ ...prev, fclQty: '' }));
+                      setErrors((prev) => ({ ...prev, fclQty: '', mtQty: '', bagQty: '' }));
                     }}
                     error={errors.fclQty}
                     icon="fa-solid fa-pen"
@@ -8086,7 +8089,7 @@ export function ContractDocumentForm({
                     onChange={(val) => {
                       markDirty();
                       setFclCapacity(val);
-                      setErrors((prev) => ({ ...prev, fclCapacity: '' }));
+                      setErrors((prev) => ({ ...prev, fclCapacity: '', mtQty: '', bagQty: '' }));
                     }}
                     error={errors.fclCapacity}
                     icon="fa-solid fa-pen"

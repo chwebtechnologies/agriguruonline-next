@@ -1313,10 +1313,13 @@ export function ConfirmationDocumentForm({
   const handleShipByChange = (val: string) => {
     markDirty();
     setShipBy(val);
-    setErrors((prev) => ({ ...prev, shipBy: '', fclQty: '', fclCapacity: '', mtQty: '' }));
+    setErrors((prev) => ({ ...prev, shipBy: '', fclQty: '', fclCapacity: '', mtQty: '', bagQty: '' }));
     if (!isFclShipBy(val)) {
       setFclQty('');
       setFclCapacity('');
+    } else {
+      setMtQty('');
+      setBagQty('');
     }
   };
 
@@ -3941,7 +3944,7 @@ export function ConfirmationDocumentForm({
       if (!fclQty && !fclCapacity && !packing) {
         setBagQty('');
       } else if (bagKg !== null && bagKg > 0 && calcMt > 0) {
-        const calculatedBags = Math.round((calcMt * 1000) / bagKg);
+        const calculatedBags = Math.ceil((calcMt * 1000) / bagKg);
         setBagQty(calculatedBags.toLocaleString());
       } else if (bagKg === 0) {
         setBagQty('0');
@@ -3966,7 +3969,7 @@ export function ConfirmationDocumentForm({
       if (!mtQty && !packing) {
         setBagQty('');
       } else if (bagKg !== null && bagKg > 0 && numMt > 0) {
-        const calculatedBags = Math.round((numMt * 1000) / bagKg);
+        const calculatedBags = Math.ceil((numMt * 1000) / bagKg);
         setBagQty(calculatedBags.toLocaleString());
       } else if (bagKg === 0) {
         setBagQty('0');
@@ -4210,7 +4213,7 @@ export function ConfirmationDocumentForm({
           (parseFloat(String(fclCapacity).replace(/[^\d.]/g, '')) || 0)
         : parseFloat(String(mtQty).replace(/[^\d.]/g, '')) || 0;
       if (effectiveMt > 0) {
-        resolvedBagQty = Math.round((effectiveMt * 1000) / effectiveBagKg);
+        resolvedBagQty = Math.ceil((effectiveMt * 1000) / effectiveBagKg);
       }
     }
 
@@ -4294,7 +4297,7 @@ export function ConfirmationDocumentForm({
       if (effectiveBagKg && effectiveBagKg > 0) {
         const mtNum = parseFloat(String(effectiveMt).replace(/[^\d.]/g, '')) || 0;
         if (mtNum > 0) {
-          return String(Math.round((mtNum * 1000) / effectiveBagKg));
+          return String(Math.ceil((mtNum * 1000) / effectiveBagKg));
         }
       } else if (effectiveBagKg === 0) {
         return '0';
@@ -5336,7 +5339,7 @@ export function ConfirmationDocumentForm({
                     onChange={(val) => {
                       markDirty();
                       setFclQty(val);
-                      setErrors((prev) => ({ ...prev, fclQty: '' }));
+                      setErrors((prev) => ({ ...prev, fclQty: '', mtQty: '', bagQty: '' }));
                     }}
                     error={errors.fclQty}
                     placeholder="0"
@@ -5360,7 +5363,7 @@ export function ConfirmationDocumentForm({
                     onChange={(val) => {
                       markDirty();
                       setFclCapacity(val);
-                      setErrors((prev) => ({ ...prev, fclCapacity: '' }));
+                      setErrors((prev) => ({ ...prev, fclCapacity: '', mtQty: '', bagQty: '' }));
                     }}
                     error={errors.fclCapacity}
                     placeholder="0"
