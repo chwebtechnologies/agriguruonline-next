@@ -29,6 +29,7 @@ import {
   saveProductAction,
   updateProductAction,
   getProductByIdAction,
+  getSmartDocsLoadingPortsByCountryAction,
   savePaymentTermAction,
   updatePaymentTermAction,
   getPaymentTermByIdAction,
@@ -39,7 +40,6 @@ import {
 import {
   extractHsnCodeFromItem,
   extractSpecificationFromItem,
-  DEFAULT_PAYMENT_TERMS,
   DEFAULT_CURRENCIES,
   cleanConfirmationPayload,
   normalizeCurrencyCode,
@@ -66,8 +66,12 @@ import SellerManageModal from '@/components/smart-docs/SellerManageModal';
 import BuyerManageModal from '@/components/smart-docs/BuyerManageModal';
 import ProductManageModal from './ProductManageModal';
 import ConfirmationPackingTypeModal from './ConfirmationPackingTypeModal';
-import PaymentTermManageModal from './PaymentTermManageModal';
+import PaymentTermFormModal from '@/components/smart-docs/PaymentTermFormModal';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
+import {
+  formatPartyInstructionDetails,
+  resolvePartyDetailsFromSave,
+} from '@/components/smart-docs/party-utils';
 
 export interface FormOptionItem {
   value: string;
@@ -1621,16 +1625,15 @@ export function ConfirmationDocumentForm({
   // Dynamic Payment Terms List State (pre-populated by SSR or fetched via server action)
   const [internalPaymentTerms, setInternalPaymentTerms] = useState<FormOptionItem[]>(() => {
     if (paymentTerms && paymentTerms.length > 0) return paymentTerms;
-    if (initialData?.paymentTerms && Array.isArray(initialData.paymentTerms)) return initialData.paymentTerms;
-    if (initialData?.paymentTermsList && Array.isArray(initialData.paymentTermsList)) return initialData.paymentTermsList;
-    const base = DEFAULT_PAYMENT_TERMS;
+    if (initialData?.paymentTerms && Array.isArray(initialData.paymentTerms) && initialData.paymentTerms.length > 0) return initialData.paymentTerms;
+    if (initialData?.paymentTermsList && Array.isArray(initialData.paymentTermsList) && initialData.paymentTermsList.length > 0) return initialData.paymentTermsList;
     const raw = initialData?.payment_term || initialData?.payment_term_id || initialData?.paymentTerm;
     const payId = toCleanId(raw);
     const payLabel = toCleanLabel(raw);
-    if ((payId || payLabel) && !base.some((p) => toCleanId(p.value) === (payId || payLabel) || toCleanLabel(p.label).toLowerCase() === (payLabel || payId).toLowerCase())) {
-      return [{ value: payId || payLabel, label: payLabel || payId }, ...base];
+    if (payId || payLabel) {
+      return [{ value: payId || payLabel, id: payId || payLabel, label: payLabel || payId }];
     }
-    return base;
+    return [];
   });
   const [isLoadingPaymentTerms, setIsLoadingPaymentTerms] = useState<boolean>(false);
 
@@ -1712,102 +1715,22 @@ export function ConfirmationDocumentForm({
       address: found?.subLabel || '',
     };
 
+    // Open modal immediately with fallback data for zero perceived latency on slow networks
+    setEditingSeller(initialFallback);
+    setSellerModalMode('edit');
+    setIsSellerModalOpen(true);
     setIsLoadingSellerDetails(true);
-    let finalSeller = initialFallback;
+
     try {
       const res = await getSellerByIdAction(rawId, { lang, source: 'web' });
       if (res && res.success && res.data) {
-        finalSeller = res.data;
+        setEditingSeller(res.data);
       }
     } catch (err) {
       console.warn('[ConfirmationDocumentForm] Error fetching seller details:', err);
     } finally {
       setIsLoadingSellerDetails(false);
     }
-
-    setEditingSeller(finalSeller);
-    setSellerModalMode('edit');
-    setIsSellerModalOpen(true);
-  };
-
-  // Helper to format party address & details into clean multiline text
-  const formatPartyInstructionDetails = (data: any, fallbackName: string = ''): string => {
-    if (!data) return fallbackName;
-
-    const get = (key: string): string => {
-      if (typeof data.get === 'function') {
-        const v = data.get(key);
-        return typeof v === 'string' ? v.trim() : '';
-      }
-      const v = data[key];
-      if (typeof v === 'string') return v.trim();
-      if (typeof v === 'number') return String(v);
-      if (typeof v === 'object' && v !== null) {
-        return String(v.name || v.label || v.title || v.code || '').trim();
-      }
-      return '';
-    };
-
-    const compName = get('company_name') || get('companyName') || get('name') || fallbackName;
-
-    const explicit = get('details') || get('instruction') || get('instructionText') || get('seller_instruction') || get('buyer_instruction');
-    if (explicit && explicit.includes('\n') && explicit.trim() !== compName.trim()) {
-      return explicit.trim();
-    }
-
-    const street = get('address') || get('street') || get('address_line');
-    const city = get('city');
-    const state = get('state');
-    const country = get('country') || get('country_name');
-    const zip = get('zip_code') || get('zipcode') || get('postal_code') || get('pincode');
-
-    const localityParts = [city, state, country, zip].filter(Boolean);
-    const locality = localityParts.join(', ');
-
-    const phone = get('contact_number') || get('phone') || get('mobile');
-    const phoneCode = get('country_code') || get('phone_country_code');
-    const email = get('email');
-    const cert = get('certificate_name_number') || get('certificate_name_and_number') || get('tax_id') || get('registration_number');
-
-    const contactParts: string[] = [];
-    if (phone) {
-      const formattedPhone = phoneCode && !phone.startsWith('+') ? `${phoneCode} ${phone}` : phone;
-      contactParts.push(`TEL: ${formattedPhone}`);
-    }
-    if (email) {
-      contactParts.push(`EMAIL: ${email}`);
-    }
-    if (cert) {
-      contactParts.push(`TAX/REG ID: ${cert}`);
-    }
-
-    const lines: string[] = [];
-    if (compName) lines.push(compName);
-    if (street) {
-      if (compName && street.toLowerCase().startsWith(compName.toLowerCase())) {
-        lines[0] = street;
-      } else {
-        lines.push(street);
-      }
-    }
-    if (locality) lines.push(locality);
-    if (contactParts.length > 0) lines.push(contactParts.join('  '));
-
-    const result = lines.join('\n').trim();
-    return result || explicit || compName || fallbackName;
-  };
-
-  // Helper to extract the most comprehensive multi-line details between user formData and server response
-  const resolvePartyDetailsFromSave = (formData: any, resData: any, compName: string): string => {
-    const formDetails = formatPartyInstructionDetails(formData, compName);
-    const resDetails = formatPartyInstructionDetails(resData, compName);
-
-    // Prefer whichever contains multiple lines (company name + street/locality/contacts)
-    if (formDetails && formDetails.includes('\n')) return formDetails;
-    if (resDetails && resDetails.includes('\n')) return resDetails;
-    if (formDetails && formDetails.trim().toLowerCase() !== compName.trim().toLowerCase()) return formDetails;
-    if (resDetails && resDetails.trim().toLowerCase() !== compName.trim().toLowerCase()) return resDetails;
-    return formDetails || resDetails || compName;
   };
 
   // Helper to resolve party instruction text when selecting from dropdown
@@ -2031,22 +1954,22 @@ export function ConfirmationDocumentForm({
       address: found?.subLabel || '',
     };
 
+    // Open modal immediately with fallback data for zero perceived latency on slow networks
+    setEditingBuyer(initialFallback);
+    setBuyerModalMode('edit');
+    setIsBuyerModalOpen(true);
     setIsLoadingBuyerDetails(true);
-    let finalBuyer = initialFallback;
+
     try {
       const res = await getBuyerByIdAction(rawId, { lang, source: 'web' });
       if (res && res.success && res.data) {
-        finalBuyer = res.data;
+        setEditingBuyer(res.data);
       }
     } catch (err) {
       console.warn('[ConfirmationDocumentForm] Error fetching buyer details:', err);
     } finally {
       setIsLoadingBuyerDetails(false);
     }
-
-    setEditingBuyer(finalBuyer);
-    setBuyerModalMode('edit');
-    setIsBuyerModalOpen(true);
   };
 
   const handleSaveBuyerBusiness = async (formData: any) => {
@@ -2332,22 +2255,22 @@ export function ConfirmationDocumentForm({
     const found = productsList.find((p) => toCleanId(p.value) === rawId) || opt;
     const initialFallback = extractProductDetailData(found?.raw || found, rawId) || found;
 
+    // Open modal immediately with fallback data for zero perceived latency on slow networks
+    setEditingProduct(initialFallback);
+    setProductModalMode('edit');
+    setIsProductModalOpen(true);
     setIsLoadingProducts(true);
-    let finalProduct = initialFallback;
+
     try {
       const res = await getProductByIdAction(rawId, { lang, source: 'web' });
       if (res && res.success && res.data) {
-        finalProduct = res.data;
+        setEditingProduct(res.data);
       }
     } catch (e) {
       console.warn('[ConfirmationDocumentForm] Error fetching product details for edit:', e);
     } finally {
       setIsLoadingProducts(false);
     }
-
-    setEditingProduct(finalProduct);
-    setProductModalMode('edit');
-    setIsProductModalOpen(true);
   };
 
   const handleSaveProduct = async (savedProd: any) => {
@@ -2357,7 +2280,7 @@ export function ConfirmationDocumentForm({
       if (productModalMode === 'edit' && savedProd.id && !String(savedProd.id).startsWith('prod-custom-')) {
         res = await updateProductAction(savedProd.id, savedProd, { lang, source: 'web' });
       } else {
-        res = await saveProductAction(savedProd);
+        res = await saveProductAction(savedProd, { lang, source: 'web' });
       }
 
       if (res && res.success) {
@@ -2367,21 +2290,73 @@ export function ConfirmationDocumentForm({
               ? 'Product updated successfully'
               : 'Product saved successfully')
         );
-        const cleanCountry = normalizeCountryString(savedProd.country || savedProd.origin_country);
+
+        setIsProductModalOpen(false);
+        setEditingProduct(null);
+
+        const cleanCountry = normalizeCountryString(savedProd.country || savedProd.origin_country || savedProd.country_name);
         const cleanHsn = normalizeHsnString(savedProd.hsn || savedProd.hsn_code);
-        const prodId = res.data?.id || res.data?._id || savedProd.id;
+        let prodId =
+          res.data?.id ||
+          res.data?._id ||
+          res.data?.product?.id ||
+          res.data?.product?._id ||
+          (productModalMode === 'edit' ? savedProd.id : '');
+
+        const effectiveCountryId =
+          savedProd.country_id ||
+          res.data?.country_id ||
+          res.data?.product?.country_id ||
+          (() => {
+            const match = internalCountries.find(
+              (c: any) =>
+                (cleanCountry && c.name?.toLowerCase() === cleanCountry.toLowerCase()) ||
+                (c.iso2 && cleanCountry && c.iso2.toLowerCase() === cleanCountry.toLowerCase())
+            );
+            return match?.id || '';
+          })() ||
+          (cleanCountry.toLowerCase() === 'india' ? 'cm710m0og002smzt00fy4a8cg' : '');
+
+        // Refresh products list from server API to guarantee real database ID, matching old project
+        try {
+          const freshProductsRes = await getSmartDocsProductsAction({ lang });
+          if (freshProductsRes?.success && Array.isArray(freshProductsRes.products) && freshProductsRes.products.length > 0) {
+            setInternalProducts(freshProductsRes.products);
+            const matching =
+              (prodId ? freshProductsRes.products.find((p: any) => toCleanId(p.value || p.id) === toCleanId(prodId)) : null) ??
+              freshProductsRes.products.find(
+                (p: any) =>
+                  toCleanLabel(p.label || p.name).toLowerCase() === toCleanLabel(savedProd.label || savedProd.name).toLowerCase() &&
+                  ((effectiveCountryId && toCleanId(p.country_id || p.country?.id) === toCleanId(effectiveCountryId)) ||
+                   (cleanCountry && toCleanLabel(p.country || p.country?.name).toLowerCase() === cleanCountry.toLowerCase()))
+              ) ??
+              freshProductsRes.products[0];
+
+            if (matching) {
+              prodId = matching.value || matching.id;
+            }
+          }
+        } catch (fetchErr) {
+          console.warn('[ConfirmationDocumentForm] Error refreshing product list after save:', fetchErr);
+        }
+
+        if (!prodId || String(prodId).startsWith('prod-custom-')) {
+          prodId = res.data?.id || res.data?._id || savedProd.id;
+        }
 
         const formattedItem: FormOptionItem = {
           value: prodId,
+          id: prodId,
           label: savedProd.label || savedProd.name,
           subLabel: cleanCountry ? `Origin Country: ${cleanCountry}` : undefined,
           hsn: cleanHsn,
           country: cleanCountry,
+          country_id: effectiveCountryId,
           spec: savedProd.spec || savedProd.specifications,
         };
 
         setInternalProducts((prev) => {
-          const idx = prev.findIndex((p) => toCleanId(p.value) === toCleanId(prodId));
+          const idx = prev.findIndex((p) => toCleanId(p.value) === toCleanId(prodId) || toCleanId(p.value) === toCleanId(savedProd.id));
           if (idx >= 0) {
             const next = [...prev];
             next[idx] = { ...next[idx], ...formattedItem };
@@ -2392,6 +2367,7 @@ export function ConfirmationDocumentForm({
 
         // Auto-select the newly added / edited product & populate HSN & Country
         setProductId(prodId);
+        currentProductIdRef.current = prodId;
         setHsnCode(cleanHsn);
         hsnCodeRef.current = cleanHsn;
         setProductCountry(cleanCountry);
@@ -2406,12 +2382,60 @@ export function ConfirmationDocumentForm({
         setSpecification(newSpec);
         specificationRef.current = newSpec;
 
+        // If savedProd has packings, immediately populate internalPackingOptions & cache it
+        let newPackings: any[] = [];
+        if (Array.isArray(savedProd.packings) && savedProd.packings.length > 0) {
+          newPackings = savedProd.packings.map((pk: any) => ({
+            value: pk.id || pk.value,
+            label: pk.title || pk.label || pk.name,
+            bagWeightKg: parsePackingBagWeightKg(pk.title || pk.quantity),
+          }));
+          setInternalPackingOptions(newPackings);
+          if (!packing && newPackings.length > 0) {
+            setPacking(newPackings[0].value);
+          }
+        }
+
+        productDetailsCacheRef.current[prodId] = {
+          ...(productDetailsCacheRef.current[prodId] || {}),
+          productId: prodId,
+          packingTypes: newPackings,
+          specification: newSpec,
+          country: cleanCountry,
+          country_id: effectiveCountryId,
+          hsn: cleanHsn,
+          hsnCode: cleanHsn,
+        };
+
+        // Immediately pre-fetch and populate loading ports for this country!
+        if (effectiveCountryId) {
+          getSmartDocsLoadingPortsByCountryAction(effectiveCountryId, { lang })
+            .then((portsRes) => {
+              if (portsRes?.success && Array.isArray(portsRes.loadingPorts) && portsRes.loadingPorts.length > 0) {
+                setInternalLoadingPorts(portsRes.loadingPorts);
+                if (productDetailsCacheRef.current[prodId]) {
+                  productDetailsCacheRef.current[prodId].loadingPorts = portsRes.loadingPorts;
+                }
+              }
+            })
+            .catch((e) => {
+              console.warn('[ConfirmationDocumentForm] Error prefetching loading ports for country:', e);
+            });
+        }
+
         setErrors((prev) => ({ ...prev, productId: '' }));
-        setIsProductModalOpen(false);
-        fetchAndApplyProductDetails(prodId);
+        fetchAndApplyProductDetails(prodId, true, true);
         return res;
       } else {
-        toast.error(res?.message || 'Failed to save product');
+        const { fieldErrors, generalError } = parseBackendFieldErrors(res);
+        if (Object.keys(fieldErrors).length > 0) {
+          const firstErr = Object.values(fieldErrors)[0];
+          toast.error(firstErr);
+        } else if (generalError && !/^(form validation error|validation error|bad request)$/i.test(generalError)) {
+          toast.error(generalError);
+        } else {
+          toast.error('Please check highlighted product fields');
+        }
         return res;
       }
     } catch (err: any) {
@@ -2455,19 +2479,19 @@ export function ConfirmationDocumentForm({
       conversion_factor: found?.conversion_factor || found?.conversionFactor || 1,
     };
 
-    let finalPacking = initialFallback;
+    // Open modal immediately with fallback data for zero perceived latency on slow networks
+    setEditingPacking(initialFallback);
+    setPackingModalMode('edit');
+    setIsPackingModalOpen(true);
+
     try {
       const res = await getPackingTypeByIdAction(productId, packId);
       if (res && res.success && res.data) {
-        finalPacking = res.data;
+        setEditingPacking(res.data);
       }
     } catch (e) {
       console.warn('[ConfirmationDocumentForm] Error fetching packing type:', e);
     }
-
-    setEditingPacking(finalPacking);
-    setPackingModalMode('edit');
-    setIsPackingModalOpen(true);
   };
 
   const handleSavePackingAction = async (payload: any) => {
@@ -2606,24 +2630,22 @@ export function ConfirmationDocumentForm({
     }
   };
 
-  // Client-side self-heal: if paymentTerms is empty on mount, fetch via server action
+  // Client-side self-heal: fetch payment terms on mount from server API, exactly like ConfirmationForm in old project
   useEffect(() => {
-    if (!paymentTerms || paymentTerms.length === 0) {
-      setIsLoadingPaymentTerms(true);
-      getSmartDocsPaymentTermsAction({ lang })
-        .then((res) => {
-          if (res.success && res.paymentTerms && res.paymentTerms.length > 0) {
-            setInternalPaymentTerms(res.paymentTerms);
-          }
-        })
-        .catch((err) => {
-          console.error('[ConfirmationDocumentForm] Error fetching payment terms:', err);
-        })
-        .finally(() => {
-          setIsLoadingPaymentTerms(false);
-        });
-    }
-  }, [paymentTerms, lang]);
+    setIsLoadingPaymentTerms(true);
+    getSmartDocsPaymentTermsAction({ lang })
+      .then((res) => {
+        if (res.success && Array.isArray(res.paymentTerms) && res.paymentTerms.length > 0) {
+          setInternalPaymentTerms(res.paymentTerms);
+        }
+      })
+      .catch((err) => {
+        console.error('[ConfirmationDocumentForm] Error fetching payment terms:', err);
+      })
+      .finally(() => {
+        setIsLoadingPaymentTerms(false);
+      });
+  }, [lang]);
 
   // Client-side self-heal: if currencies is empty on mount, fetch via server action
   useEffect(() => {
@@ -2658,24 +2680,33 @@ export function ConfirmationDocumentForm({
       internalPaymentTerms.find((p) => toCleanId(p.value) === rawId || p.label === opt.label) || opt;
     const initialFallback = extractPaymentTermDetailData(found?.raw || found, rawId) || found;
 
-    setIsLoadingPaymentTerms(true);
     let finalTerm: any = {
+      id: rawId,
       value: rawId,
+      title: initialFallback?.title || initialFallback?.name || found?.label || '',
       label: initialFallback?.title || initialFallback?.name || found?.label || '',
-      days: String(initialFallback?.days ?? ''),
-      description: initialFallback?.description || '',
+      status: true,
+      is_active: true,
     };
+
+    // Open modal immediately with fallback data for zero perceived latency on slow networks
+    setEditingPaymentTerm(finalTerm);
+    setPaymentTermModalMode('edit');
+    setIsPaymentTermModalOpen(true);
+    setIsLoadingPaymentTerms(true);
 
     try {
       if (!rawId.startsWith('pay-custom-')) {
         const res = await getPaymentTermByIdAction(rawId, { lang, source: 'web' });
         if (res && res.success && res.data) {
-          finalTerm = {
+          setEditingPaymentTerm({
+            id: res.data.id || rawId,
             value: res.data.id || rawId,
+            title: res.data.title || res.data.name || res.data.condition || found?.label || '',
             label: res.data.title || res.data.name || res.data.condition || found?.label || '',
-            days: String(res.data.days ?? ''),
-            description: res.data.description || '',
-          };
+            status: res.data.is_active ?? res.data.status ?? true,
+            is_active: res.data.is_active ?? res.data.status ?? true,
+          });
         }
       }
     } catch (e) {
@@ -2683,77 +2714,86 @@ export function ConfirmationDocumentForm({
     } finally {
       setIsLoadingPaymentTerms(false);
     }
-
-    setEditingPaymentTerm(finalTerm);
-    setPaymentTermModalMode('edit');
-    setIsPaymentTermModalOpen(true);
   };
 
-  const handleSavePaymentTerm = async (savedTerm: {
-    id: string;
-    label: string;
-    days?: string;
-    description?: string;
-  }) => {
+  const handleSavePaymentTerm = async (savedTerm: any) => {
     markDirty();
     try {
+      const cleanTitle = (savedTerm.title || savedTerm.label || savedTerm.name || '').trim();
       const payload = {
-        name: savedTerm.label,
-        condition: savedTerm.label,
-        days: Number(savedTerm.days) || 0,
-        description: savedTerm.description || '',
+        title: cleanTitle,
+        name: cleanTitle,
+        is_active: savedTerm.is_active ?? savedTerm.status ?? true,
       };
 
       let res: any;
+      const termId = savedTerm.id || editingPaymentTerm?.id || editingPaymentTerm?.value;
       if (
         paymentTermModalMode === 'edit' &&
-        savedTerm.id &&
-        !savedTerm.id.startsWith('pay-custom-')
+        termId &&
+        !String(termId).startsWith('pay-custom-')
       ) {
-        res = await updatePaymentTermAction(savedTerm.id, payload, { lang, source: 'web' });
+        res = await updatePaymentTermAction(String(termId), payload, { lang, source: 'web' });
       } else {
         res = await savePaymentTermAction(payload);
       }
 
-      if (res && res.success) {
+      if (res && res.success !== false) {
         toast.success(
           res.message ||
             (paymentTermModalMode === 'edit'
               ? 'Payment term updated successfully'
               : 'Payment term added successfully')
         );
-        const termId = res.data?.id || res.data?._id || savedTerm.id;
-        const formattedItem: FormOptionItem = {
-          value: termId,
-          label: savedTerm.label,
-          subLabel:
-            savedTerm.description ||
-            (savedTerm.days ? `${savedTerm.days} Days credit period` : undefined),
-          badge: savedTerm.days ? `${savedTerm.days} Days` : undefined,
-          days: savedTerm.days,
-          description: savedTerm.description,
-        };
 
-        setInternalPaymentTerms((prev) => {
-          const idx = prev.findIndex((p) => toCleanId(p.value) === toCleanId(termId));
-          if (idx >= 0) {
-            const next = [...prev];
-            next[idx] = { ...next[idx], ...formattedItem };
-            return next;
+        setIsPaymentTermModalOpen(false);
+        setEditingPaymentTerm(null);
+
+        // Re-fetch payment terms from server API immediately, matching old project
+        let realTermId = res.data?.id || res.data?._id || res.data?.payment_term?.id || termId;
+        try {
+          const termsRes = await getSmartDocsPaymentTermsAction({ lang });
+          if (termsRes?.success && Array.isArray(termsRes.paymentTerms) && termsRes.paymentTerms.length > 0) {
+            setInternalPaymentTerms(termsRes.paymentTerms);
+            const matched =
+              termsRes.paymentTerms.find((t: any) => toCleanId(t.value || t.id) === toCleanId(realTermId)) ||
+              termsRes.paymentTerms.find((t: any) => toCleanLabel(t.label).toLowerCase() === cleanTitle.toLowerCase());
+            if (matched) {
+              realTermId = matched.value || matched.id;
+            }
+          } else {
+            setInternalPaymentTerms((prev) => [
+              { value: realTermId, id: realTermId, label: cleanTitle },
+              ...prev.filter((p) => toCleanId(p.value || p.id) !== toCleanId(realTermId)),
+            ]);
           }
-          return [formattedItem, ...prev];
-        });
+        } catch {
+          setInternalPaymentTerms((prev) => [
+            { value: realTermId, id: realTermId, label: cleanTitle },
+            ...prev.filter((p) => toCleanId(p.value || p.id) !== toCleanId(realTermId)),
+          ]);
+        }
 
         // Auto-select the newly added / edited payment term & clear errors
-        setPaymentTerm(termId);
+        setPaymentTerm(realTermId);
         setErrors((prev) => ({ ...prev, paymentTerm: '' }));
-        setIsPaymentTermModalOpen(false);
+        return res;
       } else {
-        toast.error(res?.message || 'Failed to save payment term');
+        const { fieldErrors, generalError } = parseBackendFieldErrors(res);
+        if (Object.keys(fieldErrors).length > 0) {
+          const firstErr = Object.values(fieldErrors)[0];
+          toast.error(firstErr);
+        } else if (generalError && !/^(form validation error|validation error|bad request)$/i.test(generalError)) {
+          toast.error(generalError);
+        } else {
+          toast.error(res?.message || 'Please enter a valid payment term');
+        }
+        return res;
       }
     } catch (err: any) {
       console.error('[ConfirmationDocumentForm] Error saving payment term:', err);
       toast.error(err?.message || 'Error saving payment term');
+      return { success: false, message: err?.message };
     }
   };
 
@@ -2830,7 +2870,7 @@ export function ConfirmationDocumentForm({
   const paymentTermsList: FormOptionItem[] =
     internalPaymentTerms.length > 0
       ? internalPaymentTerms
-      : paymentTerms || initialData?.paymentTerms || initialData?.paymentTermsList || DEFAULT_PAYMENT_TERMS;
+      : paymentTerms || initialData?.paymentTerms || initialData?.paymentTermsList || [];
 
   // Handle Currency selection and resolve currency ID
   const handleCurrencyChange = (val: string) => {
@@ -2962,6 +3002,28 @@ export function ConfirmationDocumentForm({
             const preserved = prev.filter((p) => !incomingIds.has(toCleanId(p.value || p.id)));
             return [...cached.loadingPorts, ...preserved];
           });
+        } else if (cached.country || productCountryRef.current) {
+          const cName = cached.country || productCountryRef.current || '';
+          let cId = (cached as any).country_id || '';
+          if (!cId && internalCountries && internalCountries.length > 0) {
+            const match = internalCountries.find(
+              (c: any) =>
+                (c.name && c.name.trim().toLowerCase() === cName.trim().toLowerCase()) ||
+                (c.iso2 && c.iso2.trim().toLowerCase() === cName.trim().toLowerCase())
+            );
+            if (match?.id) cId = String(match.id).trim();
+          }
+          if (!cId && cName.toLowerCase() === 'india') cId = 'cm710m0og002smzt00fy4a8cg';
+          if (cId) {
+            getSmartDocsLoadingPortsByCountryAction(cId, { lang }).then((portsRes) => {
+              if (portsRes?.success && Array.isArray(portsRes.loadingPorts) && portsRes.loadingPorts.length > 0) {
+                cached.loadingPorts = portsRes.loadingPorts;
+                if (currentProductIdRef.current === cleanId) {
+                  setInternalLoadingPorts(portsRes.loadingPorts);
+                }
+              }
+            }).catch(() => {});
+          }
         } else if (forceOverwrite) {
           setInternalLoadingPorts([]);
         }
@@ -3097,6 +3159,40 @@ export function ConfirmationDocumentForm({
               const preserved = prev.filter((p) => !incomingIds.has(toCleanId(p.value || p.id)));
               return [...d.loadingPorts, ...preserved];
             });
+          } else {
+            // Country fallback for loading ports
+            const countryToLookup = d.country || productCountryRef.current || '';
+            const rawCountryId = (d as any).country_id || (d.raw && (d.raw.country_id || d.raw.origin_country_id || d.raw.country?.id));
+            let countryIdForPorts = rawCountryId ? String(rawCountryId).trim() : '';
+
+            if (!countryIdForPorts && countryToLookup && internalCountries && internalCountries.length > 0) {
+              const match = internalCountries.find(
+                (c: any) =>
+                  (c.name && c.name.trim().toLowerCase() === countryToLookup.trim().toLowerCase()) ||
+                  (c.iso2 && c.iso2.trim().toLowerCase() === countryToLookup.trim().toLowerCase()) ||
+                  (c.id && toCleanId(c.id) === toCleanId(countryToLookup))
+              );
+              if (match?.id) countryIdForPorts = String(match.id).trim();
+            }
+
+            if (!countryIdForPorts && countryToLookup.toLowerCase() === 'india') {
+              countryIdForPorts = 'cm710m0og002smzt00fy4a8cg';
+            }
+
+            if (countryIdForPorts) {
+              try {
+                const portsRes = await getSmartDocsLoadingPortsByCountryAction(countryIdForPorts, { lang });
+                if (portsRes?.success && Array.isArray(portsRes.loadingPorts) && portsRes.loadingPorts.length > 0) {
+                  d.loadingPorts = portsRes.loadingPorts;
+                  productDetailsCacheRef.current[cleanId] = d;
+                  if (currentProductIdRef.current === cleanId) {
+                    setInternalLoadingPorts(portsRes.loadingPorts);
+                  }
+                }
+              } catch (portErr) {
+                console.warn('[ConfirmationDocumentForm] Failed to fetch loading ports by country fallback:', portErr);
+              }
+            }
           }
           if (d.destinationPorts && d.destinationPorts.length > 0) {
             setInternalDestinationPorts((prev) => {
@@ -3139,9 +3235,32 @@ export function ConfirmationDocumentForm({
       setLoadingPort('');
       setDestinationPort('');
       setPacking('');
-      setInternalLoadingPorts([]);
-      setInternalDestinationPorts([]);
-      setInternalPackingOptions([]);
+
+      // Preload available packing types from found item or cache to prevent empty dropdown on slow networks
+      const initialPackings = Array.isArray(found?.packings)
+        ? found.packings.map((pk: any) => ({
+            value: pk.id || pk.value,
+            label: pk.title || pk.label || pk.name,
+            bagWeightKg: parsePackingBagWeightKg(pk.title || pk.quantity),
+          }))
+        : Array.isArray(found?.raw?.packings)
+        ? found.raw.packings.map((pk: any) => ({
+            value: pk.id || pk.value,
+            label: pk.title || pk.label || pk.name,
+            bagWeightKg: parsePackingBagWeightKg(pk.title || pk.quantity),
+          }))
+        : Array.isArray(found?.packing_types)
+        ? found.packing_types.map((pk: any) => ({
+            value: pk.id || pk.value,
+            label: pk.title || pk.label || pk.name,
+            bagWeightKg: parsePackingBagWeightKg(pk.title || pk.quantity),
+          }))
+        : productDetailsCacheRef.current[cleanProdId]?.packingTypes || [];
+
+      setInternalPackingOptions(initialPackings);
+      setInternalLoadingPorts(productDetailsCacheRef.current[cleanProdId]?.loadingPorts || []);
+      setInternalDestinationPorts(productDetailsCacheRef.current[cleanProdId]?.destinationPorts || []);
+
       setErrors((prev) => ({
         ...prev,
         loadingPort: '',
@@ -3804,7 +3923,7 @@ export function ConfirmationDocumentForm({
   // Real-time calculation for MT QTY, BAG QTY & TOTAL VALUE
   useEffect(() => {
     const bagKg = parsePackingBagWeightKg(packing, packingList);
-    const p = parseFloat(String(price)) || 0;
+    const p = parseFloat(String(price || '').replace(/,/g, '')) || 0;
 
     if (isFcl) {
       // 20 FT / 40 FT Container mode: MT QTY is calculated as FCL QTY * FCL CAPACITY
@@ -4043,17 +4162,20 @@ export function ConfirmationDocumentForm({
     if (cleanCurrencyId) {
       rawPayload.currency_id = cleanCurrencyId;
     }
+    if (currency && String(currency).trim()) {
+      rawPayload.currency = String(currency).trim();
+    }
 
     // Quantities & Pricing
     if (isFcl) {
       if (fclQty !== undefined && fclQty !== null && String(fclQty).trim() !== '') {
-        const parsedFclQty = parseInt(String(fclQty), 10);
+        const parsedFclQty = parseInt(String(fclQty).replace(/,/g, ''), 10);
         if (!isNaN(parsedFclQty) && parsedFclQty > 0) {
           rawPayload.fcl_quantity = parsedFclQty;
         }
       }
       if (fclCapacity !== undefined && fclCapacity !== null && String(fclCapacity).trim() !== '') {
-        const cleanCap = String(fclCapacity).trim();
+        const cleanCap = String(fclCapacity).replace(/,/g, '').trim();
         if (cleanCap) {
           rawPayload.fcl_capacity = cleanCap;
         }
@@ -4067,13 +4189,13 @@ export function ConfirmationDocumentForm({
       if (computedMt > 0) {
         rawPayload.mt_quantity = computedMt;
       } else if (mtQty !== undefined && mtQty !== null && String(mtQty).trim() !== '') {
-        const parsedMt = parseFloat(String(mtQty));
+        const parsedMt = parseFloat(String(mtQty).replace(/,/g, ''));
         if (!isNaN(parsedMt) && parsedMt > 0) {
           rawPayload.mt_quantity = parsedMt;
         }
       }
     } else if (mtQty !== undefined && mtQty !== null && String(mtQty).trim() !== '') {
-      const parsedMt = parseFloat(String(mtQty));
+      const parsedMt = parseFloat(String(mtQty).replace(/,/g, ''));
       if (!isNaN(parsedMt) && parsedMt > 0) {
         rawPayload.mt_quantity = parsedMt;
       }
@@ -4104,7 +4226,7 @@ export function ConfirmationDocumentForm({
     }
 
     if (price !== undefined && price !== null && String(price).trim() !== '') {
-      const parsedPrice = parseFloat(String(price));
+      const parsedPrice = parseFloat(String(price).replace(/,/g, ''));
       if (!isNaN(parsedPrice) && parsedPrice > 0) {
         rawPayload.price = parsedPrice.toFixed(2);
       }
@@ -4256,6 +4378,22 @@ export function ConfirmationDocumentForm({
 
   // Save As Draft Action
   const handleSaveDraft = async () => {
+    if (productId && String(productId).startsWith('prod-custom-')) {
+      toast.error('The selected product has not been saved to the server yet. Please re-save or select a saved product.');
+      return;
+    }
+
+    if (!confirmationNumber || !confirmationNumber.trim()) {
+      const errMsg =
+        dict?.smart_docs?.confirmation_form?.confirmation_number_required ||
+        'Confirmation number is required.';
+      const errMap = { confirmationNumber: errMsg };
+      setErrors(errMap);
+      scrollToAndFocusField(errMap);
+      toast.error(errMsg);
+      return;
+    }
+
     setIsSavingDraft(true);
     setErrors({});
     try {
@@ -4314,6 +4452,12 @@ export function ConfirmationDocumentForm({
       const savedId =
         result?.data?.id ||
         result?.data?._id ||
+        result?.data?.confirmation?.id ||
+        result?.data?.confirmation?._id ||
+        result?.data?.record?.id ||
+        result?.data?.record?._id ||
+        result?.data?.data?.id ||
+        result?.data?.data?._id ||
         result?.id ||
         result?._id ||
         result?.raw?.data?.id ||
@@ -4446,6 +4590,11 @@ export function ConfirmationDocumentForm({
 
   // Submit to Contract Action
   const handleSubmitContract = async () => {
+    if (productId && String(productId).startsWith('prod-custom-')) {
+      toast.error('The selected product has not been saved to the server yet. Please re-save or select a saved product.');
+      return;
+    }
+
     if (!validateForm()) {
       return;
     }
@@ -4517,6 +4666,12 @@ export function ConfirmationDocumentForm({
         (result.id && result.id !== result.data?.contract_id ? result.id : null) ||
         result.data?.id ||
         result.data?._id ||
+        result.data?.confirmation?.id ||
+        result.data?.confirmation?._id ||
+        result.data?.record?.id ||
+        result.data?.record?._id ||
+        result.data?.data?.id ||
+        result.data?.data?._id ||
         payload.id ||
         draftId
       );
@@ -5016,6 +5171,14 @@ export function ConfirmationDocumentForm({
                 id="field-loadingPort"
                 options={isProductSelected ? loadingPortsList : []}
                 value={isProductSelected ? loadingPort : ''}
+                displayValue={
+                  loadingPortsList.find(
+                    (p) =>
+                      toCleanId(p.value || p.id) === toCleanId(loadingPort) ||
+                      toCleanLabel(p.label).toLowerCase() === toCleanLabel(loadingPort).toLowerCase()
+                  )?.label || (loadingPort && !isRawDbId(loadingPort) ? loadingPort : undefined)
+                }
+                allowCustom={true}
                 onChange={(val) => {
                   markDirty();
                   setLoadingPort(val);
@@ -5051,6 +5214,14 @@ export function ConfirmationDocumentForm({
                 id="field-destinationPort"
                 options={isProductSelected ? destinationPortsList : []}
                 value={isProductSelected ? destinationPort : ''}
+                displayValue={
+                  destinationPortsList.find(
+                    (p) =>
+                      toCleanId(p.value || p.id) === toCleanId(destinationPort) ||
+                      toCleanLabel(p.label).toLowerCase() === toCleanLabel(destinationPort).toLowerCase()
+                  )?.label || (destinationPort && !isRawDbId(destinationPort) ? destinationPort : undefined)
+                }
+                allowCustom={true}
                 onChange={(val) => {
                   markDirty();
                   setDestinationPort(val);
@@ -5715,6 +5886,7 @@ export function ConfirmationDocumentForm({
         product={editingProduct}
         onSave={handleSaveProduct}
         dict={dict}
+        countries={internalCountries}
       />
 
       {/* Packing Type Add / Edit Modal */}
@@ -5733,7 +5905,7 @@ export function ConfirmationDocumentForm({
       />
 
       {/* Payment Term Add / Edit Modal */}
-      <PaymentTermManageModal
+      <PaymentTermFormModal
         isOpen={isPaymentTermModalOpen}
         onClose={() => {
           setIsPaymentTermModalOpen(false);

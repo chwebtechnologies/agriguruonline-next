@@ -16,6 +16,7 @@ export interface DocSignatureBoxProps {
   authorityError?: string | null;
   titlePlaceholder?: string;
   authorityPlaceholder?: string;
+  companyName?: string;
   readOnly?: boolean;
   className?: string;
   uploadButtonLabel?: string;
@@ -26,6 +27,154 @@ export interface DocSignatureBoxProps {
 
 // Standard professional trade blue ink color
 const STANDARD_PEN_COLOR = '#0284c7';
+
+/**
+ * Optimizes an image/canvas to a lightweight compressed Data URL (JPEG/PNG)
+ * with maximum dimensions (e.g. 480px) and quality compression to strictly
+ * prevent HTTP 413 "Payload/Request Entity Too Large" errors on backend servers.
+ */
+function compressSignatureCanvas(
+  sourceCanvas: HTMLCanvasElement,
+  maxDimension: number = 480,
+  quality: number = 0.75
+): string {
+  try {
+    const origW = sourceCanvas.width;
+    const origH = sourceCanvas.height;
+    if (origW === 0 || origH === 0) return '';
+
+    let targetW = origW;
+    let targetH = origH;
+
+    if (origW > maxDimension || origH > maxDimension) {
+      if (origW >= origH) {
+        targetW = maxDimension;
+        targetH = Math.round((origH * maxDimension) / origW);
+      } else {
+        targetH = maxDimension;
+        targetW = Math.round((origW * maxDimension) / origH);
+      }
+    }
+
+    const offscreen = document.createElement('canvas');
+    offscreen.width = targetW;
+    offscreen.height = targetH;
+    const octx = offscreen.getContext('2d');
+    if (!octx) {
+      return sourceCanvas.toDataURL('image/png');
+    }
+
+    // Keep transparent background for signatures, draw scaled content
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = 'medium';
+    octx.drawImage(sourceCanvas, 0, 0, targetW, targetH);
+
+    // PNG with transparent background
+    const dataUrl = offscreen.toDataURL('image/png');
+    // If PNG payload is > 100KB, export as high-efficiency JPEG or optimized format to stay strictly under backend limit
+    if (dataUrl.length > 100000) {
+      // Create white background for JPEG compression if transparent PNG was large
+      const jpgCanvas = document.createElement('canvas');
+      jpgCanvas.width = targetW;
+      jpgCanvas.height = targetH;
+      const jctx = jpgCanvas.getContext('2d');
+      if (jctx) {
+        jctx.fillStyle = '#ffffff';
+        jctx.fillRect(0, 0, targetW, targetH);
+        jctx.drawImage(offscreen, 0, 0);
+        return jpgCanvas.toDataURL('image/jpeg', quality);
+      }
+    }
+    return dataUrl;
+  } catch (err) {
+    console.warn('[DocSignatureBox] Compression fallback to direct toDataURL:', err);
+    try {
+      return sourceCanvas.toDataURL('image/png');
+    } catch {
+      return '';
+    }
+  }
+}
+
+/**
+ * Optimizes an uploaded stamp / signature Data URL to fit within standard limits (< 80KB)
+ */
+function compressUploadedImageDataUrl(
+  dataUrl: string,
+  maxDimension: number = 480,
+  quality: number = 0.75
+): Promise<string> {
+  return new Promise((resolve) => {
+    if (!dataUrl || !dataUrl.startsWith('data:')) {
+      resolve(dataUrl);
+      return;
+    }
+    // If already small (< 50KB base64 string length), keep as-is
+    if (dataUrl.length < 50000) {
+      resolve(dataUrl);
+      return;
+    }
+
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const origW = img.naturalWidth || img.width;
+        const origH = img.naturalHeight || img.height;
+        if (!origW || !origH) {
+          resolve(dataUrl);
+          return;
+        }
+
+        let targetW = origW;
+        let targetH = origH;
+        if (origW > maxDimension || origH > maxDimension) {
+          if (origW >= origH) {
+            targetW = maxDimension;
+            targetH = Math.round((origH * maxDimension) / origW);
+          } else {
+            targetH = maxDimension;
+            targetW = Math.round((origW * maxDimension) / origH);
+          }
+        }
+
+        const cvs = document.createElement('canvas');
+        cvs.width = targetW;
+        cvs.height = targetH;
+        const ctx = cvs.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'medium';
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        const isPng = dataUrl.startsWith('data:image/png');
+        let compressed = isPng ? cvs.toDataURL('image/png') : cvs.toDataURL('image/jpeg', quality);
+
+        if (compressed.length > 100000 && isPng) {
+          const jpgCvs = document.createElement('canvas');
+          jpgCvs.width = targetW;
+          jpgCvs.height = targetH;
+          const jctx = jpgCvs.getContext('2d');
+          if (jctx) {
+            jctx.fillStyle = '#ffffff';
+            jctx.fillRect(0, 0, targetW, targetH);
+            jctx.drawImage(cvs, 0, 0);
+            compressed = jpgCvs.toDataURL('image/jpeg', quality);
+          }
+        }
+        resolve(compressed);
+      } catch (err) {
+        console.warn('[compressUploadedImageDataUrl] error:', err);
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
 
 interface Point {
   x: number; // 0..1 normalized
@@ -108,6 +257,7 @@ export function DocSignatureBox({
   authorityError = null,
   titlePlaceholder,
   authorityPlaceholder,
+  companyName = '',
   readOnly = false,
   className = '',
   error = null,
@@ -208,14 +358,17 @@ export function DocSignatureBox({
     if (!canvas) return;
 
     // If user drew strokes, export full unified canvas (base stamp + hand-drawn signature)
+    // Compressed to max 480px width/height to strictly avoid HTTP 413 "Entity Too Large"
     if (strokesRef.current.length > 0) {
       try {
-        const dataUrl = canvas.toDataURL('image/png');
-        lastExportedUrlRef.current = dataUrl;
-        onSignatureChange(dataUrl);
-        return;
+        const dataUrl = compressSignatureCanvas(canvas, 480, 0.75);
+        if (dataUrl) {
+          lastExportedUrlRef.current = dataUrl;
+          onSignatureChange(dataUrl);
+          return;
+        }
       } catch (err) {
-        console.warn('[DocSignatureBox] toDataURL export failed:', err);
+        console.warn('[DocSignatureBox] compressed canvas export failed:', err);
       }
     }
 
@@ -521,12 +674,16 @@ export function DocSignatureBox({
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (uploadEvt) => {
+    reader.onload = async (uploadEvt) => {
       const res = uploadEvt.target?.result;
       if (typeof res !== 'string') return;
 
-      setUploadedStampSrc(res);
-      loadBaseImage(res, () => {
+      // Automatically downscale/compress high-res phone camera images / stamps
+      // to keep payload lightweight and avoid HTTP 413 "Request Entity Too Large"
+      const compressedRes = await compressUploadedImageDataUrl(res, 480, 0.75);
+
+      setUploadedStampSrc(compressedRes);
+      loadBaseImage(compressedRes, () => {
         exportCanvasSignature();
       });
     };
@@ -822,6 +979,15 @@ export function DocSignatureBox({
               <span className="text-brand-red">{authorityError}</span>
             </div>
           )}
+
+          {/* Company Name / Party Name displayed under the signature & authority title */}
+          {companyName ? (
+            <div className="w-full text-center mt-1.5 px-2">
+              <span className="font-bold text-[13px] sm:text-[14px] text-foreground tracking-wide uppercase select-all break-words max-w-[280px] sm:max-w-[340px] inline-block">
+                {companyName}
+              </span>
+            </div>
+          ) : null}
         </div>
       )}
 

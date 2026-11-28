@@ -32,6 +32,9 @@ export function sanitizeErrorMessage(rawMsg?: any, fallback: string = "Service t
   if (/^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(s) || /<(!DOCTYPE|html)/i.test(s) || /^\/api\//i.test(s)) {
     return fallback;
   }
+  if (/^(form validation error|validation error|bad request|invalid input|invalid payload)$/i.test(s)) {
+    return fallback;
+  }
   return s;
 }
 

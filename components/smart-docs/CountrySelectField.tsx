@@ -30,7 +30,8 @@ export const renderFlag = (code?: Country | null, countryName?: string) => {
 };
 
 export interface CountryItem {
-  code: Country;
+  id?: string;
+  code: Country | null;
   name: string;
   isPopular?: boolean;
 }
@@ -169,14 +170,43 @@ export function CountrySelectField({
     return '';
   }, [cleanCountryName, currentCode, selectedCountryId, allCountries, countries]);
 
+  // Map API countries to CountryItem with guaranteed ID
+  const masterCountryItems = useMemo<CountryItem[]>(() => {
+    if (countries && countries.length > 0) {
+      const mapped = countries.map((c: any) => {
+        const cName = String(c.name || c.label || '').trim();
+        const cId = String(c.id || c.value || c._id || '').trim();
+        const rawIso = String(c.iso2 || c.code || '').trim().toUpperCase();
+        const matchedIso = (rawIso.length === 2 ? rawIso : null) ||
+          allCountries.find((ac) => ac.name.toLowerCase() === cName.toLowerCase())?.code ||
+          (cName.toLowerCase() === 'india' ? 'IN' : null);
+        return {
+          id: cId,
+          name: cName,
+          code: (matchedIso as Country) || null,
+        };
+      }).filter((item) => item.name);
+
+      if (mapped.length > 0) {
+        return mapped.sort((a, b) => a.name.localeCompare(b.name));
+      }
+    }
+
+    return allCountries.map((c) => ({
+      code: c.code,
+      name: c.name,
+      id: c.code === 'IN' || c.name.toLowerCase() === 'india' ? 'cm710m0og002smzt00fy4a8cg' : undefined,
+    }));
+  }, [countries, allCountries]);
+
   // Filtered country list based on active query
   const filteredCountries = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return allCountries;
-    return allCountries.filter(
-      (c) => c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q)
+    if (!q) return masterCountryItems;
+    return masterCountryItems.filter(
+      (c) => c.name.toLowerCase().includes(q) || (c.code && c.code.toLowerCase().includes(q))
     );
-  }, [allCountries, query]);
+  }, [masterCountryItems, query]);
 
   // Flattened visible items for 1:1 keyboard arrow navigation
   const visibleItems = useMemo<CountryItem[]>(() => {
@@ -185,16 +215,27 @@ export function CountrySelectField({
       return filteredCountries.map((c) => ({ ...c, isPopular: false }));
     }
     const popularSet = new Set(POPULAR_COUNTRY_CODES);
-    const popularList: CountryItem[] = POPULAR_COUNTRY_CODES.map((code) => ({
-      code,
-      name: countryNames[code] || code,
-      isPopular: true,
-    }));
-    const restList: CountryItem[] = allCountries
-      .filter((c) => !popularSet.has(c.code))
+    const popularList: CountryItem[] = [];
+    POPULAR_COUNTRY_CODES.forEach((code) => {
+      const matchInMaster = masterCountryItems.find((c) => c.code === code);
+      if (matchInMaster) {
+        popularList.push({ ...matchInMaster, isPopular: true });
+      } else {
+        popularList.push({
+          code,
+          name: countryNames[code] || code,
+          id: code === 'IN' ? 'cm710m0og002smzt00fy4a8cg' : undefined,
+          isPopular: true,
+        });
+      }
+    });
+
+    const popularNames = new Set(popularList.map((p) => p.name.toLowerCase()));
+    const restList: CountryItem[] = masterCountryItems
+      .filter((c) => !popularNames.has(c.name.toLowerCase()) && (!c.code || !popularSet.has(c.code)))
       .map((c) => ({ ...c, isPopular: false }));
     return [...popularList, ...restList];
-  }, [query, filteredCountries, allCountries]);
+  }, [query, filteredCountries, masterCountryItems]);
 
   // Reset or initialize highlighted index when typing / opening
   useEffect(() => {
@@ -222,14 +263,20 @@ export function CountrySelectField({
     }
   }, [highlightedIndex, isOpen]);
 
-  const commitSelection = (item: { code: Country; name: string }) => {
-    let rawCountryId = '';
-    const match = countries?.find(
-      (c: any) =>
-        (item.code && c.iso2?.toUpperCase() === item.code.toUpperCase()) ||
-        (item.name && c.name?.toLowerCase() === item.name.toLowerCase())
-    );
-    if (match?.id) rawCountryId = String(match.id);
+  const commitSelection = (item: CountryItem) => {
+    let rawCountryId = item.id || '';
+    if (!rawCountryId && countries?.length) {
+      const match = countries.find(
+        (c: any) =>
+          (item.code && c.iso2?.toUpperCase() === item.code.toUpperCase()) ||
+          (item.name && c.name?.toLowerCase() === item.name.toLowerCase()) ||
+          (item.name && String(c.name || '').toLowerCase().includes(item.name.toLowerCase()))
+      );
+      if (match?.id || match?.value) rawCountryId = String(match.id || match.value);
+    }
+    if (!rawCountryId && (item.name.toLowerCase() === 'india' || item.code === 'IN')) {
+      rawCountryId = 'cm710m0og002smzt00fy4a8cg';
+    }
 
     onSelect({
       name: item.name,

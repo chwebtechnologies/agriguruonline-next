@@ -211,7 +211,47 @@ export default function ConfirmationPackingTypeModal({
         onSuccess(res.data ?? res, trimmedTitle, payload);
         onClose();
       } else {
-        toast.error(res?.message || 'Unable to save packing type');
+        const backendErrors: Record<string, string> = {};
+        const resAny = res as any;
+        const fields =
+          resAny?.error_fields ||
+          resAny?.data?.error_fields ||
+          resAny?.errors ||
+          resAny?.data?.errors;
+
+        if (Array.isArray(fields) && fields.length > 0) {
+          fields.forEach((ef: any) => {
+            if (typeof ef === 'string') {
+              const str = ef.trim();
+              if (/^(form validation error|validation error|bad request)$/i.test(str)) return;
+              const lower = str.toLowerCase();
+              if (lower.includes('title') || lower.includes('name') || lower.includes('packing')) backendErrors.title = str;
+              else if (lower.includes('qty') || lower.includes('quantity')) backendErrors.quantity = str;
+              else if (lower.includes('unit')) backendErrors.unitType = str;
+              else if (lower.includes('density') || lower.includes('conversion')) backendErrors.density = str;
+            } else if (ef && typeof ef === 'object') {
+              const fKey = String(ef.field || ef.name || ef.param || ef.path || '').toLowerCase();
+              const msg = String(ef.message || ef.msg || ef.error || 'Invalid value');
+              if (fKey.includes('title') || fKey.includes('name') || fKey.includes('packing')) backendErrors.title = msg;
+              else if (fKey.includes('qty') || fKey.includes('quantity')) backendErrors.quantity = msg;
+              else if (fKey.includes('unit')) backendErrors.unitType = msg;
+              else if (fKey.includes('density') || fKey.includes('conversion')) backendErrors.density = msg;
+              else backendErrors[fKey] = msg;
+            }
+          });
+        }
+
+        if (Object.keys(backendErrors).length > 0) {
+          setErrors(backendErrors);
+          const firstKey = Object.keys(backendErrors)[0];
+          toast.error(backendErrors[firstKey] || 'Please check highlighted fields');
+        } else {
+          const generalMsg =
+            res?.message && !/^(form validation error|validation error|bad request)$/i.test(res.message)
+              ? res.message
+              : 'Unable to save packing type. Please check highlighted fields.';
+          toast.error(generalMsg);
+        }
       }
     } catch (err: any) {
       console.error('[ConfirmationPackingTypeModal] Error saving packing:', err);
@@ -423,3 +463,10 @@ export default function ConfirmationPackingTypeModal({
     document.body
   );
 }
+
+export { ConfirmationPackingTypeModal as PackingTypeManageModal };
+export type {
+  ConfirmationPackingTypeModalProps as PackingTypeManageModalProps,
+  ConfirmationPackingTypeData as PackingTypeData,
+};
+

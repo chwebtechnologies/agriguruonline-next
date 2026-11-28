@@ -15,7 +15,7 @@ export interface PaymentTermManageModalProps {
     label: string;
     days?: string;
     description?: string;
-  }) => void;
+  }) => Promise<any> | void;
   dict?: any;
 }
 
@@ -44,6 +44,7 @@ export function PaymentTermManageModal({
   const [days, setDays] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const isFirstOpenRef = useRef(false);
@@ -119,13 +120,13 @@ export function PaymentTermManageModal({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !isSaving) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, isSaving, onClose]);
 
   // Lock body scroll when modal is active
   useEffect(() => {
@@ -143,8 +144,9 @@ export function PaymentTermManageModal({
 
   if (!isOpen || !mounted || typeof document === 'undefined') return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError(
@@ -160,14 +162,30 @@ export function PaymentTermManageModal({
         ? paymentTerm.value
         : `pt-custom-${Date.now()}`;
 
-    onSave({
-      id,
-      label: trimmedName,
-      days: days.trim() || undefined,
-      description: description.trim() || undefined,
-    });
+    setIsSaving(true);
+    try {
+      const res: any = await onSave({
+        id,
+        label: trimmedName,
+        days: days.trim() || undefined,
+        description: description.trim() || undefined,
+      });
 
-    onClose();
+      if (res === undefined || res?.success !== false) {
+        onClose();
+      } else {
+        const errorMsg =
+          res?.message && !/^(form validation error|validation error|bad request)$/i.test(res.message)
+            ? res.message
+            : 'Please enter a valid payment term';
+        setError(errorMsg);
+        nameInputRef.current?.focus();
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Error saving payment term');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const title =
@@ -206,15 +224,16 @@ export function PaymentTermManageModal({
               <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">
                 {mode === 'edit'
                   ? 'Update payment term terms, credit days, and conditions'
-                  : 'Add a new payment term to select in your trade confirmation'}
+                  : 'Add a new payment term to select in your trade document'}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            disabled={isSaving}
             aria-label="Close"
-            className="w-7 h-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors cursor-pointer"
+            className="w-7 h-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
           >
             <i className="fa-solid fa-xmark text-sm" />
           </button>
@@ -326,17 +345,25 @@ export function PaymentTermManageModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              disabled={isSaving}
+              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
             >
               {dict?.common?.cancel || 'Cancel'}
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+              disabled={isSaving}
+              className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
             >
-              <i className="fa-solid fa-check text-[11px]" />
+              {isSaving ? (
+                <i className="fa-solid fa-circle-notch fa-spin text-[11px]" />
+              ) : (
+                <i className="fa-solid fa-check text-[11px]" />
+              )}
               <span>
-                {mode === 'edit'
+                {isSaving
+                  ? 'Saving...'
+                  : mode === 'edit'
                   ? dict?.common?.update || 'Update Term'
                   : dict?.common?.save || 'Save Term'}
               </span>

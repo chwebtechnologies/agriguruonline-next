@@ -517,7 +517,7 @@ export default function ProductsDataTable({
         }
       } else {
         // Add new product mode
-        const res = await saveProductAction(savedProd);
+        const res = await saveProductAction(savedProd, { lang, source: 'web' });
         if (res && res.success) {
           toast.success(res.message || 'Product added successfully');
           setIsManageModalOpen(false);
@@ -526,7 +526,35 @@ export default function ProductsDataTable({
           fetchProducts(currentPage, pageSize, searchQuery);
           return res;
         } else {
-          toast.error(res?.message || 'Failed to add product');
+          const errMap: Record<string, string> = {};
+          const fields = res?.error_fields || res?.data?.error_fields || res?.data?.errors || [];
+          if (Array.isArray(fields) && fields.length > 0) {
+            fields.forEach((ef: any) => {
+              if (typeof ef === 'string') {
+                errMap.general = ef;
+              } else if (ef && typeof ef === 'object') {
+                const fKey = String(ef.field || ef.name || ef.param || ef.path || '').toLowerCase();
+                const msg = String(ef.message || ef.msg || ef.error || 'Invalid value');
+                if (fKey.includes('name')) errMap.name = msg;
+                else if (fKey.includes('country')) errMap.country = msg;
+                else if (fKey.includes('hsn')) errMap.hsn_code = msg;
+                else if (fKey.includes('category')) errMap.category = msg;
+                else if (fKey.includes('spec')) errMap.specifications = msg;
+                else if (
+                  fKey.includes('packing') ||
+                  fKey.includes('conversion_factor') ||
+                  msg.toLowerCase().includes('conversion_factor') ||
+                  msg.toLowerCase().includes('id should not be empty')
+                ) errMap.packing_types = msg;
+                else errMap[fKey || 'general'] = msg;
+              }
+            });
+          }
+          setModalErrors(errMap);
+          const hasFieldErrors = Object.keys(errMap).some((k) => k !== 'general');
+          if (!hasFieldErrors) {
+            toast.error(errMap.general || res?.message || 'Failed to add product');
+          }
           return res;
         }
       }

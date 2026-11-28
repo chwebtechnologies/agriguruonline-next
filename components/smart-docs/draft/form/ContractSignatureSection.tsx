@@ -12,6 +12,7 @@ export interface ContractSignatureSectionProps {
   onExporterSignatureChange: (url: string) => void;
   exporterAuthorityTitle: string;
   onExporterAuthorityTitleChange: (val: string) => void;
+  exporterCompanyName?: string;
 
   brokerTitle: string;
   onBrokerTitleChange: (val: string) => void;
@@ -19,6 +20,7 @@ export interface ContractSignatureSectionProps {
   onBrokerSignatureChange: (url: string) => void;
   brokerAuthorityTitle: string;
   onBrokerAuthorityTitleChange: (val: string) => void;
+  brokerName?: string;
 
   importerTitle: string;
   onImporterTitleChange: (val: string) => void;
@@ -26,6 +28,7 @@ export interface ContractSignatureSectionProps {
   onImporterSignatureChange: (url: string) => void;
   importerAuthorityTitle: string;
   onImporterAuthorityTitleChange: (val: string) => void;
+  importerCompanyName?: string;
 
   readOnly?: boolean;
   exporterError?: string | null;
@@ -42,6 +45,7 @@ export function ContractSignatureSection({
   onExporterSignatureChange,
   exporterAuthorityTitle,
   onExporterAuthorityTitleChange,
+  exporterCompanyName = '',
 
   brokerTitle,
   onBrokerTitleChange,
@@ -49,6 +53,7 @@ export function ContractSignatureSection({
   onBrokerSignatureChange,
   brokerAuthorityTitle,
   onBrokerAuthorityTitleChange,
+  brokerName = '',
 
   importerTitle,
   onImporterTitleChange,
@@ -56,6 +61,7 @@ export function ContractSignatureSection({
   onImporterSignatureChange,
   importerAuthorityTitle,
   onImporterAuthorityTitleChange,
+  importerCompanyName = '',
 
   readOnly = false,
   exporterError = null,
@@ -89,6 +95,7 @@ export function ContractSignatureSection({
           onSignatureChange={onImporterSignatureChange}
           authorityTitle={importerAuthorityTitle}
           onAuthorityTitleChange={onImporterAuthorityTitleChange}
+          companyName={importerCompanyName}
           titlePlaceholder="BUYER SIGNATURE"
           authorityPlaceholder="BUYER SIGNATURE LABEL"
           readOnly={readOnly}
@@ -103,6 +110,7 @@ export function ContractSignatureSection({
             onSignatureChange={onBrokerSignatureChange}
             authorityTitle={brokerAuthorityTitle}
             onAuthorityTitleChange={onBrokerAuthorityTitleChange}
+            companyName={brokerName}
             titlePlaceholder="BROKER SIGNATURE"
             authorityPlaceholder="BROKER SIGNATURE LABEL"
             readOnly={readOnly}
@@ -117,6 +125,7 @@ export function ContractSignatureSection({
           onSignatureChange={onExporterSignatureChange}
           authorityTitle={exporterAuthorityTitle}
           onAuthorityTitleChange={onExporterAuthorityTitleChange}
+          companyName={exporterCompanyName}
           titlePlaceholder="SELLER SIGNATURE"
           authorityPlaceholder="SELLER SIGNATURE LABEL"
           readOnly={readOnly}
@@ -151,6 +160,11 @@ export function ContractSignatureSection({
                 <span className="text-[10px] text-muted-foreground truncate">
                   {exporterAuthorityTitle || 'AUTHORISED SIGNATURE'}
                 </span>
+                {exporterCompanyName ? (
+                  <span className="text-[10px] font-semibold text-primary truncate mt-0.5 uppercase tracking-wide">
+                    {exporterCompanyName}
+                  </span>
+                ) : null}
               </div>
             </div>
 
@@ -183,6 +197,7 @@ export function ContractSignatureSection({
                 onSignatureChange={onExporterSignatureChange}
                 authorityTitle={exporterAuthorityTitle}
                 onAuthorityTitleChange={onExporterAuthorityTitleChange}
+                companyName={exporterCompanyName}
                 titlePlaceholder="SELLER SIGNATURE"
                 authorityPlaceholder="SELLER SIGNATURE LABEL"
                 readOnly={readOnly}
@@ -212,6 +227,11 @@ export function ContractSignatureSection({
                   <span className="text-[10px] text-muted-foreground truncate">
                     {brokerAuthorityTitle || 'AUTHORISED SIGNATURE'}
                   </span>
+                  {brokerName ? (
+                    <span className="text-[10px] font-semibold text-primary truncate mt-0.5 uppercase tracking-wide">
+                      {brokerName}
+                    </span>
+                  ) : null}
                 </div>
               </div>
 
@@ -244,6 +264,7 @@ export function ContractSignatureSection({
                 onSignatureChange={onBrokerSignatureChange}
                 authorityTitle={brokerAuthorityTitle}
                 onAuthorityTitleChange={onBrokerAuthorityTitleChange}
+                companyName={brokerName}
                 titlePlaceholder="BROKER SIGNATURE"
                 authorityPlaceholder="BROKER SIGNATURE LABEL"
                 readOnly={readOnly}
@@ -273,6 +294,11 @@ export function ContractSignatureSection({
               <span className="text-[10px] text-muted-foreground truncate">
                 {importerAuthorityTitle || 'AUTHORISED SIGNATURE'}
               </span>
+              {importerCompanyName ? (
+                <span className="text-[10px] font-semibold text-primary truncate mt-0.5 uppercase tracking-wide">
+                  {importerCompanyName}
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -305,6 +331,7 @@ export function ContractSignatureSection({
               onSignatureChange={onImporterSignatureChange}
               authorityTitle={importerAuthorityTitle}
               onAuthorityTitleChange={onImporterAuthorityTitleChange}
+              companyName={importerCompanyName}
               titlePlaceholder="BUYER SIGNATURE"
               authorityPlaceholder="BUYER SIGNATURE LABEL"
               readOnly={readOnly}

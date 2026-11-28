@@ -83,7 +83,10 @@ function isRawRoutingOrHtmlError(str?: any): boolean {
   const s = str.trim();
   return (
     /^<!DOCTYPE\b/i.test(s) ||
-    /<html[\s>]/i.test(s)
+    /<html[\s>]/i.test(s) ||
+    /^Cannot\s+(POST|PATCH|GET|PUT|DELETE)\b/i.test(s) ||
+    /Cannot\s+(POST|PATCH|GET|PUT|DELETE)/i.test(s) ||
+    /^\/api\//i.test(s)
   );
 }
 
@@ -102,7 +105,7 @@ function sanitizeActionErrorMessage(
     if (!str || typeof str !== "string") return true;
     const s = str.trim();
     return (
-      /^(form validation error|validation error|bad request|invalid input|invalid payload|error occurred)$/i.test(s)
+      /^(form validation error|validation error|bad request|invalid input|invalid payload|error occurred|internal server error|failed to save contract draft|failed to save confirmation draft|failed to save draft|failed to save document|request failed with status \d+|not found|resource not found|404 not found|404)$/i.test(s)
     );
   };
 
@@ -115,6 +118,12 @@ function sanitizeActionErrorMessage(
       const apiErrors = extractApiValidationErrors(errorSource);
       if (apiErrors && apiErrors.length > 0 && apiErrors[0].message) {
         const msg = apiErrors[0].message.trim();
+        if (!isGeneric(msg) && !isRawRoutingOrHtmlError(msg)) {
+          return msg;
+        }
+      }
+      if (Array.isArray(errorSource.message) && errorSource.message.length > 0) {
+        const msg = errorSource.message.join(", ").trim();
         if (!isGeneric(msg) && !isRawRoutingOrHtmlError(msg)) {
           return msg;
         }
@@ -133,6 +142,24 @@ function sanitizeActionErrorMessage(
       }
       if (typeof errorSource.data?.message === "string") {
         const msg = errorSource.data.message.trim();
+        if (!isGeneric(msg) && !isRawRoutingOrHtmlError(msg)) {
+          return msg;
+        }
+      }
+      if (Array.isArray(errorSource.raw?.message) && errorSource.raw.message.length > 0) {
+        const msg = errorSource.raw.message.join(", ").trim();
+        if (!isGeneric(msg) && !isRawRoutingOrHtmlError(msg)) {
+          return msg;
+        }
+      }
+      if (typeof errorSource.raw?.message === "string") {
+        const msg = errorSource.raw.message.trim();
+        if (!isGeneric(msg) && !isRawRoutingOrHtmlError(msg)) {
+          return msg;
+        }
+      }
+      if (typeof errorSource.raw?.error === "string") {
+        const msg = errorSource.raw.error.trim();
         if (!isGeneric(msg) && !isRawRoutingOrHtmlError(msg)) {
           return msg;
         }
@@ -880,6 +907,59 @@ export async function getSmartDocsProductDetailsAction(
         error: "Failed to fetch product details",
         data: null,
       };
+    }
+
+    // Enhance / Fallback loading ports by origin country if details has 0 loading ports
+    if (details && (!details.loadingPorts || details.loadingPorts.length === 0)) {
+      try {
+        const candidateCountryId =
+          details.raw?.country_id ||
+          details.raw?.countryId ||
+          details.raw?.country?.id ||
+          details.raw?.origin_country_id ||
+          "";
+
+        let effectiveCountryId = candidateCountryId ? String(candidateCountryId).trim() : "";
+
+        if (!effectiveCountryId && details.country) {
+          const cName = details.country.trim().toLowerCase();
+          if (cName === "india") {
+            effectiveCountryId = "cm710m0og002smzt00fy4a8cg";
+          } else {
+            const rawCountries = await smartDocsService.getCountries(
+              { lang: safeLang, source: params.source || "web" },
+              token
+            );
+            if (Array.isArray(rawCountries)) {
+              const foundC = rawCountries.find(
+                (c: any) =>
+                  (c.name && String(c.name).trim().toLowerCase() === cName) ||
+                  (c.label && String(c.label).trim().toLowerCase() === cName) ||
+                  (c.iso2 && String(c.iso2).trim().toLowerCase() === cName)
+              );
+              if (foundC?.id || foundC?._id) {
+                effectiveCountryId = String(foundC.id || foundC._id).trim();
+              }
+            }
+          }
+        }
+
+        if (effectiveCountryId) {
+          const portsRes = await smartDocsService.getLoadingPortsByCountry(
+            effectiveCountryId,
+            { lang: safeLang, source: params.source || "web" },
+            token
+          );
+          if (portsRes) {
+            const ports = extractLoadingPortsData(portsRes);
+            if (ports && ports.length > 0) {
+              details.loadingPorts = ports;
+            }
+          }
+        }
+      } catch (portErr) {
+        console.warn("[getSmartDocsProductDetailsAction] Failed to prefetch loading ports by country:", portErr);
+      }
     }
 
     return {
@@ -1745,6 +1825,45 @@ export async function saveContractDraftAction(
       }
     }
 
+    // If contract draft save returns 404 or "not found" with effectiveId, retry creation without effectiveId
+    if (
+      effectiveId &&
+      rawRes &&
+      (rawRes.status === 404 || /not found/i.test(String(rawRes.message || rawRes.error || "")))
+    ) {
+      console.warn("[saveContractDraftAction] Update returned 404/not found. Retrying creation without id...");
+      try {
+        const retryPayload = typeof effectivePayload === "object" && effectivePayload !== null ? { ...effectivePayload } : effectivePayload;
+        delete retryPayload.id;
+        delete retryPayload.contract_id;
+        delete retryPayload.sales_contract_id;
+
+        const retryRes = await smartDocsService.saveContractDraft(
+          retryPayload,
+          {
+            lang: safeLang,
+            source: "web",
+            id: undefined,
+          },
+          token
+        );
+        if (
+          retryRes &&
+          (retryRes.success === 1 ||
+            retryRes.success === true ||
+            retryRes.status === true ||
+            retryRes.status === 200 ||
+            retryRes.status === 201 ||
+            retryRes.status === "success" ||
+            retryRes.data)
+        ) {
+          rawRes = retryRes;
+        }
+      } catch (retryErr) {
+        console.warn("[saveContractDraftAction] Fallback creation retry failed:", retryErr);
+      }
+    }
+
     if (!rawRes) {
       return {
         success: false,
@@ -1802,7 +1921,7 @@ export async function saveContractDraftAction(
       null;
 
     if (!errorFields) {
-      const extracted = extractApiValidationErrors(rawRes);
+      const extracted = extractApiValidationErrors(rawRes.raw || rawRes.data || rawRes);
       if (extracted.length > 0) {
         const errMap: Record<string, string> = {};
         extracted.forEach((e) => {
@@ -1813,8 +1932,8 @@ export async function saveContractDraftAction(
     }
 
     const sanitizedError = sanitizeActionErrorMessage(
-      rawRes?.message || rawRes?.error,
-      rawRes,
+      rawRes?.message || rawRes?.error || rawRes?.raw?.message,
+      rawRes.raw || rawRes,
       "Failed to save contract draft. Please check highlighted fields."
     );
 
@@ -2029,7 +2148,7 @@ export async function submitContractAction(
           {
             lang: safeLang,
             source: "web",
-            id: cleanConfId,
+            id: undefined,
           },
           token
         );
@@ -2157,7 +2276,7 @@ export async function submitContractAction(
 
         const saveDraftRes = await smartDocsService.saveContractDraft(
           retryPayload,
-          { lang: safeLang, source: "web", id: effectiveId || cleanConfId },
+          { lang: safeLang, source: "web", id: effectiveId },
           token
         );
 
@@ -8068,16 +8187,21 @@ export async function deleteProductAction(
 }
 
 export async function saveProductAction(
-  productData: any
-): Promise<{ success: boolean; message: string; data?: any }> {
+  productData: any,
+  params: { lang?: string; source?: string } = {}
+): Promise<{ success: boolean; message: string; data?: any; error_fields?: any[]; errors?: any }> {
   try {
     let token = await getActionToken();
 
     if (!token) {
-      return { success: false, message: "Unauthorized" };
+      return { success: false, message: "Unauthorized", error_fields: [] };
     }
 
-    const result = await smartDocsService.saveProduct(productData, token);
+    const safeLang = getSafeLang(params.lang || "en");
+    const result = await smartDocsService.saveProduct(productData, token, {
+      lang: safeLang,
+      source: params.source || "web",
+    });
     revalidatePath("/[lang]/smart-docs/products", "page");
     return result;
   } catch (error: any) {
@@ -8936,6 +9060,12 @@ export async function saveSellerAction(
     const payload = normalizeSellerPayloadToFormData(sellerData);
     const result = await smartDocsService.saveSeller(payload, token);
     revalidatePath("/[lang]/smart-docs/sellers", "page");
+    if (!result.success) {
+      return {
+        ...result,
+        message: sanitizeActionErrorMessage(result.message, result, "Please check highlighted fields and try again."),
+      };
+    }
     return result;
   } catch (error: any) {
     return { success: false, message: error?.message || "Failed to save seller", error_fields: [] };
@@ -8973,6 +9103,11 @@ export async function updateSellerAction(
 
     if (result.success) {
       revalidatePath("/[lang]/smart-docs/sellers", "page");
+    } else {
+      return {
+        ...result,
+        message: sanitizeActionErrorMessage(result.message, result, "Please check highlighted fields and try again."),
+      };
     }
     return result;
   } catch (error: any) {
@@ -9182,6 +9317,11 @@ export async function updateSellerBankDetailsAction(
 
     if (result.success) {
       revalidatePath("/[lang]/smart-docs/sellers", "page");
+    } else {
+      return {
+        ...result,
+        message: sanitizeActionErrorMessage(result.message, result, "Please check highlighted fields and try again."),
+      };
     }
     return result;
   } catch (error: any) {
@@ -9225,6 +9365,11 @@ export async function deleteSellerBankDetailAction(
 
     if (result.success) {
       revalidatePath("/[lang]/smart-docs/sellers", "page");
+    } else {
+      return {
+        ...result,
+        message: sanitizeActionErrorMessage(result.message, result, "Please check highlighted fields and try again."),
+      };
     }
     return result;
   } catch (error: any) {
@@ -9529,6 +9674,12 @@ export async function saveBuyerAction(
     const payload = normalizeBuyerPayloadToFormData(buyerData);
     const result = await smartDocsService.saveBuyer(payload, token);
     revalidatePath("/[lang]/smart-docs/buyers", "page");
+    if (!result.success) {
+      return {
+        ...result,
+        message: sanitizeActionErrorMessage(result.message, result, "Please check highlighted fields and try again."),
+      };
+    }
     return result;
   } catch (error: any) {
     return { success: false, message: error?.message || "Failed to save buyer", error_fields: [] };

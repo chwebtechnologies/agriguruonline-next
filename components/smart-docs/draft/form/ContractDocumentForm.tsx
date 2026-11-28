@@ -10,11 +10,17 @@ import DocNotesEditor from './DocNotesEditor';
 import DocSegmentedToggle, { DocSegmentedToggleOption } from './DocSegmentedToggle';
 import DocDocumentMultiSelect, { STANDARD_TRADE_DOCUMENTS } from './DocDocumentMultiSelect';
 import { DateRangePicker } from '@/components/ui/DateRangePicker';
+import SellerManageModal from '@/components/smart-docs/SellerManageModal';
+import BuyerManageModal from '@/components/smart-docs/BuyerManageModal';
 import ProductManageModal from './ProductManageModal';
-import PaymentTermManageModal from './PaymentTermManageModal';
-import InstructionManageModal from './InstructionManageModal';
+import ConfirmationPackingTypeModal from './ConfirmationPackingTypeModal';
+import PaymentTermFormModal from '@/components/smart-docs/PaymentTermFormModal';
 import ContractSignatureSection from './ContractSignatureSection';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
+import {
+  formatPartyInstructionDetails,
+  resolvePartyDetailsFromSave,
+} from '@/components/smart-docs/party-utils';
 import {
   getSmartDocsInstructionsAction,
   getSmartDocsProductsAction,
@@ -26,10 +32,26 @@ import {
   saveContractDraftAction,
   submitContractAction,
   getStepperListAction,
+  saveSellerAction,
+  updateSellerAction,
+  getSellerByIdAction,
+  saveBuyerAction,
+  updateBuyerAction,
+  getBuyerByIdAction,
+  saveProductAction,
+  updateProductAction,
+  getProductByIdAction,
+  getSmartDocsLoadingPortsByCountryAction,
+  getSmartDocsCountriesAction,
+  savePaymentTermAction,
+  updatePaymentTermAction,
+  getPaymentTermByIdAction,
+  savePackingTypeAction,
+  updatePackingTypeAction,
+  getPackingTypeByIdAction,
 } from '@/app/actions/smart-docs';
 import {
   DEFAULT_CURRENCIES,
-  DEFAULT_PAYMENT_TERMS,
   DEFAULT_DOCUMENT_SELECTION_OPTIONS,
   parsePackingBagWeightKg,
   getCurrencySymbol,
@@ -55,9 +77,18 @@ import {
   getWorkflowSubmitToastMessage,
   isSameWorkflowStep,
   extractSpecificationFromItem,
+  extractSellerDetailData,
+  extractBuyerDetailData,
+  extractProductDetailData,
+  extractPaymentTermDetailData,
 } from '@/lib/api/smart-docs.service';
 import type { FormOptionItem } from './ConfirmationDocumentForm';
-import { normalizeCountryString, normalizeHsnString, deduplicateValidationMessage } from './ConfirmationDocumentForm';
+import {
+  normalizeCountryString,
+  normalizeHsnString,
+  deduplicateValidationMessage,
+  parseBackendFieldErrors,
+} from './ConfirmationDocumentForm';
 import { cleanBaseContractNumber } from '../DocumentStatusStepper';
 
 export { cleanBaseContractNumber };
@@ -218,6 +249,78 @@ export function dataUrlToFile(dataUrl: string, filename: string): File | null {
     console.warn('[dataUrlToFile] Failed to convert dataUrl to File:', e);
     return null;
   }
+}
+
+/**
+ * Extracts signature string/URL from any party object representation
+ */
+export function extractPartySignature(party: any): string {
+  if (!party) return '';
+  const raw = party.raw || party;
+  const sig =
+    party.authorised_signature ||
+    party.authority_signature ||
+    party.authoritySignature ||
+    party.signature ||
+    party.seller_signature ||
+    party.buyer_signature ||
+    party.sellerSignature ||
+    party.buyerSignature ||
+    party.authorisedSignature ||
+    raw?.authorised_signature ||
+    raw?.authority_signature ||
+    raw?.authoritySignature ||
+    raw?.signature ||
+    raw?.seller_signature ||
+    raw?.buyer_signature ||
+    raw?.sellerSignature ||
+    raw?.buyerSignature ||
+    raw?.authorisedSignature ||
+    '';
+  return typeof sig === 'string' ? sig.trim() : '';
+}
+
+/**
+ * Extracts and resolves signature from modal save payload (FormData and/or API response)
+ */
+async function resolveSignatureFromSave(formData: any, resData: any): Promise<string> {
+  const sigCandidate =
+    (typeof formData?.get === 'function' ? formData.get('authorised_signature') : formData?.authorised_signature) ||
+    resData?.authorised_signature ||
+    resData?.authority_signature ||
+    resData?.signature ||
+    resData?.buyer_signature ||
+    resData?.seller_signature ||
+    '';
+
+  let resolved = '';
+  if (typeof sigCandidate === 'string') {
+    resolved = sigCandidate.trim();
+  } else if (typeof window !== 'undefined' && sigCandidate && typeof (sigCandidate as any).arrayBuffer === 'function') {
+    try {
+      resolved = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(sigCandidate as Blob);
+      });
+    } catch {
+      resolved = '';
+    }
+  }
+
+  const apiSig =
+    resData?.authorised_signature ||
+    resData?.authority_signature ||
+    resData?.signature ||
+    resData?.buyer_signature ||
+    resData?.seller_signature ||
+    '';
+  if (apiSig && typeof apiSig === 'string') {
+    resolved = apiSig.trim();
+  }
+
+  return resolved;
 }
 
 /**
@@ -1179,7 +1282,7 @@ export function parseContractBackendErrors(
   const isGenericValidationString = (str: string): boolean => {
     const s = String(str || '').trim();
     return (
-      /^(form validation error|validation error|bad request|invalid input|invalid payload|error occurred)$/i.test(s) ||
+      /^(form validation error|validation error|bad request|invalid input|invalid payload|error occurred|failed to save contract draft|failed to save draft|failed to save confirmation draft|internal server error)$/i.test(s) ||
       /^Cannot (PATCH|POST|GET|PUT|DELETE)\b/i.test(s) ||
       /<(!DOCTYPE|html)/i.test(s) ||
       /^(404|500|502|503|504)\s+(not found|internal server error|bad gateway|service unavailable)/i.test(s) ||
@@ -2141,7 +2244,7 @@ export function ContractDocumentForm({
   packingOptions = [],
   shippingTerms = DEFAULT_SHIPPING_TERMS,
   currencies = DEFAULT_CURRENCIES,
-  paymentTerms = DEFAULT_PAYMENT_TERMS,
+  paymentTerms = [],
   documentsList = [],
   onSaveDraft,
   onSaveSuccess,
@@ -2181,9 +2284,9 @@ export function ContractDocumentForm({
     if (contractIdProp && !isInvalidPlaceholder(contractIdProp)) {
       return contractIdProp.trim();
     }
-    // 2. Extracted directly from Stepper list / selectedStep (user: "id tumhe stepper se milegi")
+    // 2. Extracted directly from Stepper list / selectedStep (genuine document redirect_id / contract_id)
     const stepContract = getContractStep(steps, selectedStep);
-    const stepperId = getStepSelfId(stepContract) || extractStepRedirectId(stepContract) || extractStepId(stepContract);
+    const stepperId = extractStepRedirectId(stepContract);
     if (stepperId && !isInvalidPlaceholder(stepperId)) {
       return stepperId.trim();
     }
@@ -2306,7 +2409,7 @@ export function ContractDocumentForm({
       return;
     }
     const stepContract = getContractStep(steps, selectedStep);
-    const stepperId = getStepSelfId(stepContract) || extractStepRedirectId(stepContract) || extractStepId(stepContract);
+    const stepperId = extractStepRedirectId(stepContract);
     if (stepperId && !isInvalidPlaceholder(stepperId)) {
       setDraftId(stepperId.trim());
     }
@@ -3265,6 +3368,8 @@ export function ContractDocumentForm({
   const hasUserClearedExporterSigRef = useRef<boolean>(false);
   const hasUserClearedImporterSigRef = useRef<boolean>(false);
   const hasUserClearedBrokerSigRef = useRef<boolean>(false);
+  const currentSellerFetchingIdRef = useRef<string>('');
+  const currentBuyerFetchingIdRef = useRef<string>('');
 
   const handleExporterSignatureChange = useCallback((val: string) => {
     markDirty();
@@ -3315,7 +3420,7 @@ export function ContractDocumentForm({
     () => (packingOptions && packingOptions.length > 0 ? packingOptions : [])
   );
   const [internalPaymentTerms, setInternalPaymentTerms] = useState<FormOptionItem[]>(
-    () => (paymentTerms && paymentTerms.length > 0 ? paymentTerms : DEFAULT_PAYMENT_TERMS)
+    () => (paymentTerms && paymentTerms.length > 0 ? paymentTerms : [])
   );
   const [internalCurrencies, setInternalCurrencies] = useState<FormOptionItem[]>(() => {
     const base =
@@ -3340,6 +3445,7 @@ export function ContractDocumentForm({
     return base;
   });
   const [isLoadingCurrencies, setIsLoadingCurrencies] = useState<boolean>(false);
+  const [isLoadingPaymentTerms, setIsLoadingPaymentTerms] = useState<boolean>(false);
 
   const [isLoadingProductDetails, setIsLoadingProductDetails] = useState<boolean>(false);
   const productDetailsCacheRef = useRef<Record<string, any>>({});
@@ -3397,6 +3503,40 @@ export function ContractDocumentForm({
     return base;
   }, [internalBuyers, buyers, initialData, buyerId]);
 
+  const selectedSeller = useMemo(() => {
+    return sellersList.find(
+      (s) => String(s.value) === String(sellerId) || String(s.id) === String(sellerId) || String(s.label) === String(sellerId)
+    );
+  }, [sellersList, sellerId]);
+
+  const sellerCompanyName = useMemo(() => {
+    if (selectedSeller?.companyName) return selectedSeller.companyName;
+    if (selectedSeller?.company_name) return selectedSeller.company_name;
+    if (selectedSeller?.label) return selectedSeller.label;
+    if (sellerInstruction) {
+      const firstLine = sellerInstruction.split('\n')[0].trim();
+      if (firstLine) return firstLine;
+    }
+    return toCleanLabel(initialData?.seller_company_name || initialData?.seller_name || initialData?.exporter_name || '');
+  }, [selectedSeller, sellerInstruction, initialData]);
+
+  const selectedBuyer = useMemo(() => {
+    return buyersList.find(
+      (b) => String(b.value) === String(buyerId) || String(b.id) === String(buyerId) || String(b.label) === String(buyerId)
+    );
+  }, [buyersList, buyerId]);
+
+  const buyerCompanyName = useMemo(() => {
+    if (selectedBuyer?.companyName) return selectedBuyer.companyName;
+    if (selectedBuyer?.company_name) return selectedBuyer.company_name;
+    if (selectedBuyer?.label) return selectedBuyer.label;
+    if (buyerInstruction) {
+      const firstLine = buyerInstruction.split('\n')[0].trim();
+      if (firstLine) return firstLine;
+    }
+    return toCleanLabel(initialData?.buyer_company_name || initialData?.buyer_name || initialData?.importer_name || '');
+  }, [selectedBuyer, buyerInstruction, initialData]);
+
   const productsList: FormOptionItem[] = useMemo(() => {
     const base = internalProducts.length > 0 ? internalProducts : products || [];
     const fallback = getFallbackProductOption(initialData, productId);
@@ -3410,7 +3550,7 @@ export function ContractDocumentForm({
     const base =
       internalPaymentTerms.length > 0
         ? internalPaymentTerms
-        : paymentTerms || initialData?.paymentTerms || initialData?.paymentTermsList || DEFAULT_PAYMENT_TERMS;
+        : paymentTerms || initialData?.paymentTerms || initialData?.paymentTermsList || [];
     const fallbackName = getFallbackPaymentTermName(initialData, paymentTerm);
     if (paymentTerm && fallbackName && !isRawDbId(fallbackName)) {
       const exists = base.some(
@@ -3580,43 +3720,108 @@ export function ContractDocumentForm({
     }
   }, [isPortSelected, loadingConditionOptions, loadingCondition, loadingPortsList.length]);
 
-  // Modal States
+  // Seller Add / Edit Modal states
+  const [isSellerModalOpen, setIsSellerModalOpen] = useState<boolean>(false);
+  const [sellerModalMode, setSellerModalMode] = useState<'add' | 'edit'>('add');
+  const [editingSeller, setEditingSeller] = useState<any | null>(null);
+  const [isLoadingSellerDetails, setIsLoadingSellerDetails] = useState<boolean>(false);
+
+  // Buyer Add / Edit Modal states
+  const [isBuyerModalOpen, setIsBuyerModalOpen] = useState<boolean>(false);
+  const [buyerModalMode, setBuyerModalMode] = useState<'add' | 'edit'>('add');
+  const [editingBuyer, setEditingBuyer] = useState<any | null>(null);
+  const [isLoadingBuyerDetails, setIsLoadingBuyerDetails] = useState<boolean>(false);
+
+  // Product Add / Edit Modal states
   const [isProductModalOpen, setIsProductModalOpen] = useState<boolean>(false);
   const [productModalMode, setProductModalMode] = useState<'add' | 'edit'>('add');
   const [editingProduct, setEditingProduct] = useState<any>(null);
+  const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(false);
 
+  // Packing Type Add / Edit Modal states
+  const [isPackingModalOpen, setIsPackingModalOpen] = useState<boolean>(false);
+  const [packingModalMode, setPackingModalMode] = useState<'add' | 'edit'>('add');
+  const [editingPacking, setEditingPacking] = useState<any | null>(null);
+
+  // Payment Term Add / Edit Modal states
   const [isPaymentTermModalOpen, setIsPaymentTermModalOpen] = useState<boolean>(false);
   const [paymentTermModalMode, setPaymentTermModalMode] = useState<'add' | 'edit'>('add');
   const [editingPaymentTerm, setEditingPaymentTerm] = useState<any>(null);
 
-  const [isInstructionModalOpen, setIsInstructionModalOpen] = useState<boolean>(false);
-  const [instructionModalMode, setInstructionModalMode] = useState<'add' | 'edit'>('add');
-  const [instructionModalPartyType, setInstructionModalPartyType] = useState<'seller' | 'buyer'>('seller');
-  const [editingParty, setEditingParty] = useState<FormOptionItem | null>(null);
+  // Instructions loading indicator
+  const [isLoadingInstructions, setIsLoadingInstructions] = useState<boolean>(false);
 
-  // Sync external options
+  // Countries for product management & port resolution
+  const [internalCountries, setInternalCountries] = useState<any[]>([]);
   useEffect(() => {
-    if (sellers && sellers.length > 0) setInternalSellers(sellers);
+    getSmartDocsCountriesAction({ lang })
+      .then((res) => {
+        if (res?.success && Array.isArray(res.countries) && res.countries.length > 0) {
+          setInternalCountries(res.countries);
+        }
+      })
+      .catch(() => {});
+  }, [lang]);
+
+  // Sync external options (preserving locally added/saved options)
+  useEffect(() => {
+    if (sellers && sellers.length > 0) {
+      setInternalSellers((prev) => {
+        const incomingIds = new Set(sellers.map((s) => toCleanId(s.value || s.id)));
+        const preserved = prev.filter((s) => !incomingIds.has(toCleanId(s.value || s.id)));
+        return [...sellers, ...preserved];
+      });
+    }
   }, [sellers]);
 
   useEffect(() => {
-    if (buyers && buyers.length > 0) setInternalBuyers(buyers);
+    if (buyers && buyers.length > 0) {
+      setInternalBuyers((prev) => {
+        const incomingIds = new Set(buyers.map((b) => toCleanId(b.value || b.id)));
+        const preserved = prev.filter((b) => !incomingIds.has(toCleanId(b.value || b.id)));
+        return [...buyers, ...preserved];
+      });
+    }
   }, [buyers]);
 
   useEffect(() => {
-    if (products && products.length > 0) setInternalProducts(products);
+    if (products && products.length > 0) {
+      setInternalProducts((prev) => {
+        const incomingIds = new Set(products.map((p) => toCleanId(p.value || p.id || (p as any)._id)));
+        const preserved = prev.filter((p) => !incomingIds.has(toCleanId(p.value || p.id || (p as any)._id)));
+        return [...products, ...preserved];
+      });
+    }
   }, [products]);
 
   useEffect(() => {
-    if (paymentTerms && paymentTerms.length > 0) setInternalPaymentTerms(paymentTerms);
+    if (paymentTerms && paymentTerms.length > 0) {
+      setInternalPaymentTerms((prev) => {
+        const incomingIds = new Set(paymentTerms.map((p) => toCleanId(p.value || p.id)));
+        const preserved = prev.filter((p) => !incomingIds.has(toCleanId(p.value || p.id)));
+        return [...paymentTerms, ...preserved];
+      });
+    }
   }, [paymentTerms]);
 
   useEffect(() => {
-    if (currencies && currencies.length > 0) setInternalCurrencies(currencies);
+    if (currencies && currencies.length > 0) {
+      setInternalCurrencies((prev) => {
+        const incomingVals = new Set(currencies.map((c) => String(c.value).toUpperCase()));
+        const preserved = prev.filter((c) => !incomingVals.has(String(c.value).toUpperCase()));
+        return [...currencies, ...preserved];
+      });
+    }
   }, [currencies]);
 
   useEffect(() => {
-    if (packingOptions && packingOptions.length > 0) setInternalPackingOptions(packingOptions);
+    if (packingOptions && packingOptions.length > 0) {
+      setInternalPackingOptions((prev) => {
+        const incomingIds = new Set(packingOptions.map((p) => toCleanId(p.value || p.id)));
+        const preserved = prev.filter((p) => !incomingIds.has(toCleanId(p.value || p.id)));
+        return [...packingOptions, ...preserved];
+      });
+    }
   }, [packingOptions]);
 
   useEffect(() => {
@@ -3630,6 +3835,7 @@ export function ContractDocumentForm({
   // Client-side self-heal for options if not passed from parent
   useEffect(() => {
     if (!sellers || sellers.length === 0 || !buyers || buyers.length === 0) {
+      setIsLoadingInstructions(true);
       getSmartDocsInstructionsAction({ lang })
         .then((res) => {
           if (res?.success) {
@@ -3637,33 +3843,36 @@ export function ContractDocumentForm({
             if (res.buyers && res.buyers.length > 0) setInternalBuyers(res.buyers);
           }
         })
-        .catch((err) => console.error('[ContractDocumentForm] Error fetching instructions:', err));
+        .catch((err) => console.error('[ContractDocumentForm] Error fetching instructions:', err))
+        .finally(() => setIsLoadingInstructions(false));
     }
   }, [sellers, buyers, lang]);
 
   useEffect(() => {
     if (!products || products.length === 0) {
+      setIsLoadingProducts(true);
       getSmartDocsProductsAction({ lang })
         .then((res) => {
           if (res?.success && res.products && res.products.length > 0) {
             setInternalProducts(res.products);
           }
         })
-        .catch((err) => console.error('[ContractDocumentForm] Error fetching products:', err));
+        .catch((err) => console.error('[ContractDocumentForm] Error fetching products:', err))
+        .finally(() => setIsLoadingProducts(false));
     }
   }, [products, lang]);
 
   useEffect(() => {
-    if (!paymentTerms || paymentTerms.length === 0) {
-      getSmartDocsPaymentTermsAction({ lang })
-        .then((res) => {
-          if (res?.success && res.paymentTerms && res.paymentTerms.length > 0) {
-            setInternalPaymentTerms(res.paymentTerms);
-          }
-        })
-        .catch((err) => console.error('[ContractDocumentForm] Error fetching payment terms:', err));
-    }
-  }, [paymentTerms, lang]);
+    setIsLoadingPaymentTerms(true);
+    getSmartDocsPaymentTermsAction({ lang })
+      .then((res) => {
+        if (res?.success && Array.isArray(res.paymentTerms) && res.paymentTerms.length > 0) {
+          setInternalPaymentTerms(res.paymentTerms);
+        }
+      })
+      .catch((err) => console.error('[ContractDocumentForm] Error fetching payment terms:', err))
+      .finally(() => setIsLoadingPaymentTerms(false));
+  }, [lang]);
 
   useEffect(() => {
     if (!currencies || currencies.length === 0 || currencies === DEFAULT_CURRENCIES) {
@@ -3773,78 +3982,412 @@ export function ContractDocumentForm({
   }, [initialData, documentsList]);
 
   const handleAddNewSeller = () => {
-    setEditingParty(null);
-    setInstructionModalMode('add');
-    setInstructionModalPartyType('seller');
-    setIsInstructionModalOpen(true);
+    setEditingSeller(null);
+    setSellerModalMode('add');
+    setIsSellerModalOpen(true);
   };
 
-  const handleEditSeller = (opt: any) => {
-    const found = internalSellers.find((s) => s.value === opt.value || s.label === opt.label) || opt;
-    setEditingParty(found);
-    setInstructionModalMode('edit');
-    setInstructionModalPartyType('seller');
-    setIsInstructionModalOpen(true);
+  const handleEditSeller = async (opt: any) => {
+    const rawId = toCleanId(opt?.value || sellerId);
+    if (!rawId) return;
+
+    const found = sellersList.find((s) => toCleanId(s.value) === rawId || s.label === opt?.label) || opt;
+    const initialFallback = extractSellerDetailData(found?.raw || found, rawId) || {
+      id: rawId,
+      company_name: found?.label || opt?.label || '',
+      address: found?.subLabel || '',
+    };
+
+    // Open modal immediately with fallback data for zero perceived latency on slow networks
+    setEditingSeller(initialFallback);
+    setSellerModalMode('edit');
+    setIsSellerModalOpen(true);
+    setIsLoadingSellerDetails(true);
+
+    try {
+      const res = await getSellerByIdAction(rawId, { lang, source: 'web' });
+      if (res && res.success && res.data) {
+        setEditingSeller(res.data);
+      }
+    } catch (err) {
+      console.warn('[ContractDocumentForm] Error fetching seller details:', err);
+    } finally {
+      setIsLoadingSellerDetails(false);
+    }
+  };
+
+  const handleSaveSellerBusiness = async (formData: any) => {
+    markDirty();
+    try {
+      if (sellerModalMode === 'edit') {
+        const id =
+          (typeof formData?.get === 'function' ? formData.get('id') : formData?.id) ||
+          toCleanId(sellerId) ||
+          toCleanId(editingSeller?.id);
+        const res = await updateSellerAction(id, formData, { lang, source: 'web' });
+        if (res && res.success) {
+          const compName =
+            (typeof formData?.get === 'function' ? formData.get('company_name') : formData?.company_name) ||
+            res.data?.company_name ||
+            editingSeller?.company_name ||
+            '';
+          const fullDetails = resolvePartyDetailsFromSave(formData, res.data, compName);
+          const subLabelSnippet =
+            (typeof formData?.get === 'function' ? formData.get('address') : formData?.address) ||
+            res.data?.address ||
+            (fullDetails.includes('\n') ? fullDetails.split('\n')[1] : '') ||
+            compName;
+
+          const resolvedSig = await resolveSignatureFromSave(formData, res.data);
+          hasUserClearedExporterSigRef.current = false;
+          if (resolvedSig) {
+            setExporterSignature(formatSignatureUrl(resolvedSig));
+          } else {
+            setExporterSignature('');
+          }
+
+          const newFormatted: FormOptionItem = {
+            value: id,
+            label: compName,
+            subLabel: subLabelSnippet,
+            instructionText: fullDetails,
+            details: fullDetails,
+            companyName: compName,
+            authorised_signature: resolvedSig,
+            raw: { ...(res.data || {}), authorised_signature: resolvedSig },
+          };
+          setInternalSellers((prev) => {
+            const idx = prev.findIndex((s) => toCleanId(s.value) === toCleanId(id));
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = { ...next[idx], ...newFormatted };
+              return next;
+            }
+            return [newFormatted, ...prev];
+          });
+          setSellerId(id);
+          setSellerInstruction(fullDetails);
+          setErrors((prev) => ({ ...prev, sellerId: '', sellerInstruction: '', exporterSignature: '', seller_signature: '' }));
+          setIsSellerModalOpen(false);
+
+          getSmartDocsInstructionsAction({ lang })
+            .then((refreshed) => {
+              if (refreshed.success && refreshed.sellers.length > 0) {
+                setInternalSellers((prev) => {
+                  const incomingMap = new Map(refreshed.sellers.map((s) => [toCleanId(s.value || s.id), s]));
+                  return prev.map((item) => {
+                    const match = incomingMap.get(toCleanId(item.value || item.id));
+                    if (match) {
+                      return {
+                        ...match,
+                        instructionText: (match.instructionText && match.instructionText.includes('\n'))
+                          ? match.instructionText
+                          : item.instructionText || match.instructionText,
+                        authorised_signature: match.authorised_signature || item.authorised_signature || resolvedSig,
+                      };
+                    }
+                    return item;
+                  });
+                });
+                const currentUpdated = refreshed.sellers.find((s) => toCleanId(s.value || s.id) === toCleanId(id));
+                if (currentUpdated && currentUpdated.instructionText && currentUpdated.instructionText.includes('\n')) {
+                  setSellerInstruction((prevInst) => {
+                    if (!prevInst || !prevInst.includes('\n') || prevInst.trim().toLowerCase() === compName.trim().toLowerCase()) {
+                      return currentUpdated.instructionText;
+                    }
+                    return prevInst;
+                  });
+                }
+              }
+            })
+            .catch(() => {});
+        }
+        return res;
+      } else {
+        const res = await saveSellerAction(formData);
+        if (res && res.success) {
+          const newId =
+            res.data?.id ||
+            res.data?._id ||
+            res.data?.instruction_id ||
+            `inst-seller-${Date.now()}`;
+          const compName =
+            (typeof formData?.get === 'function' ? formData.get('company_name') : formData?.company_name) ||
+            res.data?.company_name ||
+            '';
+          const fullDetails = resolvePartyDetailsFromSave(formData, res.data, compName);
+          const subLabelSnippet =
+            (typeof formData?.get === 'function' ? formData.get('address') : formData?.address) ||
+            res.data?.address ||
+            (fullDetails.includes('\n') ? fullDetails.split('\n')[1] : '') ||
+            compName;
+
+          const resolvedSig = await resolveSignatureFromSave(formData, res.data);
+          hasUserClearedExporterSigRef.current = false;
+          if (resolvedSig) {
+            setExporterSignature(formatSignatureUrl(resolvedSig));
+          } else {
+            setExporterSignature('');
+          }
+
+          const newFormatted: FormOptionItem = {
+            value: newId,
+            label: compName,
+            subLabel: subLabelSnippet,
+            instructionText: fullDetails,
+            details: fullDetails,
+            companyName: compName,
+            authorised_signature: resolvedSig,
+            raw: { ...(res.data || {}), authorised_signature: resolvedSig },
+          };
+          setInternalSellers((prev) => [newFormatted, ...prev]);
+          setSellerId(newId);
+          setSellerInstruction(fullDetails);
+          setErrors((prev) => ({ ...prev, sellerId: '', sellerInstruction: '', exporterSignature: '', seller_signature: '' }));
+          setIsSellerModalOpen(false);
+
+          getSmartDocsInstructionsAction({ lang })
+            .then((refreshed) => {
+              if (refreshed.success && refreshed.sellers.length > 0) {
+                setInternalSellers((prev) => {
+                  const incomingMap = new Map(refreshed.sellers.map((s) => [toCleanId(s.value || s.id), s]));
+                  return prev.map((item) => {
+                    const match = incomingMap.get(toCleanId(item.value || item.id));
+                    if (match) {
+                      return {
+                        ...match,
+                        instructionText: (match.instructionText && match.instructionText.includes('\n'))
+                          ? match.instructionText
+                          : item.instructionText || match.instructionText,
+                        authorised_signature: match.authorised_signature || item.authorised_signature || resolvedSig,
+                      };
+                    }
+                    return item;
+                  });
+                });
+                const currentUpdated = refreshed.sellers.find((s) => toCleanId(s.value || s.id) === toCleanId(newId));
+                if (currentUpdated && currentUpdated.instructionText && currentUpdated.instructionText.includes('\n')) {
+                  setSellerInstruction((prevInst) => {
+                    if (!prevInst || !prevInst.includes('\n') || prevInst.trim().toLowerCase() === compName.trim().toLowerCase()) {
+                      return currentUpdated.instructionText;
+                    }
+                    return prevInst;
+                  });
+                }
+              }
+            })
+            .catch(() => {});
+        }
+        return res;
+      }
+    } catch (err: any) {
+      console.error('[ContractDocumentForm] Error saving seller:', err);
+      return { success: false, message: err?.message || 'Error saving seller' };
+    }
   };
 
   const handleAddNewBuyer = () => {
-    setEditingParty(null);
-    setInstructionModalMode('add');
-    setInstructionModalPartyType('buyer');
-    setIsInstructionModalOpen(true);
+    setEditingBuyer(null);
+    setBuyerModalMode('add');
+    setIsBuyerModalOpen(true);
   };
 
-  const handleEditBuyer = (opt: any) => {
-    const found = internalBuyers.find((b) => b.value === opt.value || b.label === opt.label) || opt;
-    setEditingParty(found);
-    setInstructionModalMode('edit');
-    setInstructionModalPartyType('buyer');
-    setIsInstructionModalOpen(true);
-  };
+  const handleEditBuyer = async (opt: any) => {
+    const rawId = toCleanId(opt?.value || buyerId);
+    if (!rawId) return;
 
-  const handleSaveInstruction = (savedData: { id: string; label: string; instructionText: string }) => {
-    markDirty();
-    let fullText = savedData.instructionText.trim();
-    if (savedData.label && !fullText.toLowerCase().includes(savedData.label.toLowerCase())) {
-      fullText = `${savedData.label}\n${fullText}`;
-    }
-    const formattedItem: FormOptionItem = {
-      value: savedData.id,
-      label: savedData.label,
-      subLabel: savedData.instructionText,
-      instructionText: fullText,
+    const found = buyersList.find((b) => toCleanId(b.value) === rawId || b.label === opt?.label) || opt;
+    const initialFallback = extractBuyerDetailData(found?.raw || found, rawId) || {
+      id: rawId,
+      company_name: found?.label || opt?.label || '',
+      address: found?.subLabel || '',
     };
 
-    if (instructionModalPartyType === 'seller') {
-      setInternalSellers((prev) => {
-        const idx = prev.findIndex(
-          (p) => p.value === savedData.id || p.label.toLowerCase() === savedData.label.toLowerCase()
-        );
-        if (idx >= 0) {
-          const next = [...prev];
-          next[idx] = { ...next[idx], ...formattedItem };
-          return next;
+    // Open modal immediately with fallback data for zero perceived latency on slow networks
+    setEditingBuyer(initialFallback);
+    setBuyerModalMode('edit');
+    setIsBuyerModalOpen(true);
+    setIsLoadingBuyerDetails(true);
+
+    try {
+      const res = await getBuyerByIdAction(rawId, { lang, source: 'web' });
+      if (res && res.success && res.data) {
+        setEditingBuyer(res.data);
+      }
+    } catch (err) {
+      console.warn('[ContractDocumentForm] Error fetching buyer details:', err);
+    } finally {
+      setIsLoadingBuyerDetails(false);
+    }
+  };
+
+  const handleSaveBuyerBusiness = async (formData: any) => {
+    markDirty();
+    try {
+      if (buyerModalMode === 'edit') {
+        const id =
+          (typeof formData?.get === 'function' ? formData.get('id') : formData?.id) ||
+          toCleanId(buyerId) ||
+          toCleanId(editingBuyer?.id);
+        const res = await updateBuyerAction(id, formData, { lang, source: 'web' });
+        if (res && res.success) {
+          const compName =
+            (typeof formData?.get === 'function' ? formData.get('company_name') : formData?.company_name) ||
+            res.data?.company_name ||
+            editingBuyer?.company_name ||
+            '';
+          const fullDetails = resolvePartyDetailsFromSave(formData, res.data, compName);
+          const subLabelSnippet =
+            (typeof formData?.get === 'function' ? formData.get('address') : formData?.address) ||
+            res.data?.address ||
+            (fullDetails.includes('\n') ? fullDetails.split('\n')[1] : '') ||
+            compName;
+
+          const resolvedSig = await resolveSignatureFromSave(formData, res.data);
+          hasUserClearedImporterSigRef.current = false;
+          if (resolvedSig) {
+            setImporterSignature(formatSignatureUrl(resolvedSig));
+          } else {
+            setImporterSignature('');
+          }
+
+          const newFormatted: FormOptionItem = {
+            value: id,
+            label: compName,
+            subLabel: subLabelSnippet,
+            instructionText: fullDetails,
+            details: fullDetails,
+            companyName: compName,
+            authorised_signature: resolvedSig,
+            raw: { ...(res.data || {}), authorised_signature: resolvedSig },
+          };
+          setInternalBuyers((prev) => {
+            const idx = prev.findIndex((b) => toCleanId(b.value) === toCleanId(id));
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = { ...next[idx], ...newFormatted };
+              return next;
+            }
+            return [newFormatted, ...prev];
+          });
+          setBuyerId(id);
+          setBuyerInstruction(fullDetails);
+          setErrors((prev) => ({ ...prev, buyerId: '', buyerInstruction: '', importerSignature: '', buyer_signature: '' }));
+          setIsBuyerModalOpen(false);
+
+          getSmartDocsInstructionsAction({ lang })
+            .then((refreshed) => {
+              if (refreshed.success && refreshed.buyers.length > 0) {
+                setInternalBuyers((prev) => {
+                  const incomingMap = new Map(refreshed.buyers.map((b) => [toCleanId(b.value || b.id), b]));
+                  return prev.map((item) => {
+                    const match = incomingMap.get(toCleanId(item.value || item.id));
+                    if (match) {
+                      return {
+                        ...match,
+                        instructionText: (match.instructionText && match.instructionText.includes('\n'))
+                          ? match.instructionText
+                          : item.instructionText || match.instructionText,
+                        authorised_signature: match.authorised_signature || item.authorised_signature || resolvedSig,
+                      };
+                    }
+                    return item;
+                  });
+                });
+                const currentUpdated = refreshed.buyers.find((b) => toCleanId(b.value || b.id) === toCleanId(id));
+                if (currentUpdated && currentUpdated.instructionText && currentUpdated.instructionText.includes('\n')) {
+                  setBuyerInstruction((prevInst) => {
+                    if (!prevInst || !prevInst.includes('\n') || prevInst.trim().toLowerCase() === compName.trim().toLowerCase()) {
+                      return currentUpdated.instructionText;
+                    }
+                    return prevInst;
+                  });
+                }
+              }
+            })
+            .catch(() => {});
         }
-        return [formattedItem, ...prev];
-      });
-      setSellerId(savedData.id);
-      setSellerInstruction(fullText);
-      setErrors((prev) => ({ ...prev, sellerId: '' }));
-    } else {
-      setInternalBuyers((prev) => {
-        const idx = prev.findIndex(
-          (p) => p.value === savedData.id || p.label.toLowerCase() === savedData.label.toLowerCase()
-        );
-        if (idx >= 0) {
-          const next = [...prev];
-          next[idx] = { ...next[idx], ...formattedItem };
-          return next;
+        return res;
+      } else {
+        const res = await saveBuyerAction(formData);
+        if (res && res.success) {
+          const newId =
+            res.data?.id ||
+            res.data?._id ||
+            res.data?.instruction_id ||
+            `inst-buyer-${Date.now()}`;
+          const compName =
+            (typeof formData?.get === 'function' ? formData.get('company_name') : formData?.company_name) ||
+            res.data?.company_name ||
+            '';
+          const fullDetails = resolvePartyDetailsFromSave(formData, res.data, compName);
+          const subLabelSnippet =
+            (typeof formData?.get === 'function' ? formData.get('address') : formData?.address) ||
+            res.data?.address ||
+            (fullDetails.includes('\n') ? fullDetails.split('\n')[1] : '') ||
+            compName;
+
+          const resolvedSig = await resolveSignatureFromSave(formData, res.data);
+          hasUserClearedImporterSigRef.current = false;
+          if (resolvedSig) {
+            setImporterSignature(formatSignatureUrl(resolvedSig));
+          } else {
+            setImporterSignature('');
+          }
+
+          const newFormatted: FormOptionItem = {
+            value: newId,
+            label: compName,
+            subLabel: subLabelSnippet,
+            instructionText: fullDetails,
+            details: fullDetails,
+            companyName: compName,
+            authorised_signature: resolvedSig,
+            raw: { ...(res.data || {}), authorised_signature: resolvedSig },
+          };
+          setInternalBuyers((prev) => [newFormatted, ...prev]);
+          setBuyerId(newId);
+          setBuyerInstruction(fullDetails);
+          setErrors((prev) => ({ ...prev, buyerId: '', buyerInstruction: '', importerSignature: '', buyer_signature: '' }));
+          setIsBuyerModalOpen(false);
+
+          getSmartDocsInstructionsAction({ lang })
+            .then((refreshed) => {
+              if (refreshed.success && refreshed.buyers.length > 0) {
+                setInternalBuyers((prev) => {
+                  const incomingMap = new Map(refreshed.buyers.map((b) => [toCleanId(b.value || b.id), b]));
+                  return prev.map((item) => {
+                    const match = incomingMap.get(toCleanId(item.value || item.id));
+                    if (match) {
+                      return {
+                        ...match,
+                        instructionText: (match.instructionText && match.instructionText.includes('\n'))
+                          ? match.instructionText
+                          : item.instructionText || match.instructionText,
+                        authorised_signature: match.authorised_signature || item.authorised_signature || resolvedSig,
+                      };
+                    }
+                    return item;
+                  });
+                });
+                const currentUpdated = refreshed.buyers.find((b) => toCleanId(b.value || b.id) === toCleanId(newId));
+                if (currentUpdated && currentUpdated.instructionText && currentUpdated.instructionText.includes('\n')) {
+                  setBuyerInstruction((prevInst) => {
+                    if (!prevInst || !prevInst.includes('\n') || prevInst.trim().toLowerCase() === compName.trim().toLowerCase()) {
+                      return currentUpdated.instructionText;
+                    }
+                    return prevInst;
+                  });
+                }
+              }
+            })
+            .catch(() => {});
         }
-        return [formattedItem, ...prev];
-      });
-      setBuyerId(savedData.id);
-      setBuyerInstruction(fullText);
-      setErrors((prev) => ({ ...prev, buyerId: '' }));
+        return res;
+      }
+    } catch (err: any) {
+      console.error('[ContractDocumentForm] Error saving buyer:', err);
+      return { success: false, message: err?.message || 'Error saving buyer' };
     }
   };
 
@@ -3854,24 +4397,508 @@ export function ContractDocumentForm({
     setIsProductModalOpen(true);
   };
 
-  const handleEditProduct = (opt: any) => {
-    const found = internalProducts.find((p) => p.value === opt.value || p.label === opt.label) || opt;
-    setEditingProduct(found);
+  const handleEditProduct = async (opt: any) => {
+    const rawId = toCleanId(opt?.value || productId);
+    if (!rawId) return;
+
+    const found = productsList.find((p) => toCleanId(p.value) === rawId) || opt;
+    const initialFallback = extractProductDetailData(found?.raw || found, rawId) || found;
+
+    // Open modal immediately with fallback data for zero perceived latency on slow networks
+    setEditingProduct(initialFallback);
     setProductModalMode('edit');
     setIsProductModalOpen(true);
+    setIsLoadingProducts(true);
+
+    try {
+      const res = await getProductByIdAction(rawId, { lang, source: 'web' });
+      if (res && res.success && res.data) {
+        setEditingProduct(res.data);
+      }
+    } catch (e) {
+      console.warn('[ContractDocumentForm] Error fetching product details for edit:', e);
+    } finally {
+      setIsLoadingProducts(false);
+    }
   };
 
-  const handleAddNewPaymentTerm = () => {
-    setEditingPaymentTerm(null);
+  const handleSaveProduct = async (savedProd: any) => {
+    markDirty();
+    try {
+      let res: any;
+      if (productModalMode === 'edit' && savedProd.id && !String(savedProd.id).startsWith('prod-custom-')) {
+        res = await updateProductAction(savedProd.id, savedProd, { lang, source: 'web' });
+      } else {
+        res = await saveProductAction(savedProd, { lang, source: 'web' });
+      }
+
+      if (res && res.success) {
+        toast.success(
+          res.message ||
+            (productModalMode === 'edit'
+              ? 'Product updated successfully'
+              : 'Product saved successfully')
+        );
+
+        setIsProductModalOpen(false);
+        setEditingProduct(null);
+
+        const cleanCountry = normalizeCountryString(savedProd.country || savedProd.origin_country || savedProd.country_name);
+        const cleanHsn = normalizeHsnString(savedProd.hsn || savedProd.hsn_code);
+        let prodId =
+          res.data?.id ||
+          res.data?._id ||
+          res.data?.product?.id ||
+          res.data?.product?._id ||
+          (productModalMode === 'edit' ? savedProd.id : '');
+
+        const effectiveCountryId =
+          savedProd.country_id ||
+          res.data?.country_id ||
+          res.data?.product?.country_id ||
+          (() => {
+            const match = internalCountries.find(
+              (c: any) =>
+                (cleanCountry && c.name?.toLowerCase() === cleanCountry.toLowerCase()) ||
+                (c.iso2 && cleanCountry && c.iso2.toLowerCase() === cleanCountry.toLowerCase())
+            );
+            return match?.id || '';
+          })() ||
+          (cleanCountry.toLowerCase() === 'india' ? 'cm710m0og002smzt00fy4a8cg' : '');
+
+        // Refresh products list from server API to guarantee real database ID, matching old project
+        try {
+          const freshProductsRes = await getSmartDocsProductsAction({ lang });
+          if (freshProductsRes?.success && Array.isArray(freshProductsRes.products) && freshProductsRes.products.length > 0) {
+            setInternalProducts(freshProductsRes.products);
+            const matching =
+              (prodId ? freshProductsRes.products.find((p: any) => toCleanId(p.value || p.id) === toCleanId(prodId)) : null) ??
+              freshProductsRes.products.find(
+                (p: any) =>
+                  toCleanLabel(p.label || p.name).toLowerCase() === toCleanLabel(savedProd.label || savedProd.name).toLowerCase() &&
+                  ((effectiveCountryId && toCleanId(p.country_id || p.country?.id) === toCleanId(effectiveCountryId)) ||
+                   (cleanCountry && toCleanLabel(p.country || p.country?.name).toLowerCase() === cleanCountry.toLowerCase()))
+              ) ??
+              freshProductsRes.products[0];
+
+            if (matching) {
+              prodId = matching.value || matching.id;
+            }
+          }
+        } catch (fetchErr) {
+          console.warn('[ContractDocumentForm] Error refreshing product list after save:', fetchErr);
+        }
+
+        if (!prodId || String(prodId).startsWith('prod-custom-')) {
+          prodId = res.data?.id || res.data?._id || savedProd.id;
+        }
+
+        const formattedItem: FormOptionItem = {
+          value: prodId,
+          id: prodId,
+          label: savedProd.label || savedProd.name,
+          subLabel: cleanCountry ? `Origin Country: ${cleanCountry}` : undefined,
+          hsn: cleanHsn,
+          country: cleanCountry,
+          country_id: effectiveCountryId,
+          spec: savedProd.spec || savedProd.specifications,
+        };
+
+        setInternalProducts((prev) => {
+          const idx = prev.findIndex((p) => toCleanId(p.value) === toCleanId(prodId) || toCleanId(p.value) === toCleanId(savedProd.id));
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = { ...next[idx], ...formattedItem };
+            return next;
+          }
+          return [formattedItem, ...prev];
+        });
+
+        setProductId(prodId);
+        currentProductIdRef.current = prodId;
+        setHsnCode(cleanHsn);
+        hsnCodeRef.current = cleanHsn;
+        setProductCountry(cleanCountry);
+        productCountryRef.current = cleanCountry;
+        const newSpec =
+          savedProd.spec ||
+          savedProd.specifications ||
+          savedProd.specification ||
+          extractSpecificationFromItem(savedProd) ||
+          '';
+        setSpecification(newSpec);
+        specificationRef.current = newSpec;
+
+        let newPackings: any[] = [];
+        if (Array.isArray(savedProd.packings) && savedProd.packings.length > 0) {
+          newPackings = savedProd.packings.map((pk: any) => ({
+            value: pk.id || pk.value,
+            label: pk.title || pk.label || pk.name,
+            bagWeightKg: parsePackingBagWeightKg(pk.title || pk.quantity),
+          }));
+          setInternalPackingOptions(newPackings);
+          if (!packing && newPackings.length > 0) {
+            setPacking(newPackings[0].value);
+          }
+        }
+
+        productDetailsCacheRef.current[prodId] = {
+          ...(productDetailsCacheRef.current[prodId] || {}),
+          productId: prodId,
+          packingTypes: newPackings,
+          specification: newSpec,
+          country: cleanCountry,
+          country_id: effectiveCountryId,
+          hsn: cleanHsn,
+          hsnCode: cleanHsn,
+        };
+
+        if (effectiveCountryId) {
+          getSmartDocsLoadingPortsByCountryAction(effectiveCountryId, { lang })
+            .then((portsRes) => {
+              if (portsRes?.success && Array.isArray(portsRes.loadingPorts) && portsRes.loadingPorts.length > 0) {
+                setInternalLoadingPorts(portsRes.loadingPorts);
+                if (productDetailsCacheRef.current[prodId]) {
+                  productDetailsCacheRef.current[prodId].loadingPorts = portsRes.loadingPorts;
+                }
+              }
+            })
+            .catch((e) => {
+              console.warn('[ContractDocumentForm] Error prefetching loading ports for country:', e);
+            });
+        }
+
+        setErrors((prev) => ({ ...prev, productId: '' }));
+        fetchAndApplyProductDetails(prodId, true, true);
+        return res;
+      } else {
+        const { fieldErrors, generalError } = parseBackendFieldErrors(res);
+        if (Object.keys(fieldErrors).length > 0) {
+          const firstErr = Object.values(fieldErrors)[0];
+          toast.error(firstErr);
+        } else if (generalError && !/^(form validation error|validation error|bad request)$/i.test(generalError)) {
+          toast.error(generalError);
+        } else {
+          toast.error('Please check highlighted product fields');
+        }
+        return res;
+      }
+    } catch (err: any) {
+      console.error('[ContractDocumentForm] Error saving product:', err);
+      toast.error(err?.message || 'Error saving product');
+      return { success: false, message: err?.message };
+    }
+  };
+
+  const handleAddNewPacking = () => {
+    if (!productId) {
+      toast.error('Select a product before adding a packing type');
+      return;
+    }
+    setEditingPacking(null);
+    setPackingModalMode('add');
+    setIsPackingModalOpen(true);
+  };
+
+  const handleEditPacking = async (opt: any) => {
+    if (!productId) {
+      toast.error('Select a product first');
+      return;
+    }
+    const packId = toCleanId(opt?.value || packing);
+    if (!packId) return;
+
+    const list = packingList || packingOptions || [];
+    const found = list.find((p) => toCleanId(p.value || p.id) === packId || p.label === opt?.label) || opt;
+    const cleanInitialTitle =
+      found?.title ||
+      found?.name ||
+      (found?.label ? String(found.label).replace(/\s*\(\d+[\d.]*\s*KG\)$/i, '') : '') ||
+      opt?.label ||
+      '';
+    const initialFallback = {
+      id: packId,
+      title: cleanInitialTitle,
+      quantity: found?.bagWeightKg || found?.quantity || 50,
+      unit_type: found?.unit_type || found?.unitType || 'SOLID',
+      conversion_factor: found?.conversion_factor || found?.conversionFactor || 1,
+    };
+
+    // Open modal immediately with fallback data for zero perceived latency on slow networks
+    setEditingPacking(initialFallback);
+    setPackingModalMode('edit');
+    setIsPackingModalOpen(true);
+
+    try {
+      const res = await getPackingTypeByIdAction(productId, packId);
+      if (res && res.success && res.data) {
+        setEditingPacking(res.data);
+      }
+    } catch (e) {
+      console.warn('[ContractDocumentForm] Error fetching packing type:', e);
+    }
+  };
+
+  const handleSavePackingAction = async (payload: any) => {
+    markDirty();
+    try {
+      if (packingModalMode === 'edit' && payload.id) {
+        return await updatePackingTypeAction(payload.id, payload);
+      } else {
+        return await savePackingTypeAction(payload);
+      }
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Error saving packing type' };
+    }
+  };
+
+  const handlePackingModalSuccess = (savedData: any, savedTitle: string, fullData?: any) => {
+    markDirty();
+
+    const dataObj =
+      (savedData?.data && typeof savedData.data === 'object' ? savedData.data : savedData) || {};
+
+    const rawId =
+      dataObj?.id ||
+      dataObj?._id ||
+      dataObj?.packing_type_id ||
+      dataObj?.packing_id ||
+      (dataObj?.packing_type && typeof dataObj.packing_type === 'object'
+        ? dataObj.packing_type.id || dataObj.packing_type._id
+        : undefined) ||
+      fullData?.id ||
+      editingPacking?.id ||
+      (typeof savedData === 'string' && savedData && savedData !== '[object Object]' ? savedData : '') ||
+      '';
+
+    const packingId = rawId ? toCleanId(rawId) : savedTitle;
+
+    const rawTitle =
+      dataObj?.title ||
+      dataObj?.name ||
+      dataObj?.packing_name ||
+      dataObj?.packing_type_name ||
+      fullData?.title ||
+      savedTitle ||
+      editingPacking?.title ||
+      '';
+
+    const rawQty =
+      dataObj?.quantity ??
+      dataObj?.qty ??
+      dataObj?.weight ??
+      dataObj?.bagWeightKg ??
+      dataObj?.bag_weight_kg ??
+      fullData?.quantity ??
+      editingPacking?.quantity;
+
+    const numQty =
+      rawQty !== undefined && rawQty !== null && rawQty !== ''
+        ? typeof rawQty === 'number'
+          ? rawQty
+          : parseFloat(String(rawQty).replace(/[^\d.]/g, ''))
+        : undefined;
+
+    const validQty = numQty !== undefined && !isNaN(numQty) && numQty > 0 ? numQty : undefined;
+
+    let displayLabel = rawTitle.trim();
+    if (!displayLabel || displayLabel === '[object Object]') {
+      displayLabel = validQty ? `${validQty} KG Bags` : 'Standard Bags';
+    } else if (validQty && !displayLabel.toLowerCase().includes(String(validQty))) {
+      displayLabel = `${displayLabel} (${validQty} KG)`;
+    }
+
+    const unitType =
+      dataObj?.unit_type ||
+      dataObj?.unitType ||
+      fullData?.unit_type ||
+      editingPacking?.unit_type ||
+      'SOLID';
+
+    const conversionFactor =
+      dataObj?.conversion_factor ??
+      dataObj?.conversionFactor ??
+      fullData?.conversion_factor ??
+      editingPacking?.conversion_factor ??
+      1;
+
+    const bagWeightKg =
+      validQty ||
+      (typeof dataObj?.bagWeightKg === 'number' ? dataObj.bagWeightKg : undefined) ||
+      parsePackingBagWeightKg(displayLabel) ||
+      50;
+
+    const newOption: FormOptionItem = {
+      value: packingId,
+      label: displayLabel,
+      title: rawTitle || displayLabel,
+      name: rawTitle || displayLabel,
+      id: packingId,
+      quantity: validQty,
+      bagWeightKg,
+      unit_type: unitType,
+      conversion_factor: conversionFactor,
+      raw: dataObj,
+    };
+
+    // 1. Immediately update internalPackingOptions so the dropdown has this option right away
+    setInternalPackingOptions((prev) => {
+      const filtered = prev.filter(
+        (p) =>
+          toCleanId(p.value || p.id) !== toCleanId(packingId) &&
+          toCleanLabel(p.label).toLowerCase() !== displayLabel.toLowerCase()
+      );
+      return [newOption, ...filtered];
+    });
+
+    // 2. Immediately update the productDetails cache so it knows about this packing type
+    if (productId && productDetailsCacheRef.current[productId]) {
+      const cached = productDetailsCacheRef.current[productId];
+      const cachedPackings = Array.isArray(cached.packingTypes) ? cached.packingTypes : [];
+      const updatedPackings = [
+        newOption,
+        ...cachedPackings.filter((p: any) => toCleanId(p.value || p.id) !== toCleanId(packingId)),
+      ];
+      productDetailsCacheRef.current[productId] = {
+        ...cached,
+        packingTypes: updatedPackings,
+      };
+    }
+
+    // 3. Set selected packing to the new packing ID
+    setPacking(packingId);
+    setErrors((prev) => ({ ...prev, packing: '' }));
+
+    // 4. In background, refresh product details from server bypassing cache
+    if (productId) {
+      fetchAndApplyProductDetails(productId, false, true);
+    }
+  };
+
+  const handleAddNewPaymentTerm = (prefillName?: string) => {
+    setEditingPaymentTerm(prefillName ? { value: '', label: prefillName } : null);
     setPaymentTermModalMode('add');
     setIsPaymentTermModalOpen(true);
   };
 
-  const handleEditPaymentTerm = (opt: any) => {
-    const found = internalPaymentTerms.find((p) => p.value === opt.value || p.label === opt.label) || opt;
-    setEditingPaymentTerm(found);
+  const handleEditPaymentTerm = async (opt: any) => {
+    const rawId = toCleanId(opt?.value || opt?.id || opt);
+    const found = internalPaymentTerms.find(
+      (p) => toCleanId(p.value || p.id) === rawId || p.label === opt?.label
+    ) || opt;
+    setEditingPaymentTerm({
+      id: rawId,
+      value: rawId,
+      title: found?.title || found?.name || found?.label || '',
+      label: found?.title || found?.name || found?.label || '',
+      status: true,
+      is_active: true,
+    });
     setPaymentTermModalMode('edit');
     setIsPaymentTermModalOpen(true);
+    setIsLoadingPaymentTerms(true);
+
+    try {
+      if (rawId && !rawId.startsWith('pt-custom-') && !rawId.startsWith('pay-custom-')) {
+        const res = await getPaymentTermByIdAction(rawId, { lang, source: 'web' });
+        if (res && res.success && res.data) {
+          setEditingPaymentTerm({
+            id: res.data.id || rawId,
+            value: res.data.id || rawId,
+            title: res.data.title || res.data.name || res.data.condition || found?.label || '',
+            label: res.data.title || res.data.name || res.data.condition || found?.label || '',
+            status: res.data.is_active ?? res.data.status ?? true,
+            is_active: res.data.is_active ?? res.data.status ?? true,
+          });
+        }
+      }
+    } catch (e) {
+      console.warn('[ContractDocumentForm] Error fetching payment term:', e);
+    } finally {
+      setIsLoadingPaymentTerms(false);
+    }
+  };
+
+  const handleSavePaymentTerm = async (savedTerm: any) => {
+    markDirty();
+    try {
+      const cleanTitle = (savedTerm.title || savedTerm.label || savedTerm.name || '').trim();
+      const payload = {
+        title: cleanTitle,
+        name: cleanTitle,
+        is_active: savedTerm.is_active ?? savedTerm.status ?? true,
+      };
+
+      let res: any;
+      const termId = savedTerm.id || editingPaymentTerm?.id || editingPaymentTerm?.value;
+      if (
+        paymentTermModalMode === 'edit' &&
+        termId &&
+        !String(termId).startsWith('pt-custom-') &&
+        !String(termId).startsWith('pay-custom-')
+      ) {
+        res = await updatePaymentTermAction(String(termId), payload, { lang, source: 'web' });
+      } else {
+        res = await savePaymentTermAction(payload);
+      }
+
+      if (res && res.success !== false) {
+        toast.success(
+          res.message ||
+            (paymentTermModalMode === 'edit'
+              ? 'Payment term updated successfully'
+              : 'Payment term added successfully')
+        );
+
+        setIsPaymentTermModalOpen(false);
+        setEditingPaymentTerm(null);
+
+        // Re-fetch payment terms from server API immediately, matching old project
+        let realTermId = res.data?.id || res.data?._id || res.data?.payment_term?.id || termId;
+        try {
+          const termsRes = await getSmartDocsPaymentTermsAction({ lang });
+          if (termsRes?.success && Array.isArray(termsRes.paymentTerms) && termsRes.paymentTerms.length > 0) {
+            setInternalPaymentTerms(termsRes.paymentTerms);
+            const matched =
+              termsRes.paymentTerms.find((t: any) => toCleanId(t.value || t.id) === toCleanId(realTermId)) ||
+              termsRes.paymentTerms.find((t: any) => toCleanLabel(t.label).toLowerCase() === cleanTitle.toLowerCase());
+            if (matched) {
+              realTermId = matched.value || matched.id;
+            }
+          } else {
+            setInternalPaymentTerms((prev) => [
+              { value: realTermId, id: realTermId, label: cleanTitle },
+              ...prev.filter((p) => toCleanId(p.value || p.id) !== toCleanId(realTermId)),
+            ]);
+          }
+        } catch {
+          setInternalPaymentTerms((prev) => [
+            { value: realTermId, id: realTermId, label: cleanTitle },
+            ...prev.filter((p) => toCleanId(p.value || p.id) !== toCleanId(realTermId)),
+          ]);
+        }
+
+        // Auto-select the newly added / edited payment term & clear errors
+        setPaymentTerm(realTermId);
+        setErrors((prev) => ({ ...prev, paymentTerm: '' }));
+        return res;
+      } else {
+        const { fieldErrors, generalError } = parseBackendFieldErrors(res);
+        if (Object.keys(fieldErrors).length > 0) {
+          const firstErr = Object.values(fieldErrors)[0];
+          toast.error(firstErr);
+        } else if (generalError && !/^(form validation error|validation error|bad request)$/i.test(generalError)) {
+          toast.error(generalError);
+        } else {
+          toast.error(res?.message || 'Failed to save payment term');
+        }
+        return res;
+      }
+    } catch (err: any) {
+      console.error('[ContractDocumentForm] Error saving payment term:', err);
+      toast.error(err?.message || 'Error saving payment term');
+      return { success: false, message: err?.message };
+    }
   };
 
   // Product Selection & Details Fetching
@@ -3883,12 +4910,12 @@ export function ContractDocumentForm({
   specificationRef.current = specification;
 
   const fetchAndApplyProductDetails = useCallback(
-    async (targetProdId: string, forceOverwrite = false) => {
+    async (targetProdId: string, forceOverwrite = false, forceRefresh = false) => {
       if (!targetProdId || !targetProdId.trim()) return;
       const cleanId = targetProdId.trim();
 
-      // Check cache first
-      if (productDetailsCacheRef.current[cleanId]) {
+      // Check cache first (only if not forceRefresh)
+      if (!forceRefresh && productDetailsCacheRef.current[cleanId]) {
         const cached = productDetailsCacheRef.current[cleanId];
         if (forceOverwrite) {
           if (cached.hsnCode || cached.hsn) setHsnCode(cached.hsnCode || cached.hsn);
@@ -3951,12 +4978,45 @@ export function ContractDocumentForm({
             if (!specificationRef.current && d.specification) setSpecification(d.specification);
           }
 
-          if (d.loadingPorts && Array.isArray(d.loadingPorts)) {
+          if (d.loadingPorts && Array.isArray(d.loadingPorts) && d.loadingPorts.length > 0) {
             setInternalLoadingPorts((prev) => {
               const incomingIds = new Set(d.loadingPorts.map((p: any) => toCleanId(p.value || p.id)));
               const preserved = prev.filter((p) => !incomingIds.has(toCleanId(p.value || p.id)));
               return [...d.loadingPorts, ...preserved];
             });
+          } else {
+            const countryToLookup = d.country || productCountryRef.current || '';
+            const rawCountryId = (d as any).country_id || (d.raw && (d.raw.country_id || d.raw.origin_country_id || d.raw.country?.id));
+            let countryIdForPorts = rawCountryId ? String(rawCountryId).trim() : '';
+
+            if (!countryIdForPorts && countryToLookup && internalCountries && internalCountries.length > 0) {
+              const match = internalCountries.find(
+                (c: any) =>
+                  (c.name && c.name.trim().toLowerCase() === countryToLookup.trim().toLowerCase()) ||
+                  (c.iso2 && c.iso2.trim().toLowerCase() === countryToLookup.trim().toLowerCase()) ||
+                  (c.id && toCleanId(c.id) === toCleanId(countryToLookup))
+              );
+              if (match?.id) countryIdForPorts = String(match.id).trim();
+            }
+
+            if (!countryIdForPorts && countryToLookup.toLowerCase() === 'india') {
+              countryIdForPorts = 'cm710m0og002smzt00fy4a8cg';
+            }
+
+            if (countryIdForPorts) {
+              try {
+                const portsRes = await getSmartDocsLoadingPortsByCountryAction(countryIdForPorts, { lang });
+                if (portsRes?.success && Array.isArray(portsRes.loadingPorts) && portsRes.loadingPorts.length > 0) {
+                  d.loadingPorts = portsRes.loadingPorts;
+                  productDetailsCacheRef.current[cleanId] = d;
+                  if (currentProductIdRef.current === cleanId) {
+                    setInternalLoadingPorts(portsRes.loadingPorts);
+                  }
+                }
+              } catch (portErr) {
+                console.warn('[ContractDocumentForm] Failed to fetch loading ports by country fallback:', portErr);
+              }
+            }
           }
           if (d.destinationPorts && Array.isArray(d.destinationPorts)) {
             setInternalDestinationPorts((prev) => {
@@ -4098,7 +5158,15 @@ export function ContractDocumentForm({
   const handleSellerChange = (val: string) => {
     markDirty();
     setSellerId(val);
-    setErrors((prev) => ({ ...prev, sellerId: '' }));
+    hasUserClearedExporterSigRef.current = false;
+    setErrors((prev) => ({ ...prev, sellerId: '', exporterSignature: '', seller_signature: '' }));
+
+    if (!val) {
+      setSellerInstruction('');
+      setExporterSignature('');
+      return;
+    }
+
     const selected = (sellersList.length > 0 ? sellersList : internalSellers).find(
       (s) => String(s.value) === String(val) || String(s.id) === String(val) || String(s.label) === String(val)
     );
@@ -4107,13 +5175,57 @@ export function ContractDocumentForm({
       if (textToFill) {
         setSellerInstruction(textToFill);
       }
+
+      // Check if signature already exists on the selected option
+      const cachedSig = extractPartySignature(selected);
+      if (cachedSig) {
+        setExporterSignature(formatSignatureUrl(cachedSig));
+      } else {
+        setExporterSignature('');
+      }
+
+      const targetId = toCleanId(selected?.id || selected?._id || selected?.instruction_id || selected?.value || val);
+      if (targetId) {
+        currentSellerFetchingIdRef.current = targetId;
+        getSellerByIdAction(targetId, { lang, source: 'web' })
+          .then((res) => {
+            if (currentSellerFetchingIdRef.current !== targetId) return;
+            if (res && res.success && res.data) {
+              const freshSig = extractPartySignature(res.data);
+              if (freshSig) {
+                const formatted = formatSignatureUrl(freshSig);
+                setExporterSignature(formatted);
+                selected.authorised_signature = freshSig;
+              } else {
+                setExporterSignature('');
+              }
+            } else if (!cachedSig) {
+              setExporterSignature('');
+            }
+          })
+          .catch(() => {
+            if (currentSellerFetchingIdRef.current === targetId && !cachedSig) {
+              setExporterSignature('');
+            }
+          });
+      }
+    } else {
+      setExporterSignature('');
     }
   };
 
   const handleBuyerChange = (val: string) => {
     markDirty();
     setBuyerId(val);
-    setErrors((prev) => ({ ...prev, buyerId: '' }));
+    hasUserClearedImporterSigRef.current = false;
+    setErrors((prev) => ({ ...prev, buyerId: '', importerSignature: '', buyer_signature: '' }));
+
+    if (!val) {
+      setBuyerInstruction('');
+      setImporterSignature('');
+      return;
+    }
+
     const selected = (buyersList.length > 0 ? buyersList : internalBuyers).find(
       (b) => String(b.value) === String(val) || String(b.id) === String(val) || String(b.label) === String(val)
     );
@@ -4122,6 +5234,42 @@ export function ContractDocumentForm({
       if (textToFill) {
         setBuyerInstruction(textToFill);
       }
+
+      // Check if signature already exists on the selected option
+      const cachedSig = extractPartySignature(selected);
+      if (cachedSig) {
+        setImporterSignature(formatSignatureUrl(cachedSig));
+      } else {
+        setImporterSignature('');
+      }
+
+      const targetId = toCleanId(selected?.id || selected?._id || selected?.instruction_id || selected?.value || val);
+      if (targetId) {
+        currentBuyerFetchingIdRef.current = targetId;
+        getBuyerByIdAction(targetId, { lang, source: 'web' })
+          .then((res) => {
+            if (currentBuyerFetchingIdRef.current !== targetId) return;
+            if (res && res.success && res.data) {
+              const freshSig = extractPartySignature(res.data);
+              if (freshSig) {
+                const formatted = formatSignatureUrl(freshSig);
+                setImporterSignature(formatted);
+                selected.authorised_signature = freshSig;
+              } else {
+                setImporterSignature('');
+              }
+            } else if (!cachedSig) {
+              setImporterSignature('');
+            }
+          })
+          .catch(() => {
+            if (currentBuyerFetchingIdRef.current === targetId && !cachedSig) {
+              setImporterSignature('');
+            }
+          });
+      }
+    } else {
+      setImporterSignature('');
     }
   };
 
@@ -4138,9 +5286,15 @@ export function ContractDocumentForm({
             setSellerInstruction(textToFill);
           }
         }
+        if (!exporterSignature && !hasUserClearedExporterSigRef.current && !initialData?.seller_signature && !initialData?.exporter_signature) {
+          const sig = extractPartySignature(found);
+          if (sig) {
+            setExporterSignature(formatSignatureUrl(sig));
+          }
+        }
       }
     }
-  }, [sellerId, sellerInstruction, sellersList]);
+  }, [sellerId, sellerInstruction, sellersList, exporterSignature, initialData]);
 
   useEffect(() => {
     if (buyerId && buyersList.length > 0) {
@@ -4154,9 +5308,15 @@ export function ContractDocumentForm({
             setBuyerInstruction(textToFill);
           }
         }
+        if (!importerSignature && !hasUserClearedImporterSigRef.current && !initialData?.buyer_signature && !initialData?.importer_signature) {
+          const sig = extractPartySignature(found);
+          if (sig) {
+            setImporterSignature(formatSignatureUrl(sig));
+          }
+        }
       }
     }
-  }, [buyerId, buyerInstruction, buyersList]);
+  }, [buyerId, buyerInstruction, buyersList, importerSignature, initialData]);
 
   // Handle Currency selection and resolve currency ID
   const handleCurrencyChange = useCallback((val: string) => {
@@ -5622,7 +6782,14 @@ export function ContractDocumentForm({
   };
 
   const getEffectiveContractId = useCallback((): string => {
-    const cleanConfId = sanitizeDocId(confirmationId);
+    const confStep = steps.find((s) => isConfirmationStep(s));
+    const cleanConfId = sanitizeDocId(
+      confirmationId ||
+      confStep?.redirect_id ||
+      (confStep as any)?.redirectId ||
+      initialData?.confirmation_id ||
+      initialData?.confirmationId
+    );
     const proformaStep = steps.find((s) => isProformaStep(s));
     const knownProformaId = sanitizeDocId(
       proformaStep?.redirect_id ||
@@ -5646,11 +6813,11 @@ export function ContractDocumentForm({
     if (isValidContractCandidate(contractIdProp)) {
       return contractIdProp!.trim();
     }
-    // 2. Extracted directly from Stepper list / selectedStep contract item
+    // 2. Extracted directly from Stepper list / selectedStep contract item (genuine redirect_id / contract_id)
     const stepContract = getContractStep(steps, selectedStep);
-    const stepperId = getStepSelfId(stepContract) || extractStepRedirectId(stepContract) || extractStepId(stepContract);
-    if (isValidContractCandidate(stepperId)) {
-      return stepperId.trim();
+    const stepSelf = extractStepRedirectId(stepContract);
+    if (isValidContractCandidate(stepSelf)) {
+      return stepSelf.trim();
     }
     // 3. Saved Draft ID from current session
     if (isValidContractCandidate(draftId)) {
@@ -5816,6 +6983,11 @@ export function ContractDocumentForm({
   };
 
   const handleSaveDraft = async () => {
+    if (productId && String(productId).startsWith('prod-custom-')) {
+      toast.error('The selected product has not been saved to the server yet. Please re-save or select a saved product.');
+      return;
+    }
+
     if (!contractNumber.trim()) {
       setErrors((prev) => ({
         ...prev,
@@ -5883,15 +7055,26 @@ export function ContractDocumentForm({
           scrollToAndFocusContractField(fieldErrors);
           const firstErr = Object.values(fieldErrors)[0];
           toast.error(firstErr || 'Please check highlighted fields.');
-        } else if (generalError && !/^(form validation error|validation error|bad request)$/i.test(generalError)) {
+        } else if (
+          generalError &&
+          !/^(form validation error|validation error|bad request|internal server error|not found|404 not found|resource not found)$/i.test(generalError) &&
+          !/^Cannot (PATCH|POST|GET|PUT|DELETE)\b/i.test(generalError)
+        ) {
           toast.error(generalError);
         } else {
+          const isCleanToastMsg = (m?: any) =>
+            Boolean(
+              m &&
+              typeof m === 'string' &&
+              !/^(form validation error|validation error|bad request|internal server error|not found|404 not found|resource not found|request failed with status \d+)$/i.test(m.trim()) &&
+              !/^Cannot (PATCH|POST|GET|PUT|DELETE)\b/i.test(m.trim()) &&
+              !/<(!DOCTYPE|html)/i.test(m) &&
+              !/^\/api\//i.test(m.trim())
+            );
           const fallbackMsg =
-            res?.message && !/^(form validation error|validation error|bad request)$/i.test(res.message)
-              ? res.message
-              : res?.error && !/^(form validation error|validation error|bad request)$/i.test(res.error)
-              ? res.error
-              : 'Failed to save draft. Please check highlighted fields.';
+            (isCleanToastMsg(res?.message) ? res.message : null) ||
+            (isCleanToastMsg(res?.error) ? res.error : null) ||
+            'Failed to save draft. Please check highlighted fields.';
           toast.error(fallbackMsg);
         }
         return;
@@ -6037,6 +7220,11 @@ export function ContractDocumentForm({
   };
 
   const handleSubmit = async () => {
+    if (productId && String(productId).startsWith('prod-custom-')) {
+      toast.error('The selected product has not been saved to the server yet. Please re-save or select a saved product.');
+      return;
+    }
+
     if (!validateForm()) {
       return;
     }
@@ -6154,14 +7342,14 @@ export function ContractDocumentForm({
             scrollToAndFocusContractField(fieldErrors);
             const firstErr = Object.values(fieldErrors)[0];
             toast.error(firstErr || 'Please check highlighted fields.');
-          } else if (generalError && !/^(form validation error|validation error|bad request)$/i.test(generalError)) {
+          } else if (generalError && !/^(form validation error|validation error|bad request|internal server error|not found|404 not found|resource not found)$/i.test(generalError)) {
             toast.error(generalError);
           } else {
             const isCleanToastMsg = (m?: any) =>
               Boolean(
                 m &&
                 typeof m === 'string' &&
-                !/^(form validation error|validation error|bad request)$/i.test(m.trim()) &&
+                !/^(form validation error|validation error|bad request|internal server error|not found|404 not found|resource not found|request failed with status \d+)$/i.test(m.trim()) &&
                 !/^Cannot (PATCH|POST|GET|PUT|DELETE)\b/i.test(m.trim()) &&
                 !/<(!DOCTYPE|html)/i.test(m)
               );
@@ -6426,6 +7614,7 @@ export function ContractDocumentForm({
                 value={sellerId}
                 onChange={handleSellerChange}
                 placeholder="SELECT SELLER"
+                loading={isLoadingInstructions && sellersList.length === 0}
                 error={errors.sellerId}
                 disabled={readOnly}
                 searchable={true}
@@ -6463,6 +7652,7 @@ export function ContractDocumentForm({
                 value={buyerId}
                 onChange={handleBuyerChange}
                 placeholder="SELECT BUYER"
+                loading={isLoadingInstructions && buyersList.length === 0}
                 error={errors.buyerId}
                 disabled={readOnly}
                 searchable={true}
@@ -6529,10 +7719,14 @@ export function ContractDocumentForm({
                 onChange={handleProductChange}
                 placeholder="SELECT PRODUCT"
                 searchable={true}
+                loading={isLoadingProducts && productsList.length === 0}
                 error={errors.productId}
                 disabled={readOnly}
                 showEditOption={!readOnly}
-                onEditOption={(opt) => handleEditProduct(opt)}
+                onEditOption={(opt, e) => {
+                  e?.stopPropagation();
+                  handleEditProduct(opt);
+                }}
                 showAddNew={!readOnly}
                 addNewLabel="Add Product"
                 onAddNew={handleAddNewProduct}
@@ -6626,6 +7820,7 @@ export function ContractDocumentForm({
                 id="field-contract-paymentTerm"
                 options={paymentTermsList}
                 value={paymentTerm}
+                loading={isLoadingPaymentTerms && paymentTermsList.length === 0}
                 onChange={(val) => {
                   markDirty();
                   setPaymentTerm(val);
@@ -6636,10 +7831,14 @@ export function ContractDocumentForm({
                 searchable={true}
                 disabled={readOnly}
                 showEditOption={!readOnly}
-                onEditOption={(opt) => handleEditPaymentTerm(opt)}
+                onEditOption={(opt, e) => {
+                  e?.stopPropagation();
+                  handleEditPaymentTerm(opt);
+                }}
                 showAddNew={!readOnly}
                 addNewLabel="Add Payment Term"
-                onAddNew={handleAddNewPaymentTerm}
+                onAddNew={() => handleAddNewPaymentTerm()}
+                allowCustom={true}
               />
             </div>
           </div>
@@ -6674,18 +7873,37 @@ export function ContractDocumentForm({
             <div className="md:col-span-9 py-1 px-2.5 sm:py-1.5 sm:px-3 flex items-center">
               <DocUnderlineSelect
                 id="field-packing"
-                options={packingList.length > 0 ? packingList : DEFAULT_STATIC_PACKING_OPTIONS}
-                value={packing}
+                options={isProductSelected ? (packingList.length > 0 ? packingList : DEFAULT_STATIC_PACKING_OPTIONS) : []}
+                value={isProductSelected ? packing : ''}
+                displayValue={
+                  packingList.find(
+                    (p) =>
+                      toCleanId(p.value || p.id) === toCleanId(packing) ||
+                      toCleanLabel(p.label).toLowerCase() === toCleanLabel(packing).toLowerCase()
+                  )?.label || (packing && !isRawDbId(packing) ? packing : undefined)
+                }
                 onChange={(val) => {
                   markDirty();
                   setPacking(val);
                   setErrors((prev) => ({ ...prev, packing: '' }));
                 }}
-                placeholder="SELECT PACKING"
+                placeholder={
+                  !isProductSelected
+                    ? dict?.smart_docs?.confirmation_form?.select_product_first || 'SELECT PRODUCT FIRST'
+                    : isLoadingProductDetails && packingList.length === 0
+                    ? dict?.common?.loading || 'LOADING...'
+                    : 'SELECT PACKING'
+                }
+                loading={isProductSelected && isLoadingProductDetails && packingList.length === 0}
                 searchable={true}
                 allowCustom={true}
                 error={errors.packing}
-                disabled={readOnly}
+                disabled={readOnly || !isProductSelected}
+                showEditOption={!readOnly && isProductSelected}
+                onEditOption={handleEditPacking}
+                showAddNew={!readOnly && isProductSelected}
+                addNewLabel="Add Packing"
+                onAddNew={handleAddNewPacking}
               />
             </div>
           </div>
@@ -6726,6 +7944,14 @@ export function ContractDocumentForm({
                 id="field-loadingPort"
                 options={isProductSelected ? loadingPortsList : []}
                 value={isProductSelected ? loadingPort : ''}
+                displayValue={
+                  loadingPortsList.find(
+                    (p) =>
+                      toCleanId(p.value || p.id) === toCleanId(loadingPort) ||
+                      toCleanLabel(p.label).toLowerCase() === toCleanLabel(loadingPort).toLowerCase()
+                  )?.label || (loadingPort && !isRawDbId(loadingPort) ? loadingPort : undefined)
+                }
+                allowCustom={true}
                 onChange={(val) => {
                   markDirty();
                   setLoadingPort(val);
@@ -6791,6 +8017,14 @@ export function ContractDocumentForm({
                 id="field-destinationPort"
                 options={isProductSelected ? destinationPortsList : []}
                 value={isProductSelected ? destinationPort : ''}
+                displayValue={
+                  destinationPortsList.find(
+                    (p) =>
+                      toCleanId(p.value || p.id) === toCleanId(destinationPort) ||
+                      toCleanLabel(p.label).toLowerCase() === toCleanLabel(destinationPort).toLowerCase()
+                  )?.label || (destinationPort && !isRawDbId(destinationPort) ? destinationPort : undefined)
+                }
+                allowCustom={true}
                 onChange={(val) => {
                   markDirty();
                   setDestinationPort(val);
@@ -7970,6 +9204,7 @@ export function ContractDocumentForm({
               markDirty();
               setExporterAuthorityTitle(val);
             }}
+            exporterCompanyName={sellerCompanyName}
             brokerTitle={brokerTitle}
             onBrokerTitleChange={(val) => {
               markDirty();
@@ -7982,6 +9217,7 @@ export function ContractDocumentForm({
               markDirty();
               setBrokerAuthorityTitle(val);
             }}
+            brokerName={isSalesBrokerAllowed === true ? brokerName : ''}
             importerTitle={importerTitle}
             onImporterTitleChange={(val) => {
               markDirty();
@@ -7994,6 +9230,7 @@ export function ContractDocumentForm({
               markDirty();
               setImporterAuthorityTitle(val);
             }}
+            importerCompanyName={buyerCompanyName}
             readOnly={readOnly}
             exporterError={errors.exporterSignature || errors.seller_signature}
             brokerError={errors.brokerSignature || errors.broker_signature}
@@ -8142,78 +9379,74 @@ export function ContractDocumentForm({
       {/* Product Add / Edit Modal */}
       <ProductManageModal
         isOpen={isProductModalOpen}
-        onClose={() => setIsProductModalOpen(false)}
+        onClose={() => {
+          setIsProductModalOpen(false);
+          setEditingProduct(null);
+        }}
         mode={productModalMode}
         product={editingProduct}
-        onSave={(savedProd) => {
-          markDirty();
-          const formattedItem: FormOptionItem = {
-            value: savedProd.id,
-            label: savedProd.label,
-            subLabel: savedProd.country ? `Origin Country: ${savedProd.country}` : undefined,
-            hsn: savedProd.hsn,
-            country: savedProd.country,
-            spec: savedProd.spec,
-          };
-          setInternalProducts((prev) => {
-            const idx = prev.findIndex(
-              (p) => p.value === savedProd.id || p.label.toLowerCase() === savedProd.label.toLowerCase()
-            );
-            if (idx >= 0) {
-              const next = [...prev];
-              next[idx] = { ...next[idx], ...formattedItem };
-              return next;
-            }
-            return [formattedItem, ...prev];
-          });
-          setProductId(savedProd.id);
-          setHsnCode(savedProd.hsn);
-          setProductCountry(savedProd.country);
-          if (savedProd.spec) setSpecification(savedProd.spec);
-          setIsProductModalOpen(false);
-        }}
+        onSave={handleSaveProduct}
         dict={dict}
+        countries={internalCountries}
       />
 
       {/* Payment Term Add / Edit Modal */}
-      <PaymentTermManageModal
+      <PaymentTermFormModal
         isOpen={isPaymentTermModalOpen}
-        onClose={() => setIsPaymentTermModalOpen(false)}
+        onClose={() => {
+          setIsPaymentTermModalOpen(false);
+          setEditingPaymentTerm(null);
+        }}
         mode={paymentTermModalMode}
         paymentTerm={editingPaymentTerm}
-        onSave={(savedTerm) => {
-          markDirty();
-          const formattedItem: FormOptionItem = {
-            value: savedTerm.id,
-            label: savedTerm.label,
-            subLabel: savedTerm.description || (savedTerm.days ? `${savedTerm.days} Days credit period` : undefined),
-            badge: savedTerm.days ? `${savedTerm.days} Days` : undefined,
-            days: savedTerm.days,
-            description: savedTerm.description,
-          };
-          setInternalPaymentTerms((prev) => {
-            const idx = prev.findIndex((p) => p.value === savedTerm.id || p.label.toLowerCase() === savedTerm.label.toLowerCase());
-            if (idx >= 0) {
-              const next = [...prev];
-              next[idx] = { ...next[idx], ...formattedItem };
-              return next;
-            }
-            return [formattedItem, ...prev];
-          });
-          setPaymentTerm(savedTerm.id);
-          setIsPaymentTermModalOpen(false);
-        }}
+        onSave={handleSavePaymentTerm}
         dict={dict}
       />
 
-      {/* Party (Seller / Buyer) Add / Edit Modal */}
-      <InstructionManageModal
-        isOpen={isInstructionModalOpen}
-        onClose={() => setIsInstructionModalOpen(false)}
-        mode={instructionModalMode}
-        partyType={instructionModalPartyType}
-        party={editingParty}
-        onSave={handleSaveInstruction}
+      {/* Seller Add / Edit Modal (Basic details only) */}
+      <SellerManageModal
+        isOpen={isSellerModalOpen}
+        onClose={() => {
+          setIsSellerModalOpen(false);
+          setEditingSeller(null);
+        }}
+        mode={sellerModalMode}
+        seller={editingSeller}
+        countries={internalCountries}
+        onSaveBusiness={handleSaveSellerBusiness}
+        dict={dict}
+        isLoading={isLoadingSellerDetails}
+        basicDetailsOnly={true}
+      />
+
+      {/* Buyer Add / Edit Modal (Basic details only) */}
+      <BuyerManageModal
+        isOpen={isBuyerModalOpen}
+        onClose={() => {
+          setIsBuyerModalOpen(false);
+          setEditingBuyer(null);
+        }}
+        mode={buyerModalMode}
+        buyer={editingBuyer}
+        countries={internalCountries}
+        onSaveBusiness={handleSaveBuyerBusiness}
+        dict={dict}
+        isLoading={isLoadingBuyerDetails}
+        basicDetailsOnly={true}
+      />
+
+      {/* Packing Type Add / Edit Modal */}
+      <ConfirmationPackingTypeModal
+        isOpen={isPackingModalOpen}
+        onClose={() => {
+          setIsPackingModalOpen(false);
+          setEditingPacking(null);
+        }}
+        productId={productId}
+        initialData={editingPacking}
+        mode={packingModalMode}
+        onSuccess={handlePackingModalSuccess}
+        onSaveAction={handleSavePackingAction}
         dict={dict}
       />
 

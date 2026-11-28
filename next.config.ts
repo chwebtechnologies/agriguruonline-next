@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
   experimental: {
     cpus: 2,
     serverActions: {
-      bodySizeLimit: '10mb',
+      bodySizeLimit: '100mb',
       allowedOrigins: [
         '192.168.*.*',
         '192.168.*.*:*',

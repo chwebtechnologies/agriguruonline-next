@@ -235,6 +235,8 @@ export default function SellerManageModal({
         targetErrors.city = message;
       } else if (k.includes('state') || k.includes('province')) {
         targetErrors.state = message;
+      } else if (k === 'country_code' || k.includes('calling_code') || k.includes('dial_code')) {
+        targetErrors.contact_number = message;
       } else if (k.includes('country')) {
         targetErrors.country = message;
       } else if (k.includes('zip') || k.includes('postal')) {
@@ -261,6 +263,39 @@ export default function SellerManageModal({
     },
     []
   );
+
+  const focusSellerField = useCallback((fieldKey: string) => {
+    const k = fieldKey.toLowerCase();
+    setTimeout(() => {
+      let targetEl: HTMLElement | null = null;
+      if (k.includes('company')) {
+        targetEl = companyNameInputRef.current || document.getElementById('company_name_input');
+      } else if (k.includes('certificate')) {
+        targetEl = document.getElementById('certificate_name_input');
+      } else if (k.includes('address')) {
+        targetEl = document.getElementById('seller_address_input');
+      } else if (k.includes('city')) {
+        targetEl = document.getElementById('seller_city_input');
+      } else if (k.includes('state')) {
+        targetEl = document.getElementById('seller_state_input');
+      } else if (k.includes('country')) {
+        targetEl = document.getElementById('seller_country_input');
+      } else if (k.includes('zip')) {
+        targetEl = document.getElementById('seller_zipcode_input');
+      } else if (k.includes('email')) {
+        targetEl = document.getElementById('seller_email_input');
+      } else if (k.includes('contact') || k.includes('phone')) {
+        targetEl = document.getElementById('seller_contact_input');
+      } else if (k.includes('authority')) {
+        targetEl = document.getElementById('seller_authority_input');
+      }
+
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetEl.focus();
+      }
+    }, 100);
+  }, []);
 
   const clearFieldError = useCallback((...fieldKeys: string[]) => {
     setErrors((prev) => {
@@ -1268,7 +1303,21 @@ export default function SellerManageModal({
         if (Array.isArray(fields) && fields.length > 0) {
           fields.forEach((ef: any) => {
             if (typeof ef === 'string') {
-              backendErrors.general = ef;
+              const str = ef.trim();
+              if (/^(form validation error|validation error|bad request)$/i.test(str)) return;
+              const lower = str.toLowerCase();
+              if (lower.includes('company')) backendErrors.company_name = str;
+              else if (lower.includes('address')) backendErrors.address = str;
+              else if (lower.includes('city')) backendErrors.city = str;
+              else if (lower.includes('state') || lower.includes('province')) backendErrors.state = str;
+              else if (lower.includes('country_code') || lower.includes('dial') || lower.includes('calling')) backendErrors.contact_number = str;
+              else if (lower.includes('country')) backendErrors.country = str;
+              else if (lower.includes('zip') || lower.includes('postal')) backendErrors.zip_code = str;
+              else if (lower.includes('email')) backendErrors.email = str;
+              else if (lower.includes('contact') || lower.includes('phone') || lower.includes('mobile')) backendErrors.contact_number = str;
+              else if (lower.includes('certificate')) backendErrors.certificate_name_number = str;
+              else if (lower.includes('authority')) backendErrors.authority_name = str;
+              else backendErrors.general = str;
             } else if (ef && typeof ef === 'object') {
               const fKey = String(ef.field || ef.name || ef.param || ef.path || ef.key || '');
               const msg = String(ef.message || ef.msg || ef.error || 'Invalid value');
@@ -1284,9 +1333,16 @@ export default function SellerManageModal({
 
         if (Object.keys(backendErrors).length > 0) {
           setErrors(backendErrors);
+          const firstKey = Object.keys(backendErrors)[0];
+          focusSellerField(firstKey);
+          toast.error(backendErrors[firstKey] || 'Please check highlighted fields');
+        } else {
+          const generalMsg =
+            res?.message && !/^(form validation error|validation error|bad request)$/i.test(res.message)
+              ? res.message
+              : 'Please check highlighted fields and try again';
+          toast.error(generalMsg);
         }
-
-        toast.error(res?.message || 'Failed to save business details');
       }
     } catch (err: any) {
       toast.error(err?.message || 'Error saving business details');
@@ -1538,7 +1594,7 @@ export default function SellerManageModal({
         )}
 
         {/* General Error Banner if backend returns general non-field error */}
-        {errors.general && (
+        {errors.general && !/^(form validation error|validation error|bad request)$/i.test(errors.general) && (
           <div className="mx-5 mt-4 p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2 shrink-0">
             <i className="fa-solid fa-circle-exclamation shrink-0" />
             <span>{errors.general}</span>
@@ -1745,6 +1801,7 @@ export default function SellerManageModal({
                         </span>
                       </label>
                       <input
+                        id="certificate_name_input"
                         type="text"
                         value={certificateNameNumber}
                         onChange={(e) => {
@@ -1777,6 +1834,7 @@ export default function SellerManageModal({
                     </span>
                   </label>
                   <textarea
+                    id="seller_address_input"
                     rows={3}
                     value={address}
                     onChange={(e) => {
@@ -1808,6 +1866,7 @@ export default function SellerManageModal({
                       </span>
                     </label>
                     <input
+                      id="seller_city_input"
                       type="text"
                       value={city}
                       onChange={(e) => {
@@ -1837,6 +1896,7 @@ export default function SellerManageModal({
                       </span>
                     </label>
                     <input
+                      id="seller_state_input"
                       type="text"
                       value={stateName}
                       onChange={(e) => {
@@ -1860,7 +1920,7 @@ export default function SellerManageModal({
                 </div>
 
                 {/* Row 4: Country (Searchable Dropdown) & Zipcode (2 columns) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5" id="seller_country_input">
                   <CountrySelectField
                     label="Country"
                     selectedCountryName={selectedCountryName}
@@ -1869,7 +1929,7 @@ export default function SellerManageModal({
                     countries={countries}
                     allCountries={allCountries}
                     onSelect={(country) => handleSelectCountry(country)}
-                    error={errors.country}
+                    error={errors.country || errors.country_id}
                   />
 
                   {/* Zipcode */}
@@ -1881,6 +1941,7 @@ export default function SellerManageModal({
                       </span>
                     </label>
                     <input
+                      id="seller_zipcode_input"
                       type="text"
                       inputMode="numeric"
                       value={zipcode}
@@ -1914,6 +1975,7 @@ export default function SellerManageModal({
                       </span>
                     </label>
                     <input
+                      id="seller_email_input"
                       type="email"
                       value={email}
                       onChange={(e) => {
@@ -1936,19 +1998,21 @@ export default function SellerManageModal({
                   </div>
 
                   {/* Contact Number */}
-                  <PhoneInputField
-                    label="Contact Number"
-                    phoneCountryCode={phoneCountryCode}
-                    contactNumber={contactNumber}
-                    allPhoneCountries={allPhoneCountries}
-                    onChange={({ phoneCountryCode: newCode, contactNumber: newNum }) => {
-                      setPhoneCountryCode(newCode);
-                      setContactNumber(newNum);
-                      clearFieldError('contact_number', 'contactNumber', 'country_code');
-                    }}
-                    error={errors.contact_number || errors.contactNumber}
-                    placeholder="Enter contact number..."
-                  />
+                  <div id="seller_contact_input">
+                    <PhoneInputField
+                      label="Contact Number"
+                      phoneCountryCode={phoneCountryCode}
+                      contactNumber={contactNumber}
+                      allPhoneCountries={allPhoneCountries}
+                      onChange={({ phoneCountryCode: newCode, contactNumber: newNum }) => {
+                        setPhoneCountryCode(newCode);
+                        setContactNumber(newNum);
+                        clearFieldError('contact_number', 'contactNumber', 'country_code');
+                      }}
+                      error={errors.contact_number || errors.contactNumber || errors.phone || errors.country_code}
+                      placeholder="Enter contact number..."
+                    />
+                  </div>
                 </div>
 
                 {/* Row 6: Authority Name */}
@@ -1960,6 +2024,7 @@ export default function SellerManageModal({
                     </span>
                   </label>
                   <input
+                    id="seller_authority_input"
                     type="text"
                     value={authorityName}
                     onChange={(e) => {

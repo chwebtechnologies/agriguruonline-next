@@ -1,4 +1,4 @@
-import { getSmartDocsApiUrl, getSafeLang, getAssetsUrl } from '@/lib/api-utils';
+import { getSmartDocsApiUrl, getSafeLang, getAssetsUrl, sanitizeErrorMessage } from '@/lib/api-utils';
 import { customFetch, customFetchJSON } from './fetcher';
 
 export interface SmartDocsListParams {
@@ -18,6 +18,40 @@ export function normalizeActionParam(action?: string): string {
   if (!action || !action.trim()) return 'All';
   const trimmed = action.trim();
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+}
+
+/**
+ * Extracts the first specific human-readable field error message from backend error fields.
+ * Never returns generic strings like "Form Validation Error" or "Bad Request".
+ */
+export function extractFirstFieldErrorMessage(rawErrors: any): string | null {
+  if (!rawErrors) return null;
+  const isGeneric = (str?: string) =>
+    !str || /^(form validation error|validation error|bad request|invalid input|invalid payload)$/i.test(str.trim());
+
+  if (Array.isArray(rawErrors) && rawErrors.length > 0) {
+    for (const item of rawErrors) {
+      if (typeof item === 'string' && !isGeneric(item)) {
+        return item.trim();
+      }
+      if (item && typeof item === 'object') {
+        const msg = item.message || item.msg || item.error;
+        if (typeof msg === 'string' && !isGeneric(msg)) {
+          return msg.trim();
+        }
+      }
+    }
+  } else if (typeof rawErrors === 'object') {
+    for (const val of Object.values(rawErrors)) {
+      if (typeof val === 'string' && !isGeneric(val)) {
+        return val.trim();
+      }
+      if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string' && !isGeneric(val[0])) {
+        return val[0].trim();
+      }
+    }
+  }
+  return null;
 }
 
 export interface SmartDocsListResponse {
@@ -122,6 +156,13 @@ export function isValidCuidOrId(id: any): boolean {
 }
 
 /**
+ * Validates whether a value is a valid document ID / CUID / UUID
+ */
+export function isDocId(id: any): boolean {
+  return isValidCuidOrId(id);
+}
+
+/**
  * Recursively extracts field-level validation errors from backend responses
  * (Handles NestJS ValidationPipe constraints, children trees, dictionaries, strings, arrays)
  */
@@ -200,6 +241,11 @@ export function extractApiValidationErrors(data: any): { field: string; message:
   const rawSources = [
     data?.error_fields,
     data?.data?.error_fields,
+    data?.raw?.error_fields,
+    data?.raw?.errors,
+    data?.raw?.message,
+    data?.raw?.data,
+    data?.raw,
     data?.errors,
     data?.data?.errors,
     data?.error,
@@ -768,14 +814,7 @@ export function formDataToContractJson(fd: any): Record<string, any> {
       key === 'price' ||
       key === 'total_value' ||
       key === 'split_count' ||
-      key === 'partial_count' ||
-      key === 'product_id' ||
-      key === 'seller_instruction_id' ||
-      key === 'buyer_instruction_id' ||
-      key === 'payment_term_id' ||
-      key === 'loading_port_id' ||
-      key === 'destination_port_id' ||
-      key === 'packing_type_id'
+      key === 'partial_count'
     ) {
       const numVal = parseFloat(String(value).replace(/[^\d.]/g, ''));
       if (!isNaN(numVal)) {
@@ -849,13 +888,27 @@ export function convertDataUrlToBlob(dataUrl: string): Blob | null {
  * into a clean, human-readable error message that never leaks routing internals.
  */
 export function cleanDocumentErrorMessage(rawMsg?: any, fallback: string = 'An error occurred during submission'): string {
-  if (!rawMsg || typeof rawMsg !== 'string') return fallback;
+  if (!rawMsg) return fallback;
+  if (Array.isArray(rawMsg)) {
+    const validMsgs = rawMsg
+      .map((m) => (typeof m === 'string' ? m.trim() : (m?.message || '')))
+      .filter((m) => Boolean(m && !/^cannot\s+(post|patch|get|put|delete)\b/i.test(m) && !/^internal server error$/i.test(m)));
+    if (validMsgs.length > 0) return validMsgs.join(', ');
+    return fallback;
+  }
+  if (typeof rawMsg !== 'string') return fallback;
   const s = rawMsg.trim();
   if (/<(!DOCTYPE|html)/i.test(s)) {
     return 'Backend server returned an HTML error page. Please check server logs.';
   }
   if (/request entity too large|payload too large|413/i.test(s)) {
     return 'Uploaded signature image file size is too large. Please try a smaller image.';
+  }
+  if (/^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(s) || /Cannot\s+(POST|PATCH|GET|PUT|DELETE)/i.test(s) || /^\/api\//i.test(s)) {
+    return fallback;
+  }
+  if (/^internal server error$/i.test(s)) {
+    return fallback;
   }
   return s;
 }
@@ -1054,6 +1107,117 @@ async function executeResilientSubmit(options: {
     success: false,
     message: `${docTypeName} submission service temporarily unavailable. Please try again.`,
   };
+}
+
+/**
+ * Sanitizes and cleans a product payload before saving or updating via /product API.
+ * Ensures client-only temporary IDs (e.g. prod-custom-*) are removed on creation (POST),
+ * and packing_types elements contain valid IDs, conversion factors, and units.
+ */
+export function cleanProductSavePayload(payload: any, isEdit: boolean): Record<string, any> {
+  if (!payload || typeof payload !== 'object') return {};
+
+  const name = String(
+    payload.name ||
+    payload.product_name ||
+    payload.productName ||
+    payload.label ||
+    payload.title ||
+    ''
+  ).trim();
+
+  const category = String(
+    payload.category ||
+    payload.category_name ||
+    payload.categoryName ||
+    ''
+  ).trim();
+
+  const country_id = String(
+    payload.country_id ||
+    payload.countryId ||
+    payload.origin_country_id ||
+    ''
+  ).trim();
+
+  const hsn_code = String(
+    payload.hsn_code ||
+    payload.hsnCode ||
+    payload.hsn ||
+    ''
+  ).trim();
+
+  const specifications = String(
+    payload.specifications ||
+    payload.specification ||
+    payload.spec ||
+    payload.quality_specification ||
+    ''
+  ).trim();
+
+  const rawPackingTypes = Array.isArray(payload.packing_types)
+    ? payload.packing_types
+    : Array.isArray(payload.packings)
+    ? payload.packings
+    : [];
+
+  const packing_types = rawPackingTypes.map((pt: any) => {
+    const rawId = pt.id || pt._id || pt.packing_type_id;
+    const resolvedId = (rawId && !String(rawId).startsWith('pack-'))
+      ? String(rawId).trim()
+      : generatePackingCuid();
+
+    const cleanQty = parseFloat(String(pt.quantity ?? pt.qty ?? 0)) || 0;
+    const isSolid = String(pt.unit_type || pt.unitType || payload.unitType || 'SOLID').toUpperCase() !== 'LIQUID';
+    const uType = isSolid ? 'SOLID' : 'LIQUID';
+
+    // In old working project: conversion_factor is 1 for solid, or density for liquid!
+    let effectiveCf: number;
+    const rawCf = pt.conversion_factor ?? pt.conversionFactor;
+    if (isSolid) {
+      effectiveCf = 1;
+    } else if (rawCf !== undefined && rawCf !== null && String(rawCf).trim() !== '' && !isNaN(Number(rawCf)) && Number(rawCf) > 0) {
+      effectiveCf = parseFloat(Number(rawCf).toFixed(3));
+    } else {
+      const d = typeof pt.density === 'number' ? pt.density : parseFloat(String(pt.density)) || 1;
+      effectiveCf = d > 0 ? d : 1;
+    }
+
+    const item: any = {
+      id: resolvedId,
+      title: String(pt.title || pt.name || pt.label || '').trim(),
+      quantity: cleanQty,
+      conversion_factor: effectiveCf,
+      unit_type: uType,
+    };
+
+    if (uType === 'LIQUID') {
+      const d = typeof pt.density === 'number' ? pt.density : parseFloat(String(pt.density)) || 1;
+      item.density = d;
+      item.net_weight_kg = typeof pt.net_weight_kg === 'number'
+        ? pt.net_weight_kg
+        : parseFloat(String(pt.net_weight_kg || pt.netWeightKg)) || cleanQty * d;
+    }
+
+    return item;
+  });
+
+  const cleaned: Record<string, any> = {
+    name,
+    country_id,
+    packing_types,
+  };
+
+  // Only include optional fields if non-empty, matching the old project:
+  if (category) cleaned.category = category;
+  if (hsn_code) cleaned.hsn_code = hsn_code;
+  if (specifications) cleaned.specifications = specifications;
+
+  if (isEdit && payload.id && !String(payload.id).startsWith('prod-custom-')) {
+    cleaned.id = String(payload.id).trim();
+  }
+
+  return cleaned;
 }
 
 export const smartDocsService = {
@@ -1847,14 +2011,15 @@ export const smartDocsService = {
 
   /**
    * Creates or updates a product with authentication:
-   * POST /product or PUT /product/:id
+   * POST /product or PUT/PATCH /product/:id
    */
   saveProduct: async (
     payload: any,
-    token: string
-  ): Promise<{ success: boolean; message: string; data?: any }> => {
+    token: string,
+    params: { lang?: string; source?: string } = {}
+  ): Promise<{ success: boolean; message: string; data?: any; error_fields?: any[]; errors?: any }> => {
     if (!token) {
-      return { success: false, message: 'Authentication required' };
+      return { success: false, message: 'Authentication required', error_fields: [] };
     }
 
     const baseUrl = getSmartDocsApiUrl();
@@ -1864,17 +2029,28 @@ export const smartDocsService = {
       !payload.id.startsWith('prod-custom-')
     );
     const cleanId = isEdit ? sanitizeDocId(payload.id) : '';
+    const safeLang = getSafeLang(params.lang || 'en');
+    const source = params.source || 'web';
+
+    const cleanPayload = cleanProductSavePayload(payload, isEdit);
 
     const endpoints = isEdit
       ? [
-          { url: `${baseUrl}/product/${cleanId}`, method: 'PUT' },
-          { url: `${baseUrl}/product/${cleanId}`, method: 'PATCH' },
-          { url: `${baseUrl}/dms-fields/product/${cleanId}`, method: 'PUT' },
+          { url: `${baseUrl}/product/${cleanId}`, method: 'PATCH' as const },
+          { url: `${baseUrl}/product/${cleanId}`, method: 'PUT' as const },
+          { url: `${baseUrl}/product/${cleanId}`, method: 'PATCH' as const, params: { lang_code: safeLang, source } },
+          { url: `${baseUrl}/product/${cleanId}`, method: 'PUT' as const, params: { lang_code: safeLang, source } },
+          { url: `${baseUrl}/dms-fields/product/${cleanId}`, method: 'PUT' as const },
         ]
       : [
-          { url: `${baseUrl}/product`, method: 'POST' },
-          { url: `${baseUrl}/dms-fields/product`, method: 'POST' },
+          { url: `${baseUrl}/product`, method: 'POST' as const },
+          { url: `${baseUrl}/product`, method: 'POST' as const, params: { lang_code: safeLang, source } },
+          { url: `${baseUrl}/dms-fields/product`, method: 'POST' as const },
+          { url: `${baseUrl}/dms-fields/product`, method: 'POST' as const, params: { lang_code: safeLang, source } },
         ];
+
+    let lastErrorMessage = isEdit ? 'Failed to update product' : 'Failed to add product';
+    let lastErrorFields: any[] = [];
 
     for (const ep of endpoints) {
       try {
@@ -1884,30 +2060,82 @@ export const smartDocsService = {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify(payload),
+          ...(ep.params ? { params: ep.params } : {}),
+          body: JSON.stringify(cleanPayload),
           cache: 'no-store',
         });
 
-        if (response.ok) {
-          const data = await response.json().catch(() => ({}));
+        const data = await response.json().catch(() => ({}));
+
+        if (response.ok && data?.success !== 0 && data?.status !== 0) {
+          const resData = data?.data || data?.product || data?.result || data;
+          const realId =
+            resData?.id ||
+            resData?._id ||
+            resData?.product?.id ||
+            resData?.product?._id ||
+            data?.id ||
+            data?._id ||
+            data?.product?.id ||
+            data?.product?._id;
+          if (realId && typeof resData === 'object' && resData !== null) {
+            resData.id = realId;
+          }
           return {
             success: true,
             message:
               data?.message ||
               (isEdit ? 'Product updated successfully' : 'Product added successfully'),
-            data: data?.data || data,
+            data: resData || cleanPayload,
           };
         }
-      } catch {
-        // Try next fallback endpoint
+
+        const rawErrors =
+          data?.error_fields ||
+          data?.data?.error_fields ||
+          data?.errors ||
+          data?.data?.errors ||
+          (Array.isArray(data?.error) ? data.error : []);
+        const hasFieldErrors = Boolean(
+          (Array.isArray(rawErrors) && rawErrors.length > 0) ||
+          (rawErrors && typeof rawErrors === 'object' && Object.keys(rawErrors).length > 0)
+        );
+
+        if (rawErrors) lastErrorFields = rawErrors;
+        const fieldMsg = extractFirstFieldErrorMessage(rawErrors);
+        if (fieldMsg) {
+          lastErrorMessage = fieldMsg;
+        } else if (data?.message || data?.error) {
+          lastErrorMessage = sanitizeErrorMessage(data.message || data.error);
+        }
+
+        // If response is field validation error (status 400/422 or has field-level error details), return immediately
+        if (response.status === 400 || response.status === 422 || hasFieldErrors) {
+          const resolvedMsg =
+            fieldMsg ||
+            (!lastErrorMessage || /^(form validation error|validation error|bad request)$/i.test(lastErrorMessage)
+              ? 'Please check highlighted fields'
+              : lastErrorMessage);
+          return {
+            success: false,
+            message: resolvedMsg,
+            error_fields: lastErrorFields,
+            errors: lastErrorFields,
+            data,
+          };
+        }
+      } catch (err: any) {
+        if (err?.message) {
+          lastErrorMessage = err.message;
+        }
       }
     }
 
-    // Return optimistic success if endpoint not yet deployed
     return {
-      success: true,
-      message: isEdit ? 'Product updated successfully' : 'Product added successfully',
-      data: payload,
+      success: false,
+      message: lastErrorMessage || (isEdit ? 'Failed to update product' : 'Failed to add product'),
+      error_fields: lastErrorFields,
+      errors: lastErrorFields,
     };
   },
 
@@ -3047,7 +3275,7 @@ export const smartDocsService = {
     const endpoints = [
       `${baseUrl}/instructions/${encodeURIComponent(cleanId)}`,
       `${baseUrl}/instructions/delete/${encodeURIComponent(cleanId)}`,
-      `${baseUrl}/dms-fields/instructions/${encodeURIComponent(cleanId)}`,
+      `${baseUrl}/instructions/seller-instruction/${encodeURIComponent(cleanId)}`,
     ];
 
     let lastErrorMessage = 'Failed to delete seller';
@@ -3155,15 +3383,16 @@ export const smartDocsService = {
 
     const endpoints = isEdit
       ? [
-          { url: `${baseUrl}/instructions/${cleanId}?type=S&lang_code=en&source=web`, method: 'PATCH' },
-          { url: `${baseUrl}/instructions/${cleanId}?type=S&lang_code=en&source=web`, method: 'PUT' },
-          { url: `${baseUrl}/instructions/${cleanId}?type=S&lang_code=en&source=web`, method: 'POST' },
-          { url: `${baseUrl}/dms-fields/instructions/${cleanId}?type=S&lang_code=en&source=web`, method: 'PUT' },
+          { url: `${baseUrl}/instructions/${cleanId}?type=S&lang_code=en&source=web`, method: 'PATCH' as const },
+          { url: `${baseUrl}/instructions/${cleanId}?type=S&lang_code=en&source=web`, method: 'PUT' as const },
+          { url: `${baseUrl}/instructions/${cleanId}?type=S&lang_code=en&source=web`, method: 'POST' as const },
+          { url: `${baseUrl}/instructions/seller-instruction/${cleanId}?lang_code=en&source=web`, method: 'PATCH' as const },
+          { url: `${baseUrl}/instructions/seller-instruction/${cleanId}?lang_code=en&source=web`, method: 'PUT' as const },
         ]
       : [
-          { url: `${baseUrl}/instructions?type=S&lang_code=en&source=web`, method: 'POST' },
-          { url: `${baseUrl}/instructions`, method: 'POST' },
-          { url: `${baseUrl}/dms-fields/instructions?type=S&lang_code=en&source=web`, method: 'POST' },
+          { url: `${baseUrl}/instructions?type=S&lang_code=en&source=web`, method: 'POST' as const },
+          { url: `${baseUrl}/instructions`, method: 'POST' as const },
+          { url: `${baseUrl}/instructions/seller-instruction`, method: 'POST' as const },
         ];
 
     let lastErrorMessage = isEdit ? 'Failed to update seller' : 'Failed to create seller';
@@ -3199,25 +3428,52 @@ export const smartDocsService = {
               (isEdit ? 'Seller updated successfully' : 'Seller added successfully'),
             data: data?.data || data,
           };
+        }
+
+        const rawErrors =
+          data?.error_fields ||
+          data?.data?.error_fields ||
+          data?.errors ||
+          data?.data?.errors;
+        const hasFieldErrors = Boolean(
+          (Array.isArray(rawErrors) && rawErrors.length > 0) ||
+          (rawErrors && typeof rawErrors === 'object' && Object.keys(rawErrors).length > 0)
+        );
+
+        if (rawErrors) lastErrorFields = rawErrors;
+        const fieldMsg = extractFirstFieldErrorMessage(rawErrors);
+        if (fieldMsg) {
+          lastErrorMessage = fieldMsg;
         } else if (data?.message || data?.error) {
-          lastErrorMessage = data.message || data.error;
-          const rawErrors =
-            data.error_fields ||
-            data.data?.error_fields ||
-            data.errors ||
-            data.data?.errors;
-          if (rawErrors) lastErrorFields = rawErrors;
+          lastErrorMessage = sanitizeErrorMessage(data.message || data.error);
+        }
+
+        // If response is a field validation error (status 400/422 or has field-level error details),
+        // the endpoint matched! Return validation error immediately without falling through.
+        if (response.status === 400 || response.status === 422 || hasFieldErrors) {
+          const resolvedMsg = fieldMsg || (!lastErrorMessage || /^(form validation error|validation error|bad request)$/i.test(lastErrorMessage)
+            ? 'Please check highlighted fields'
+            : lastErrorMessage);
+          return {
+            success: false,
+            message: resolvedMsg,
+            error_fields: lastErrorFields,
+            errors: lastErrorFields,
+          };
         }
       } catch (err: any) {
         if (err?.message) {
-          lastErrorMessage = err.message;
+          lastErrorMessage = sanitizeErrorMessage(err.message);
         }
       }
     }
 
+    const finalFieldMsg = extractFirstFieldErrorMessage(lastErrorFields);
+    const resolvedFinalMsg = finalFieldMsg || sanitizeErrorMessage(lastErrorMessage, isEdit ? 'Failed to update seller' : 'Failed to create seller');
+
     return {
       success: false,
-      message: lastErrorMessage,
+      message: resolvedFinalMsg,
       error_fields: lastErrorFields,
       errors: lastErrorFields,
     };
@@ -3300,12 +3556,13 @@ export const smartDocsService = {
     }
 
     const endpoints = [
-      { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}?type=S&lang_code=${safeLang}&source=${source}`, method: 'PATCH' },
-      { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}?type=S&lang_code=${safeLang}&source=${source}`, method: 'PUT' },
-      { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}?type=S&lang_code=${safeLang}&source=${source}`, method: 'POST' },
-      { url: `${baseUrl}/dms-fields/instructions/${encodeURIComponent(cleanId)}?type=S&lang_code=${safeLang}&source=${source}`, method: 'PUT' },
-      { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}`, method: 'PATCH' },
-      { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}`, method: 'PUT' },
+      { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}?type=S&lang_code=${safeLang}&source=${source}`, method: 'PATCH' as const },
+      { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}?type=S&lang_code=${safeLang}&source=${source}`, method: 'PUT' as const },
+      { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}?type=S&lang_code=${safeLang}&source=${source}`, method: 'POST' as const },
+      { url: `${baseUrl}/instructions/seller-instruction/${encodeURIComponent(cleanId)}?lang_code=${safeLang}&source=${source}`, method: 'PATCH' as const },
+      { url: `${baseUrl}/instructions/seller-instruction/${encodeURIComponent(cleanId)}?lang_code=${safeLang}&source=${source}`, method: 'PUT' as const },
+      { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}`, method: 'PATCH' as const },
+      { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}`, method: 'PUT' as const },
     ];
 
     let lastErrorMessage = 'Failed to update seller';
@@ -3340,24 +3597,50 @@ export const smartDocsService = {
             message: data?.message || 'Seller updated successfully',
             data: data?.data || data,
           };
+        }
+
+        const rawErrors =
+          data?.error_fields ||
+          data?.data?.error_fields ||
+          data?.errors ||
+          data?.data?.errors;
+        const hasFieldErrors = Boolean(
+          (Array.isArray(rawErrors) && rawErrors.length > 0) ||
+          (rawErrors && typeof rawErrors === 'object' && Object.keys(rawErrors).length > 0)
+        );
+
+        if (rawErrors) lastErrorFields = rawErrors;
+        const fieldMsg = extractFirstFieldErrorMessage(rawErrors);
+        if (fieldMsg) {
+          lastErrorMessage = fieldMsg;
         } else if (data?.message || data?.error) {
-          lastErrorMessage = data.message || data.error;
-          const rawErrors =
-            data.error_fields ||
-            data.data?.error_fields ||
-            data.errors ||
-            data.data?.errors;
-          if (rawErrors) lastErrorFields = rawErrors;
-          lastData = data;
+          lastErrorMessage = sanitizeErrorMessage(data.message || data.error);
+        }
+        if (data) lastData = data;
+
+        if (response.status === 400 || response.status === 422 || hasFieldErrors) {
+          const resolvedMsg = fieldMsg || (!lastErrorMessage || /^(form validation error|validation error|bad request)$/i.test(lastErrorMessage)
+            ? 'Please check highlighted fields'
+            : lastErrorMessage);
+          return {
+            success: false,
+            message: resolvedMsg,
+            error_fields: lastErrorFields,
+            errors: lastErrorFields,
+            data: lastData?.data || null,
+          };
         }
       } catch (err: any) {
-        if (err?.message) lastErrorMessage = err.message;
+        if (err?.message) lastErrorMessage = sanitizeErrorMessage(err.message);
       }
     }
 
+    const finalFieldMsg = extractFirstFieldErrorMessage(lastErrorFields);
+    const resolvedFinalMsg = finalFieldMsg || sanitizeErrorMessage(lastErrorMessage, 'Failed to update seller');
+
     return {
       success: false,
-      message: lastErrorMessage,
+      message: resolvedFinalMsg,
       error_fields: lastErrorFields,
       errors: lastErrorFields,
       data: lastData?.data || null,
@@ -3573,16 +3856,15 @@ export const smartDocsService = {
 
     const endpoints = isEdit
       ? [
-          { url: `${baseUrl}/instructions/buyer-instruction/${encodeURIComponent(cleanId)}?lang_code=en&source=web`, method: 'PATCH' },
-          { url: `${baseUrl}/instructions/${cleanId}?type=B&lang_code=en&source=web`, method: 'PATCH' },
-          { url: `${baseUrl}/instructions/${cleanId}?type=B&lang_code=en&source=web`, method: 'PUT' },
-          { url: `${baseUrl}/instructions/${cleanId}?type=B&lang_code=en&source=web`, method: 'POST' },
-          { url: `${baseUrl}/dms-fields/instructions/${cleanId}?type=B&lang_code=en&source=web`, method: 'PUT' },
+          { url: `${baseUrl}/instructions/buyer-instruction/${encodeURIComponent(cleanId)}?lang_code=en&source=web`, method: 'PATCH' as const },
+          { url: `${baseUrl}/instructions/${cleanId}?type=B&lang_code=en&source=web`, method: 'PATCH' as const },
+          { url: `${baseUrl}/instructions/${cleanId}?type=B&lang_code=en&source=web`, method: 'PUT' as const },
+          { url: `${baseUrl}/instructions/${cleanId}?type=B&lang_code=en&source=web`, method: 'POST' as const },
         ]
       : [
-          { url: `${baseUrl}/instructions?type=B&lang_code=en&source=web`, method: 'POST' },
-          { url: `${baseUrl}/instructions`, method: 'POST' },
-          { url: `${baseUrl}/dms-fields/instructions?type=B&lang_code=en&source=web`, method: 'POST' },
+          { url: `${baseUrl}/instructions?type=B&lang_code=en&source=web`, method: 'POST' as const },
+          { url: `${baseUrl}/instructions`, method: 'POST' as const },
+          { url: `${baseUrl}/instructions/buyer-instruction`, method: 'POST' as const },
         ];
 
     let lastErrorMessage = isEdit ? 'Failed to update buyer' : 'Failed to create buyer';
@@ -3618,25 +3900,50 @@ export const smartDocsService = {
               (isEdit ? 'Buyer updated successfully' : 'Buyer added successfully'),
             data: data?.data || data,
           };
+        }
+
+        const rawErrors =
+          data?.error_fields ||
+          data?.data?.error_fields ||
+          data?.errors ||
+          data?.data?.errors;
+        const hasFieldErrors = Boolean(
+          (Array.isArray(rawErrors) && rawErrors.length > 0) ||
+          (rawErrors && typeof rawErrors === 'object' && Object.keys(rawErrors).length > 0)
+        );
+
+        if (rawErrors) lastErrorFields = rawErrors;
+        const fieldMsg = extractFirstFieldErrorMessage(rawErrors);
+        if (fieldMsg) {
+          lastErrorMessage = fieldMsg;
         } else if (data?.message || data?.error) {
-          lastErrorMessage = data.message || data.error;
-          const rawErrors =
-            data.error_fields ||
-            data.data?.error_fields ||
-            data.errors ||
-            data.data?.errors;
-          if (rawErrors) lastErrorFields = rawErrors;
+          lastErrorMessage = sanitizeErrorMessage(data.message || data.error);
+        }
+
+        if (response.status === 400 || response.status === 422 || hasFieldErrors) {
+          const resolvedMsg = fieldMsg || (!lastErrorMessage || /^(form validation error|validation error|bad request)$/i.test(lastErrorMessage)
+            ? 'Please check highlighted fields'
+            : lastErrorMessage);
+          return {
+            success: false,
+            message: resolvedMsg,
+            error_fields: lastErrorFields,
+            errors: lastErrorFields,
+          };
         }
       } catch (err: any) {
         if (err?.message) {
-          lastErrorMessage = err.message;
+          lastErrorMessage = sanitizeErrorMessage(err.message);
         }
       }
     }
 
+    const finalFieldMsg = extractFirstFieldErrorMessage(lastErrorFields);
+    const resolvedFinalMsg = finalFieldMsg || sanitizeErrorMessage(lastErrorMessage, isEdit ? 'Failed to update buyer' : 'Failed to create buyer');
+
     return {
       success: false,
-      message: lastErrorMessage,
+      message: resolvedFinalMsg,
       error_fields: lastErrorFields,
       errors: lastErrorFields,
     };
@@ -3706,11 +4013,10 @@ export const smartDocsService = {
     }
 
     const endpoints = [
-      { method: 'PATCH', url: `${baseUrl}/instructions/buyer-instruction/${encodeURIComponent(cleanId)}?lang_code=${safeLang}&source=${source}` },
-      { method: 'PATCH', url: `${url}?type=B&lang_code=${safeLang}&source=${source}` },
-      { method: 'PUT', url: `${url}?type=B&lang_code=${safeLang}&source=${source}` },
-      { method: 'POST', url: `${url}?type=B&lang_code=${safeLang}&source=${source}` },
-      { method: 'PUT', url: `${baseUrl}/dms-fields/instructions/${encodeURIComponent(cleanId)}?type=B&lang_code=${safeLang}&source=${source}` },
+      { method: 'PATCH' as const, url: `${baseUrl}/instructions/buyer-instruction/${encodeURIComponent(cleanId)}?lang_code=${safeLang}&source=${source}` },
+      { method: 'PATCH' as const, url: `${url}?type=B&lang_code=${safeLang}&source=${source}` },
+      { method: 'PUT' as const, url: `${url}?type=B&lang_code=${safeLang}&source=${source}` },
+      { method: 'POST' as const, url: `${url}?type=B&lang_code=${safeLang}&source=${source}` },
     ];
 
     let lastErrorMessage = 'Failed to update buyer';
@@ -3745,24 +4051,50 @@ export const smartDocsService = {
             message: data?.message || 'Buyer updated successfully',
             data: data?.data || data,
           };
+        }
+
+        const rawErrors =
+          data?.error_fields ||
+          data?.data?.error_fields ||
+          data?.errors ||
+          data?.data?.errors;
+        const hasFieldErrors = Boolean(
+          (Array.isArray(rawErrors) && rawErrors.length > 0) ||
+          (rawErrors && typeof rawErrors === 'object' && Object.keys(rawErrors).length > 0)
+        );
+
+        if (rawErrors) lastErrorFields = rawErrors;
+        const fieldMsg = extractFirstFieldErrorMessage(rawErrors);
+        if (fieldMsg) {
+          lastErrorMessage = fieldMsg;
         } else if (data?.message || data?.error) {
-          lastErrorMessage = data.message || data.error;
-          const rawErrors =
-            data.error_fields ||
-            data.data?.error_fields ||
-            data.errors ||
-            data.data?.errors;
-          if (rawErrors) lastErrorFields = rawErrors;
-          lastData = data;
+          lastErrorMessage = sanitizeErrorMessage(data.message || data.error);
+        }
+        if (data) lastData = data;
+
+        if (response.status === 400 || response.status === 422 || hasFieldErrors) {
+          const resolvedMsg = fieldMsg || (!lastErrorMessage || /^(form validation error|validation error|bad request)$/i.test(lastErrorMessage)
+            ? 'Please check highlighted fields'
+            : lastErrorMessage);
+          return {
+            success: false,
+            message: resolvedMsg,
+            error_fields: lastErrorFields,
+            errors: lastErrorFields,
+            data: lastData?.data || null,
+          };
         }
       } catch (err: any) {
-        if (err?.message) lastErrorMessage = err.message;
+        if (err?.message) lastErrorMessage = sanitizeErrorMessage(err.message);
       }
     }
 
+    const finalFieldMsg = extractFirstFieldErrorMessage(lastErrorFields);
+    const resolvedFinalMsg = finalFieldMsg || sanitizeErrorMessage(lastErrorMessage, 'Failed to update buyer');
+
     return {
       success: false,
-      message: lastErrorMessage,
+      message: resolvedFinalMsg,
       error_fields: lastErrorFields,
       errors: lastErrorFields,
       data: lastData?.data || null,
@@ -3803,7 +4135,7 @@ export const smartDocsService = {
         params: { lang_code: safeLang, source },
       },
       {
-        url: `${baseUrl}/dms-fields/instructions/${encodeURIComponent(cleanId)}`,
+        url: `${baseUrl}/instructions/buyer-instruction/${encodeURIComponent(cleanId)}`,
         method: 'DELETE',
         params: { type: 'B', lang_code: safeLang, source },
       },
@@ -4527,7 +4859,7 @@ export const smartDocsService = {
 
   /**
    * Fetches payment terms with authentication:
-   * GET /dms-fields/payment-terms?lang_code=en&source=web
+   * GET /dms-fields/payment-terms
    */
   getPaymentTerms: async (
     params: SmartDocsPaymentTermsParams = {},
@@ -4537,23 +4869,37 @@ export const smartDocsService = {
 
     const baseUrl = getSmartDocsApiUrl();
     const safeLang = getSafeLang(params.lang || 'en');
-    const url = `${baseUrl}/dms-fields/payment-terms`;
+    const source = params.source || 'web';
 
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
+    const candidates = [
+      { url: `${baseUrl}/dms-fields/payment-terms` },
+      { url: `${baseUrl}/dms-fields/payment-terms`, params: { lang_code: safeLang, source } },
+      { url: `${baseUrl}/payment-term?page=1&limit=100` },
+      { url: `${baseUrl}/payment-term?page=1&limit=100`, params: { lang_code: safeLang, source } },
+      { url: `${baseUrl}/payment-term` },
+    ];
 
-      return response;
-    } catch (error) {
-      console.error('[smartDocsService.getPaymentTerms] error:', error);
-      return null;
+    for (const c of candidates) {
+      try {
+        const response = await customFetchJSON<any>(c.url, {
+          token,
+          ...(c.params ? { params: c.params } : {}),
+          cache: 'no-store',
+        });
+
+        if (response) {
+          const list = extractPaymentTermsData(response);
+          if (Array.isArray(list) && list.length > 0) {
+            return response;
+          }
+        }
+      } catch (error) {
+        // try next candidate
+      }
     }
+
+    // If candidates returned empty or null, return null without throwing
+    return null;
   },
 
   /**
@@ -4824,7 +5170,8 @@ export const smartDocsService = {
 
   /**
    * Saves or updates a Contract draft with authentication:
-   * PATCH /contract/save/{id}?lang_code=en&source=web
+   * Supports candidate fallback URLs (/contract/save/:id, /contract/save, /contracts/save/:id, etc.)
+   * and both PATCH and POST methods.
    * Supports FormData (for binary images/signatures) and JSON payload.
    */
   saveContractDraft: async (
@@ -4844,11 +5191,12 @@ export const smartDocsService = {
     const confIdInPayload = isFormData ? payload.get('confirmation_id') : payload?.confirmation_id;
     const cleanConfId = sanitizeDocId(confIdInPayload);
 
+    // Candidates for contract's own record ID (NEVER confirmation_id)
     const rawCandidate =
       params.id ||
       (isFormData
-        ? (payload.get('contract_id') || payload.get('id') || payload.get('confirmation_id'))
-        : (payload?.contract_id || payload?.id || payload?.confirmation_id));
+        ? (payload.get('contract_id') || payload.get('id'))
+        : (payload?.contract_id || payload?.id));
 
     const cleanCandidate = sanitizeDocId(rawCandidate);
     const isPlaceholder = (val?: string) =>
@@ -4857,7 +5205,45 @@ export const smartDocsService = {
 
     const directContractId = !isPlaceholder(cleanCandidate) && cleanCandidate !== cleanConfId ? cleanCandidate : '';
 
+    // ── Signature data: URL extraction ─────────────────────────────────────────
+    // Detect base64 data: URL signatures BEFORE converting to JSON.
+    // Sending large base64 strings inside JSON causes HTTP 413 "Request Entity Too Large".
+    // We will re-attach them as binary blobs via multipart/form-data instead.
+    const CONTRACT_SIG_FIELD_MAP: Record<string, string> = {
+      seller_signature: 'seller_signature',
+      seller_signature_url: 'seller_signature',
+      exporter_signature: 'seller_signature',
+      exporter_signature_url: 'seller_signature',
+      buyer_signature: 'buyer_signature',
+      buyer_signature_url: 'buyer_signature',
+      importer_signature: 'buyer_signature',
+      importer_signature_url: 'buyer_signature',
+      broker_signature: 'broker_signature',
+      broker_signature_url: 'broker_signature',
+      sales_broker_signature: 'broker_signature',
+      sales_broker_signature_url: 'broker_signature',
+    };
+    const sigDataUrlMap: Record<string, string> = {}; // formKey -> dataUrl
+
+    if (isFormData) {
+      for (const [key, formKey] of Object.entries(CONTRACT_SIG_FIELD_MAP)) {
+        const rawVal = payload.get(key);
+        if (rawVal && typeof rawVal === 'string' && rawVal.trim().startsWith('data:')) {
+          if (!sigDataUrlMap[formKey]) sigDataUrlMap[formKey] = rawVal.trim();
+        }
+      }
+    } else if (payload && typeof payload === 'object') {
+      for (const [key, formKey] of Object.entries(CONTRACT_SIG_FIELD_MAP)) {
+        const rawVal = payload[key];
+        if (rawVal && typeof rawVal === 'string' && rawVal.trim().startsWith('data:')) {
+          if (!sigDataUrlMap[formKey]) sigDataUrlMap[formKey] = rawVal.trim();
+        }
+      }
+    }
+    const hasContractSigDataUrls = Object.keys(sigDataUrlMap).length > 0;
+
     // Convert any FormData payload to structured clean contract JSON
+    // (cleanContractPayload now safely strips data: signature URLs to prevent 413)
     const baseJsonPayload: Record<string, any> = isFormData
       ? formDataToContractJson(payload)
       : cleanContractPayload(payload);
@@ -4877,25 +5263,25 @@ export const smartDocsService = {
         { url: `${baseUrl}/contracts/save`, method: 'POST', id: directContractId },
         { url: `${baseUrl}/contracts/save`, method: 'PATCH', id: directContractId }
       );
-    } else {
-      // 2. Canonical parameterless POST for new contract or contract linked to confirmation
-      saveCandidates.push(
-        { url: `${baseUrl}/contract/save`, method: 'POST' },
-        { url: `${baseUrl}/contract/save`, method: 'PATCH' },
-        { url: `${baseUrl}/contracts/save`, method: 'POST' },
-        { url: `${baseUrl}/contracts/save`, method: 'PATCH' }
-      );
+    }
 
-      // 3. Confirmation ID candidates if linked to trade confirmation
-      if (cleanConfId) {
-        const encConf = encodeURIComponent(cleanConfId);
-        saveCandidates.push(
-          { url: `${baseUrl}/contract/save/${encConf}`, method: 'POST', id: cleanConfId, isConf: true },
-          { url: `${baseUrl}/contract/save/${encConf}`, method: 'PATCH', id: cleanConfId, isConf: true },
-          { url: `${baseUrl}/contracts/save/${encConf}`, method: 'POST', id: cleanConfId, isConf: true },
-          { url: `${baseUrl}/contracts/save/${encConf}`, method: 'PATCH', id: cleanConfId, isConf: true }
-        );
-      }
+    // 2. Canonical parameterless POST/PATCH for new contract or contract linked to confirmation
+    saveCandidates.push(
+      { url: `${baseUrl}/contract/save`, method: 'POST' },
+      { url: `${baseUrl}/contract/save`, method: 'PATCH' },
+      { url: `${baseUrl}/contracts/save`, method: 'POST' },
+      { url: `${baseUrl}/contracts/save`, method: 'PATCH' }
+    );
+
+    // 3. Confirmation ID candidates if linked to trade confirmation
+    if (cleanConfId) {
+      const encConf = encodeURIComponent(cleanConfId);
+      saveCandidates.push(
+        { url: `${baseUrl}/contract/save/${encConf}`, method: 'POST', id: cleanConfId, isConf: true },
+        { url: `${baseUrl}/contract/save/${encConf}`, method: 'PATCH', id: cleanConfId, isConf: true },
+        { url: `${baseUrl}/contracts/save/${encConf}`, method: 'POST', id: cleanConfId, isConf: true },
+        { url: `${baseUrl}/contracts/save/${encConf}`, method: 'PATCH', id: cleanConfId, isConf: true }
+      );
     }
 
     try {
@@ -4909,7 +5295,7 @@ export const smartDocsService = {
           'Content-Type': 'application/json',
         };
 
-        const jsonToSend = { ...baseJsonPayload };
+        const jsonToSend: Record<string, any> = { ...baseJsonPayload };
         if (candidate.id && !candidate.isConf && candidate.id !== cleanConfId) {
           jsonToSend.contract_id = candidate.id;
           jsonToSend.id = candidate.id;
@@ -4923,25 +5309,65 @@ export const smartDocsService = {
           jsonToSend.confirmation_id = cleanConfId;
         }
 
-        const body = JSON.stringify(jsonToSend);
+        // Build request body — use multipart/form-data when signatures are data: URLs
+        // to avoid HTTP 413 "Request Entity Too Large" on large base64 strings in JSON.
+        let contractBody: string | FormData;
+        const contractHeaders: Record<string, string> = {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json, text/plain, */*',
+          'Content-Type': 'application/json',
+        };
+
+        if (hasContractSigDataUrls) {
+          const fd = new FormData();
+          for (const [k, v] of Object.entries(jsonToSend)) {
+            if (v === undefined || v === null) continue;
+            if (Array.isArray(v)) {
+              if (k === 'documents_required' || k === 'required_documents' || k === 'documents') {
+                for (const item of v) {
+                  if (item !== undefined && item !== null && String(item).trim() !== '') {
+                    fd.append(`${k}[]`, String(item).trim());
+                  }
+                }
+              } else {
+                fd.append(k, JSON.stringify(v));
+              }
+            } else if (typeof v === 'object' && !(typeof Blob !== 'undefined' && v instanceof Blob)) {
+              fd.append(k, JSON.stringify(v));
+            } else {
+              fd.append(k, String(v));
+            }
+          }
+          for (const [formKey, dataUrl] of Object.entries(sigDataUrlMap)) {
+            const blob = convertDataUrlToBlob(dataUrl);
+            if (blob) {
+              fd.append(formKey, blob, `${formKey}.png`);
+              if (!fd.has(`remove_${formKey}`)) fd.append(`remove_${formKey}`, 'false');
+            }
+          }
+          contractBody = fd;
+          delete contractHeaders['Content-Type']; // Let browser set multipart boundary
+        } else {
+          contractBody = JSON.stringify(jsonToSend);
+        }
 
         try {
           const response = await customFetch(candidate.url, {
             method: candidate.method,
             token,
-            headers,
+            headers: contractHeaders,
             params: {
               lang_code: safeLang,
               source: params.source || 'web',
             },
-            body,
+            body: contractBody,
             cache: 'no-store',
           });
 
           const text = await response.text().catch(() => '');
           let json: any = null;
           try {
-            json = JSON.parse(text);
+            json = text ? JSON.parse(text) : null;
           } catch {
             json = null;
           }
@@ -4969,7 +5395,11 @@ export const smartDocsService = {
             };
           }
 
-          const rawErrMsg = json?.message || json?.error || `Request failed with status ${response.status}`;
+          const rawErrMsg =
+            (Array.isArray(json?.message) && json.message.length > 0 ? json.message.join(', ') : null) ||
+            (typeof json?.message === 'string' ? json.message : null) ||
+            (typeof json?.error === 'string' ? json.error : null) ||
+            `Request failed with status ${response.status}`;
           const cleanMsg = cleanDocumentErrorMessage(rawErrMsg, 'Failed to save contract draft');
 
           lastErrorRes = {
@@ -4979,20 +5409,42 @@ export const smartDocsService = {
             message: cleanMsg,
             error: cleanMsg,
             data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
+            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null) || (Array.isArray(json?.message) ? json.message : null),
             error_fields: json?.error_fields || json?.data?.error_fields || null,
             raw: json || text,
           };
 
-          // If unauthorized, return immediately so token refresh can be triggered
+          // If unauthorized, break immediately so token refresh can be triggered
           if (response.status === 401) {
             break;
           }
 
-          if (i < saveCandidates.length - 1) {
-            console.warn(`[smartDocsService.saveContractDraft] Candidate ${candidate.method} ${candidate.url} failed with ${response.status}: ${cleanMsg}. Trying next candidate...`);
+          const hasStructuredErrors = Boolean(
+            (Array.isArray(json?.error_fields) && json.error_fields.length > 0) ||
+            (Array.isArray(json?.errors) && json.errors.length > 0) ||
+            (json?.errors && typeof json.errors === 'object' && Object.keys(json.errors).length > 0) ||
+            (json?.error_fields && typeof json.error_fields === 'object' && Object.keys(json.error_fields).length > 0)
+          );
+
+          // If structured validation error (e.g. required form fields), stop and return error
+          if ((response.status === 400 || response.status === 422) && hasStructuredErrors) {
+            return lastErrorRes;
+          }
+
+          // If 404/405/500 route error or resource not found, try next candidate
+          const isRouteOrNotFound =
+            response.status === 404 ||
+            response.status === 405 ||
+            response.status === 500 ||
+            /not found|cannot (post|patch|get|put|delete)/i.test(String(rawErrMsg).trim()) ||
+            /not found|cannot (post|patch|get|put|delete)/i.test(text.trim());
+
+          if (isRouteOrNotFound && i < saveCandidates.length - 1) {
+            console.warn(`[smartDocsService.saveContractDraft] Candidate ${candidate.method} ${candidate.url} failed (${response.status}), trying next candidate...`);
             continue;
           }
+
+          return lastErrorRes;
         } catch (fetchErr: any) {
           if (i < saveCandidates.length - 1) continue;
           lastErrorRes = {
@@ -5017,8 +5469,8 @@ export const smartDocsService = {
 
   /**
    * Submits a Contract to advance workflow to Proforma Invoice:
-   * POST /contract/submit?lang_code=en&source=web (primary)
-   * Supports fallback to /contract/submit/:id and PATCH if needed.
+   * POST /contract/submit?lang_code=en&source=web
+   * Supports candidate fallbacks (/contract/submit/:id, /contracts/submit, etc.) and PATCH.
    * Supports FormData (for binary files/signatures) and JSON payload.
    */
   submitContract: async (
@@ -5040,8 +5492,8 @@ export const smartDocsService = {
     const rawCandidate =
       params.id ||
       (isFormData
-        ? (payload.get('contract_id') || payload.get('id') || payload.get('confirmation_id'))
-        : (payload?.contract_id || payload?.id || payload?.confirmation_id));
+        ? (payload.get('contract_id') || payload.get('id'))
+        : (payload?.contract_id || payload?.id));
 
     const cleanCandidate = sanitizeDocId(rawCandidate);
     const isPlaceholder = (val?: string) =>
@@ -5050,15 +5502,46 @@ export const smartDocsService = {
 
     const directContractId = !isPlaceholder(cleanCandidate) && cleanCandidate !== cleanConfId ? cleanCandidate : '';
 
+    // ── Signature data: URL extraction ─────────────────────────────────────────
+    // Detect base64 data: URL signatures before converting to JSON.
+    // Sending large base64 strings inside JSON causes HTTP 413 "Request Entity Too Large".
+    const SUBMIT_SIG_FIELD_MAP: Record<string, string> = {
+      seller_signature: 'seller_signature',
+      seller_signature_url: 'seller_signature',
+      exporter_signature: 'seller_signature',
+      buyer_signature: 'buyer_signature',
+      buyer_signature_url: 'buyer_signature',
+      importer_signature: 'buyer_signature',
+      broker_signature: 'broker_signature',
+      broker_signature_url: 'broker_signature',
+      sales_broker_signature: 'broker_signature',
+    };
+    const submitSigDataUrlMap: Record<string, string> = {};
+    if (isFormData) {
+      for (const [key, formKey] of Object.entries(SUBMIT_SIG_FIELD_MAP)) {
+        const rawVal = payload.get(key);
+        if (rawVal && typeof rawVal === 'string' && rawVal.trim().startsWith('data:')) {
+          if (!submitSigDataUrlMap[formKey]) submitSigDataUrlMap[formKey] = rawVal.trim();
+        }
+      }
+    } else if (payload && typeof payload === 'object') {
+      for (const [key, formKey] of Object.entries(SUBMIT_SIG_FIELD_MAP)) {
+        const rawVal = payload[key];
+        if (rawVal && typeof rawVal === 'string' && rawVal.trim().startsWith('data:')) {
+          if (!submitSigDataUrlMap[formKey]) submitSigDataUrlMap[formKey] = rawVal.trim();
+        }
+      }
+    }
+    const hasSubmitSigDataUrls = Object.keys(submitSigDataUrlMap).length > 0;
+
     // Convert any FormData or plain object payload to structured clean contract JSON
+    // (cleanContractPayload now safely strips data: URLs to prevent 413)
     const baseJsonPayload: Record<string, any> = isFormData
       ? formDataToContractJson(payload)
       : cleanContractPayload(payload);
 
     const candidates: Array<{ url: string; method: 'POST' | 'PATCH'; id?: string; isConf?: boolean }> = [];
 
-    // Prioritize candidates: confirmation_id is the primary workflow anchor in smart-docs backend,
-    // and contract_id is the direct document entity.
     const candidateIds = Array.from(
       new Set(
         [
@@ -5110,7 +5593,7 @@ export const smartDocsService = {
           'Content-Type': 'application/json',
         };
 
-        const jsonToSend = { ...baseJsonPayload };
+        const jsonToSend: Record<string, any> = { ...baseJsonPayload };
         if (candidate.id && !candidate.isConf && candidate.id !== cleanConfId) {
           jsonToSend.contract_id = candidate.id;
           jsonToSend.id = candidate.id;
@@ -5127,25 +5610,63 @@ export const smartDocsService = {
           jsonToSend.confirmation_id = cleanConfId;
         }
 
-        const body = JSON.stringify(jsonToSend);
+        // Build request body — use multipart/form-data when signatures are data: URLs
+        let submitBody: string | FormData;
+        const submitHeaders: Record<string, string> = {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json, text/plain, */*',
+          'Content-Type': 'application/json',
+        };
+        if (hasSubmitSigDataUrls) {
+          const fd = new FormData();
+          for (const [k, v] of Object.entries(jsonToSend)) {
+            if (v === undefined || v === null) continue;
+            if (Array.isArray(v)) {
+              if (k === 'documents_required' || k === 'required_documents' || k === 'documents') {
+                for (const item of v) {
+                  if (item !== undefined && item !== null && String(item).trim() !== '') {
+                    fd.append(`${k}[]`, String(item).trim());
+                  }
+                }
+              } else {
+                fd.append(k, JSON.stringify(v));
+              }
+            } else if (typeof v === 'object' && !(typeof Blob !== 'undefined' && v instanceof Blob)) {
+              fd.append(k, JSON.stringify(v));
+            } else {
+              fd.append(k, String(v));
+            }
+          }
+          for (const [formKey, dataUrl] of Object.entries(submitSigDataUrlMap)) {
+            const blob = convertDataUrlToBlob(dataUrl);
+            if (blob) {
+              fd.append(formKey, blob, `${formKey}.png`);
+              if (!fd.has(`remove_${formKey}`)) fd.append(`remove_${formKey}`, 'false');
+            }
+          }
+          submitBody = fd;
+          delete submitHeaders['Content-Type'];
+        } else {
+          submitBody = JSON.stringify(jsonToSend);
+        }
 
         try {
           const response = await customFetch(candidate.url, {
             method: candidate.method,
             token,
-            headers,
+            headers: submitHeaders,
             params: {
               lang_code: safeLang,
               source: params.source || 'web',
             },
-            body,
+            body: submitBody,
             cache: 'no-store',
           });
 
           const text = await response.text().catch(() => '');
           let json: any = null;
           try {
-            json = JSON.parse(text);
+            json = text ? JSON.parse(text) : null;
           } catch {
             json = null;
           }
@@ -5173,7 +5694,11 @@ export const smartDocsService = {
             };
           }
 
-          const rawErrMsg = json?.message || json?.error || `Request failed with status ${response.status}`;
+          const rawErrMsg =
+            (Array.isArray(json?.message) && json.message.length > 0 ? json.message.join(', ') : null) ||
+            (typeof json?.message === 'string' ? json.message : null) ||
+            (typeof json?.error === 'string' ? json.error : null) ||
+            `Request failed with status ${response.status}`;
           const cleanMsg = cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit contract');
 
           lastErrorRes = {
@@ -5183,7 +5708,7 @@ export const smartDocsService = {
             message: cleanMsg,
             error: cleanMsg,
             data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
+            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null) || (Array.isArray(json?.message) ? json.message : null),
             error_fields: json?.error_fields || json?.data?.error_fields || null,
             raw: json || text,
           };
@@ -5192,50 +5717,35 @@ export const smartDocsService = {
             break;
           }
 
-          const hasRealFieldValidationErrors = Boolean(
+          const hasStructuredErrors = Boolean(
+            (Array.isArray(json?.error_fields) && json.error_fields.length > 0) ||
             (Array.isArray(json?.errors) && json.errors.length > 0) ||
             (json?.errors && typeof json.errors === 'object' && Object.keys(json.errors).length > 0) ||
-            (Array.isArray(json?.error_fields) && json.error_fields.length > 0) ||
             (json?.error_fields && typeof json.error_fields === 'object' && Object.keys(json.error_fields).length > 0)
           );
 
-          // Check if this error is an Express/Nest route 404/405 (endpoint not matched on router or resource not found)
-          const isRouteNotFound =
-            !hasRealFieldValidationErrors &&
-            (response.status === 404 ||
-             response.status === 405 ||
-             /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(text.trim()) ||
-             /<(!DOCTYPE|html)/i.test(text) ||
-             /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(json?.message || json?.error || '').trim()) ||
-             /not found/i.test(String(json?.message || json?.error || text || '').trim()));
-
-          if (isRouteNotFound && i < candidates.length - 1) {
-            console.warn(`[smartDocsService.submitContract] Candidate ${candidate.method} ${candidate.url} route not found (${response.status}), trying next candidate...`);
-            continue;
-          }
-
-          // If genuine field validation error (400, 422), stop immediately so we show highlighting
-          if (hasRealFieldValidationErrors) {
-            break;
+          if ((response.status === 400 || response.status === 422) && hasStructuredErrors) {
+            return lastErrorRes;
           }
 
           if (i < candidates.length - 1) {
+            console.warn(`[smartDocsService.submitContract] Candidate ${candidate.method} ${candidate.url} failed (${response.status}), trying next candidate...`);
             continue;
           }
-        } catch (fetchErr: any) {
+        } catch (candErr: any) {
           if (i < candidates.length - 1) continue;
           lastErrorRes = {
             success: false,
-            message: fetchErr?.message || 'Network error occurred while submitting contract',
+            message: candErr?.message || 'Network error occurred while submitting contract',
           };
         }
       }
 
+      // Fallback: If contract submit gives 404, save contract draft to persist data in DB
       if (
         lastErrorRes &&
         (lastErrorRes.status === 404 || /not found/i.test(String(lastErrorRes.message || lastErrorRes.error || '')))
       ) {
-        // Fallback: If contract submission endpoints all gave 404 / not found, save contract draft to persist data in DB
         try {
           console.warn('[smartDocsService.submitContract] Submit endpoints gave 404, ensuring draft is saved in DB...');
           const saveRes = await smartDocsService.saveContractDraft(payload, { lang: safeLang, source: params.source, id: directContractId || cleanConfId }, token);
@@ -5257,7 +5767,6 @@ export const smartDocsService = {
               saveRes?.id ||
               directContractId
             );
-            console.log(`[smartDocsService.submitContract] Successfully saved contract in DB (id: ${newId}), returning success to advance workflow.`);
             return {
               ...saveRes,
               success: true,
@@ -12120,26 +12629,6 @@ export function cleanConfirmationPayload(payload: Record<string, any>): Record<s
     if (value === undefined) continue;
     if (value === null) {
       if (
-        key === 'is_partial' ||
-        key === 'partial_shipment_allowed' ||
-        key === 'is_partial_allowed' ||
-        key === 'split_count' ||
-        key === 'transhipment_allowed' ||
-        key === 'transit_clause_allowed' ||
-        key === 'any_advance' ||
-        key === 'advance_payment_type' ||
-        key === 'advance_payment_amt' ||
-        key === 'advance_payment_pct' ||
-        key === 'advance_type' ||
-        key === 'advance_amount' ||
-        key === 'advance_percentage' ||
-        key === 'advance_pct' ||
-        key === 'is_broker' ||
-        key === 'sales_broker_allowed' ||
-        key === 'broker_commission_type' ||
-        key === 'sales_broker_type' ||
-        key === 'ectn_field' ||
-        key === 'coc_fields' ||
         key === 'seller_signature' ||
         key === 'seller_signature_url' ||
         key === 'exporter_signature' ||
@@ -12151,9 +12640,7 @@ export function cleanConfirmationPayload(payload: Record<string, any>): Record<s
         key === 'broker_signature' ||
         key === 'broker_signature_url' ||
         key === 'sales_broker_signature' ||
-        key === 'sales_broker_signature_url' ||
-        key === 'comment_label' ||
-        key === 'comment_value'
+        key === 'sales_broker_signature_url'
       ) {
         cleaned[key] = null;
       }
@@ -12206,6 +12693,41 @@ export function cleanConfirmationPayload(payload: Record<string, any>): Record<s
       const nested = cleanConfirmationPayload(value);
       if (Object.keys(nested).length > 0) cleaned[key] = nested;
     }
+  }
+
+  if (cleaned.is_partial === false || cleaned.split_count === 0) {
+    delete cleaned.splits;
+    delete cleaned.partial_breakdown;
+    delete cleaned.partial_quantities;
+    delete cleaned.split_count;
+    delete cleaned.partial_count;
+  }
+
+  if (cleaned.any_advance === false || !cleaned.any_advance) {
+    delete cleaned.advance_payment_type;
+    delete cleaned.advance_payment_amt;
+    delete cleaned.advance_payment_pct;
+    delete cleaned.advance_type;
+    delete cleaned.advance_amount;
+    delete cleaned.advance_percentage;
+    delete cleaned.advance_pct;
+    delete cleaned.advance_payment;
+  }
+
+  if (cleaned.is_broker === false || !cleaned.sales_broker_allowed) {
+    delete cleaned.broker_commission_type;
+    delete cleaned.broker_commission;
+    delete cleaned.broker_commission_amt;
+    delete cleaned.broker_commission_amount;
+    delete cleaned.broker_name;
+    delete cleaned.sales_broker_type;
+    delete cleaned.sales_broker_commission;
+    delete cleaned.sales_broker_amount;
+    delete cleaned.sales_broker_name;
+    delete cleaned.broker_signature_field;
+    delete cleaned.broker_signature_label;
+    delete cleaned.broker_signature;
+    delete cleaned.broker_signature_url;
   }
 
   // Ensure vessel mode never carries fcl_capacity or fcl_quantity
@@ -12302,6 +12824,31 @@ export function cleanConfirmationPayload(payload: Record<string, any>): Record<s
   }
   if (cleaned.id && cleaned.confirmation_id && String(cleaned.id).trim() === String(cleaned.confirmation_id).trim()) {
     delete cleaned.id;
+  }
+
+  // Clean empty or invalid relation ID strings so backend Prisma never crashes with 500
+  const relationKeys = [
+    'product_id',
+    'seller_instruction_id',
+    'instruction_id',
+    'buyer_instruction_id',
+    'loading_port_id',
+    'destination_port_id',
+    'payment_term_id',
+    'packing_type_id',
+    'currency_id',
+    'bank_account_id',
+    'bank_details_id',
+  ];
+  for (const rk of relationKeys) {
+    if (cleaned[rk] !== undefined && cleaned[rk] !== null) {
+      const sVal = String(cleaned[rk]).trim();
+      if (!sVal || sVal === 'null' || sVal === 'undefined' || sVal === '[object Object]' || isPlaceholder(sVal) || sVal.startsWith('prod-custom-')) {
+        delete cleaned[rk];
+      } else {
+        cleaned[rk] = sVal;
+      }
+    }
   }
 
   return cleaned;
@@ -12965,6 +13512,33 @@ export function cleanProformaPayload(payload: Record<string, any>): Record<strin
     cleaned.notify_party_2_id = 'custom';
   }
 
+  // Clean empty or invalid relation ID strings so backend Prisma never crashes with 500
+  const relationKeys = [
+    'product_id',
+    'seller_instruction_id',
+    'instruction_id',
+    'buyer_instruction_id',
+    'loading_port_id',
+    'destination_port_id',
+    'payment_term_id',
+    'packing_type_id',
+    'currency_id',
+    'bank_account_id',
+    'bank_details_id',
+    'consignee_details_id',
+    'consignee_id',
+  ];
+  for (const rk of relationKeys) {
+    if (cleaned[rk] !== undefined && cleaned[rk] !== null) {
+      const sVal = String(cleaned[rk]).trim();
+      if (!sVal || sVal === 'null' || sVal === 'undefined' || sVal === '[object Object]' || isPlaceholder(sVal) || sVal.startsWith('prod-custom-') || !isDocId(sVal)) {
+        delete cleaned[rk];
+      } else {
+        cleaned[rk] = sVal;
+      }
+    }
+  }
+
   return cleaned;
 }
 
@@ -13620,26 +14194,6 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
     if (value === undefined) continue;
     if (value === null) {
       if (
-        key === 'is_partial' ||
-        key === 'partial_shipment_allowed' ||
-        key === 'is_partial_allowed' ||
-        key === 'split_count' ||
-        key === 'transhipment_allowed' ||
-        key === 'transit_clause_allowed' ||
-        key === 'any_advance' ||
-        key === 'advance_payment_type' ||
-        key === 'advance_payment_amt' ||
-        key === 'advance_payment_pct' ||
-        key === 'advance_type' ||
-        key === 'advance_amount' ||
-        key === 'advance_percentage' ||
-        key === 'advance_pct' ||
-        key === 'is_broker' ||
-        key === 'sales_broker_allowed' ||
-        key === 'broker_commission_type' ||
-        key === 'sales_broker_type' ||
-        key === 'ectn_field' ||
-        key === 'coc_fields' ||
         key === 'seller_signature' ||
         key === 'seller_signature_url' ||
         key === 'exporter_signature' ||
@@ -13651,9 +14205,7 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
         key === 'broker_signature' ||
         key === 'broker_signature_url' ||
         key === 'sales_broker_signature' ||
-        key === 'sales_broker_signature_url' ||
-        key === 'comment_label' ||
-        key === 'comment_value'
+        key === 'sales_broker_signature_url'
       ) {
         cleaned[key] = null;
       }
@@ -13680,6 +14232,30 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
         ) {
           cleaned[key] = null;
         }
+        continue;
+      }
+      // Strip base64 data: URLs from signature fields in JSON payload to prevent HTTP 413
+      // "Request Entity Too Large". Signatures must be sent as multipart binary blobs,
+      // not embedded as large base64 strings in JSON. The saveContractDraft service
+      // handles re-attaching them as FormData blobs before the HTTP request is made.
+      if (
+        trimmed.startsWith('data:') &&
+        (key === 'seller_signature' ||
+          key === 'seller_signature_url' ||
+          key === 'exporter_signature' ||
+          key === 'exporter_signature_url' ||
+          key === 'buyer_signature' ||
+          key === 'buyer_signature_url' ||
+          key === 'importer_signature' ||
+          key === 'importer_signature_url' ||
+          key === 'broker_signature' ||
+          key === 'broker_signature_url' ||
+          key === 'sales_broker_signature' ||
+          key === 'sales_broker_signature_url' ||
+          key === 'authorised_signature' ||
+          key === 'authority_signature')
+      ) {
+        // Skip: data: URL will be attached as binary blob via FormData in the caller
         continue;
       }
       if (
@@ -13762,6 +14338,42 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
     delete cleaned.splits;
     delete cleaned.partial_breakdown;
     delete cleaned.partial_quantities;
+    delete cleaned.split_count;
+    delete cleaned.partial_count;
+  }
+
+  if (cleaned.any_advance === false || !cleaned.any_advance) {
+    delete cleaned.advance_payment_type;
+    delete cleaned.advance_payment_amt;
+    delete cleaned.advance_payment_pct;
+    delete cleaned.advance_type;
+    delete cleaned.advance_amount;
+    delete cleaned.advance_percentage;
+    delete cleaned.advance_pct;
+    delete cleaned.advance_payment;
+  }
+
+  if (cleaned.is_broker === false || !cleaned.sales_broker_allowed) {
+    delete cleaned.broker_commission_type;
+    delete cleaned.broker_commission;
+    delete cleaned.broker_commission_amt;
+    delete cleaned.broker_commission_amount;
+    delete cleaned.broker_name;
+    delete cleaned.sales_broker_type;
+    delete cleaned.sales_broker_commission;
+    delete cleaned.sales_broker_amount;
+    delete cleaned.sales_broker_name;
+    delete cleaned.broker_signature_field;
+    delete cleaned.broker_signature_label;
+    delete cleaned.broker_signature;
+    delete cleaned.broker_signature_url;
+  }
+
+  if (cleaned.ectn_field !== true && cleaned.ectn_field !== false) {
+    delete cleaned.ectn_field;
+  }
+  if (cleaned.coc_fields !== true && cleaned.coc_fields !== false) {
+    delete cleaned.coc_fields;
   }
 
   if (cleaned.other_reference && !cleaned.other_references) {
@@ -13852,6 +14464,31 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
   }
   if (cleaned.id && cleaned.confirmation_id && String(cleaned.id).trim() === String(cleaned.confirmation_id).trim()) {
     delete cleaned.id;
+  }
+
+  // Clean empty or invalid relation ID strings so backend Prisma never crashes with 500
+  const relationKeys = [
+    'product_id',
+    'seller_instruction_id',
+    'instruction_id',
+    'buyer_instruction_id',
+    'loading_port_id',
+    'destination_port_id',
+    'payment_term_id',
+    'packing_type_id',
+    'currency_id',
+    'bank_account_id',
+    'bank_details_id',
+  ];
+  for (const rk of relationKeys) {
+    if (cleaned[rk] !== undefined && cleaned[rk] !== null) {
+      const sVal = String(cleaned[rk]).trim();
+      if (!sVal || sVal === 'null' || sVal === 'undefined' || sVal === '[object Object]' || isPlaceholder(sVal) || sVal.startsWith('prod-custom-')) {
+        delete cleaned[rk];
+      } else {
+        cleaned[rk] = sVal;
+      }
+    }
   }
 
   return cleaned;
@@ -16693,10 +17330,14 @@ export function extractStepRedirectId(step?: StepperDocumentItem | null): string
     if (val) return val;
   }
 
-  // 5. Final fallback to step.id or step._id if valid scalar ID (not pure step index 1..20)
-  const fallbackId = cleanScalarId(step.id) || cleanScalarId(step._id);
-  if (fallbackId && fallbackId.length >= 6 && !isInvalidPlaceholder(fallbackId)) {
-    return fallbackId;
+  // 5. Final fallback to step.id or step._id ONLY IF this is a direct document entity,
+  // NOT a stepper navigation step item with an unfulfilled redirect_id!
+  const isStepperNavigationItem = Boolean(step.step_name || step.action || step.step_status || step.step !== undefined);
+  if (!isStepperNavigationItem) {
+    const fallbackId = cleanScalarId(step.id) || cleanScalarId(step._id);
+    if (fallbackId && fallbackId.length >= 6 && !isInvalidPlaceholder(fallbackId)) {
+      return fallbackId;
+    }
   }
 
   return '';
@@ -18424,7 +19065,7 @@ export const DEFAULT_PAYMENT_TERMS: SmartDocsPaymentTermOption[] = [
  * Robust helper to extract and format payment terms from /dms-fields/payment-terms API
  */
 export function extractPaymentTermsData(data: any): SmartDocsPaymentTermOption[] {
-  if (!data) return DEFAULT_PAYMENT_TERMS;
+  if (!data) return [];
 
   const d = data.data ?? data;
   let rawList: any[] = [];
@@ -18466,7 +19107,7 @@ export function extractPaymentTermsData(data: any): SmartDocsPaymentTermOption[]
   }
 
   if (rawList.length === 0) {
-    return DEFAULT_PAYMENT_TERMS;
+    return [];
   }
 
   const seenValues = new Set<string>();
@@ -18479,29 +19120,28 @@ export function extractPaymentTermsData(data: any): SmartDocsPaymentTermOption[]
       if (!clean) return null;
       return {
         value: clean,
+        id: clean,
         label: clean,
       };
     }
 
     const value = String(
-      item._id ||
       item.id ||
+      item._id ||
       item.payment_term_id ||
+      item.value ||
       item.code ||
       item.slug ||
-      item.value ||
-      item.payment_term ||
-      item.name ||
       item.title ||
-      item.term ||
+      item.name ||
       `pt-${index}`
     ).trim();
 
     const label = String(
+      item.title ||
+      item.name ||
       item.payment_term ||
       item.payment_term_name ||
-      item.name ||
-      item.title ||
       item.label ||
       item.term ||
       item.code ||
@@ -18531,6 +19171,7 @@ export function extractPaymentTermsData(data: any): SmartDocsPaymentTermOption[]
     return {
       ...item,
       value: value || label,
+      id: value || label,
       label,
       subLabel,
       badge,
@@ -18552,7 +19193,7 @@ export function extractPaymentTermsData(data: any): SmartDocsPaymentTermOption[]
     }
   }
 
-  return formatted.length > 0 ? formatted : DEFAULT_PAYMENT_TERMS;
+  return formatted;
 }
 
 export interface SmartDocsCurrencyOption {

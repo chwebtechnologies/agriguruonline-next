@@ -240,6 +240,76 @@ export default function BuyerManageModal({
     });
   }, []);
 
+  // Helper to map backend error keys to form field keys
+  const mapBackendKeyToError = useCallback(
+    (rawKey: string, message: string, targetErrors: Record<string, string>) => {
+      const k = rawKey.toLowerCase().replace(/[^a-z0-9_]/g, '');
+      if (k.includes('company_name') || k.includes('companyname') || k === 'company' || k === 'name') {
+        targetErrors.company_name = message;
+      } else if (k.includes('address')) {
+        targetErrors.address = message;
+      } else if (k.includes('city')) {
+        targetErrors.city = message;
+      } else if (k.includes('state') || k.includes('province')) {
+        targetErrors.state = message;
+      } else if (k === 'country_code' || k.includes('calling_code') || k.includes('dial_code')) {
+        targetErrors.contact_number = message;
+      } else if (k.includes('country')) {
+        targetErrors.country = message;
+      } else if (k.includes('zip') || k.includes('postal')) {
+        targetErrors.zip_code = message;
+      } else if (k.includes('email')) {
+        targetErrors.email = message;
+      } else if (k.includes('contact') || k.includes('phone') || k.includes('mobile')) {
+        targetErrors.contact_number = message;
+      } else if (k.includes('certificate')) {
+        targetErrors.certificate_name_number = message;
+      } else if (k.includes('authority_name') || k.includes('authorityname')) {
+        targetErrors.authority_name = message;
+      } else if (k.includes('signature')) {
+        targetErrors.authorised_signature = message;
+      } else if (k.includes('logo')) {
+        targetErrors.company_logo = message;
+      } else {
+        targetErrors[rawKey] = message;
+      }
+    },
+    []
+  );
+
+  const focusBuyerField = useCallback((fieldKey: string) => {
+    const k = fieldKey.toLowerCase();
+    setTimeout(() => {
+      let targetEl: HTMLElement | null = null;
+      if (k.includes('company')) {
+        targetEl = companyNameInputRef.current || document.getElementById('company_name_input');
+      } else if (k.includes('certificate')) {
+        targetEl = document.getElementById('buyer_certificate_name_input');
+      } else if (k.includes('address')) {
+        targetEl = document.getElementById('buyer_address_input');
+      } else if (k.includes('city')) {
+        targetEl = document.getElementById('buyer_city_input');
+      } else if (k.includes('state')) {
+        targetEl = document.getElementById('buyer_state_input');
+      } else if (k.includes('country')) {
+        targetEl = document.getElementById('buyer_country_input');
+      } else if (k.includes('zip')) {
+        targetEl = document.getElementById('buyer_zipcode_input');
+      } else if (k.includes('email')) {
+        targetEl = document.getElementById('buyer_email_input');
+      } else if (k.includes('contact') || k.includes('phone')) {
+        targetEl = document.getElementById('buyer_contact_input');
+      } else if (k.includes('authority')) {
+        targetEl = document.getElementById('buyer_authority_input');
+      }
+
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetEl.focus();
+      }
+    }, 100);
+  }, []);
+
   // Full sorted country list
   const allCountries = useMemo(() => {
     return getCountries()
@@ -1175,7 +1245,57 @@ export default function BuyerManageModal({
           toast.success(res.message || 'Business details updated successfully');
         }
       } else {
-        toast.error(res?.message || 'Failed to save business details');
+        // Parse backend field-level validation errors
+        const backendErrors: Record<string, string> = {};
+        const fields =
+          res?.error_fields ||
+          res?.data?.error_fields ||
+          res?.errors ||
+          res?.data?.errors;
+
+        if (Array.isArray(fields) && fields.length > 0) {
+          fields.forEach((ef: any) => {
+            if (typeof ef === 'string') {
+              const str = ef.trim();
+              if (/^(form validation error|validation error|bad request)$/i.test(str)) return;
+              const lower = str.toLowerCase();
+              if (lower.includes('company')) backendErrors.company_name = str;
+              else if (lower.includes('address')) backendErrors.address = str;
+              else if (lower.includes('city')) backendErrors.city = str;
+              else if (lower.includes('state') || lower.includes('province')) backendErrors.state = str;
+              else if (lower.includes('country_code') || lower.includes('dial') || lower.includes('calling')) backendErrors.contact_number = str;
+              else if (lower.includes('country')) backendErrors.country = str;
+              else if (lower.includes('zip') || lower.includes('postal')) backendErrors.zip_code = str;
+              else if (lower.includes('email')) backendErrors.email = str;
+              else if (lower.includes('contact') || lower.includes('phone') || lower.includes('mobile')) backendErrors.contact_number = str;
+              else if (lower.includes('certificate')) backendErrors.certificate_name_number = str;
+              else if (lower.includes('authority')) backendErrors.authority_name = str;
+              else backendErrors.general = str;
+            } else if (ef && typeof ef === 'object') {
+              const fKey = String(ef.field || ef.name || ef.param || ef.path || ef.key || '');
+              const msg = String(ef.message || ef.msg || ef.error || 'Invalid value');
+              mapBackendKeyToError(fKey, msg, backendErrors);
+            }
+          });
+        } else if (fields && typeof fields === 'object') {
+          Object.entries(fields).forEach(([k, val]) => {
+            const msg = Array.isArray(val) ? String(val[0]) : String(val);
+            mapBackendKeyToError(k, msg, backendErrors);
+          });
+        }
+
+        if (Object.keys(backendErrors).length > 0) {
+          setErrors(backendErrors);
+          const firstKey = Object.keys(backendErrors)[0];
+          focusBuyerField(firstKey);
+          toast.error(backendErrors[firstKey] || 'Please check highlighted fields');
+        } else {
+          const generalMsg =
+            res?.message && !/^(form validation error|validation error|bad request)$/i.test(res.message)
+              ? res.message
+              : 'Please check highlighted fields and try again';
+          toast.error(generalMsg);
+        }
       }
     } catch (err: any) {
       toast.error(err?.message || 'Error saving business details');
@@ -2042,6 +2162,12 @@ export default function BuyerManageModal({
                         <span className="text-[11px] font-semibold">Upload Logo</span>
                       </button>
                     )}
+                    {(errors.company_logo || errors.logo) && (
+                      <span className="text-[11px] text-destructive font-medium flex items-center gap-1">
+                        <i className="fa-solid fa-circle-exclamation text-[10px]" />
+                        <span>{errors.company_logo || errors.logo}</span>
+                      </span>
+                    )}
                   </div>
 
                   {/* Right: 2 Stacked Inputs */}
@@ -2085,6 +2211,7 @@ export default function BuyerManageModal({
                         </span>
                       </label>
                       <input
+                        id="buyer_certificate_name_input"
                         type="text"
                         value={certificateNameNumber}
                         onChange={(e) => {
@@ -2092,8 +2219,18 @@ export default function BuyerManageModal({
                           clearFieldError('certificate_name_number', 'certificate_name_and_number');
                         }}
                         placeholder="e.g. IEC / GSTIN / ISO 9001"
-                        className="w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border border-border focus:border-primary focus:ring-1 focus:ring-primary rounded-lg outline-none transition-colors"
+                        className={`w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border rounded-lg outline-none transition-colors ${
+                          errors.certificate_name_number || errors.certificate_name_and_number
+                            ? 'border-destructive focus:ring-1 focus:ring-destructive'
+                            : 'border-border focus:border-primary focus:ring-1 focus:ring-primary'
+                        }`}
                       />
+                      {(errors.certificate_name_number || errors.certificate_name_and_number) && (
+                        <span className="text-[11px] text-destructive font-medium flex items-center gap-1">
+                          <i className="fa-solid fa-circle-exclamation text-[10px]" />
+                          <span>{errors.certificate_name_number || errors.certificate_name_and_number}</span>
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -2107,6 +2244,7 @@ export default function BuyerManageModal({
                     </span>
                   </label>
                   <textarea
+                    id="buyer_address_input"
                     rows={3}
                     value={address}
                     onChange={(e) => {
@@ -2114,8 +2252,18 @@ export default function BuyerManageModal({
                       clearFieldError('address');
                     }}
                     placeholder="Enter full address, street, warehouse / office location..."
-                    className="w-full p-3 px-3.5 text-xs sm:text-sm bg-background text-foreground border border-border focus:border-primary focus:ring-1 focus:ring-primary rounded-lg outline-none transition-colors resize-none leading-relaxed"
+                    className={`w-full p-3 px-3.5 text-xs sm:text-sm bg-background text-foreground border rounded-lg outline-none transition-colors resize-none leading-relaxed ${
+                      errors.address
+                        ? 'border-destructive focus:ring-1 focus:ring-destructive'
+                        : 'border-border focus:border-primary focus:ring-1 focus:ring-primary'
+                    }`}
                   />
+                  {errors.address && (
+                    <span className="text-[11px] text-destructive font-medium flex items-center gap-1">
+                      <i className="fa-solid fa-circle-exclamation text-[10px]" />
+                      <span>{errors.address}</span>
+                    </span>
+                  )}
                 </div>
 
                 {/* Row 3: City & State */}
@@ -2128,6 +2276,7 @@ export default function BuyerManageModal({
                       </span>
                     </label>
                     <input
+                      id="buyer_city_input"
                       type="text"
                       value={city}
                       onChange={(e) => {
@@ -2135,8 +2284,18 @@ export default function BuyerManageModal({
                         clearFieldError('city');
                       }}
                       placeholder="Enter city"
-                      className="w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border border-border focus:border-primary focus:ring-1 focus:ring-primary rounded-lg outline-none transition-colors"
+                      className={`w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border rounded-lg outline-none transition-colors ${
+                        errors.city
+                          ? 'border-destructive focus:ring-1 focus:ring-destructive'
+                          : 'border-border focus:border-primary focus:ring-1 focus:ring-primary'
+                      }`}
                     />
+                    {errors.city && (
+                      <span className="text-[11px] text-destructive font-medium flex items-center gap-1">
+                        <i className="fa-solid fa-circle-exclamation text-[10px]" />
+                        <span>{errors.city}</span>
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-col gap-1.5">
@@ -2147,6 +2306,7 @@ export default function BuyerManageModal({
                       </span>
                     </label>
                     <input
+                      id="buyer_state_input"
                       type="text"
                       value={stateName}
                       onChange={(e) => {
@@ -2154,13 +2314,23 @@ export default function BuyerManageModal({
                         clearFieldError('state', 'stateName');
                       }}
                       placeholder="Enter state / province"
-                      className="w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border border-border focus:border-primary focus:ring-1 focus:ring-primary rounded-lg outline-none transition-colors"
+                      className={`w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border rounded-lg outline-none transition-colors ${
+                        errors.state || errors.stateName
+                          ? 'border-destructive focus:ring-1 focus:ring-destructive'
+                          : 'border-border focus:border-primary focus:ring-1 focus:ring-primary'
+                      }`}
                     />
+                    {(errors.state || errors.stateName) && (
+                      <span className="text-[11px] text-destructive font-medium flex items-center gap-1">
+                        <i className="fa-solid fa-circle-exclamation text-[10px]" />
+                        <span>{errors.state || errors.stateName}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 {/* Row 4: Country & Zipcode */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5" id="buyer_country_input">
                   <CountrySelectField
                     label="Country"
                     selectedCountryName={selectedCountryName}
@@ -2174,7 +2344,7 @@ export default function BuyerManageModal({
                       setSelectedCountryId(sel.id);
                       clearFieldError('country', 'country_id');
                     }}
-                    error={errors.country}
+                    error={errors.country || errors.country_id}
                   />
 
                   {/* Zipcode */}
@@ -2186,6 +2356,7 @@ export default function BuyerManageModal({
                       </span>
                     </label>
                     <input
+                      id="buyer_zipcode_input"
                       type="text"
                       inputMode="numeric"
                       value={zipcode}
@@ -2194,8 +2365,18 @@ export default function BuyerManageModal({
                         clearFieldError('zip_code', 'zipcode');
                       }}
                       placeholder="Postal / Zip code"
-                      className="w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border border-border focus:border-primary focus:ring-1 focus:ring-primary rounded-lg outline-none transition-colors"
+                      className={`w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border rounded-lg outline-none transition-colors ${
+                        errors.zip_code || errors.zipcode
+                          ? 'border-destructive focus:ring-1 focus:ring-destructive'
+                          : 'border-border focus:border-primary focus:ring-1 focus:ring-primary'
+                      }`}
                     />
+                    {(errors.zip_code || errors.zipcode) && (
+                      <span className="text-[11px] text-destructive font-medium flex items-center gap-1">
+                        <i className="fa-solid fa-circle-exclamation text-[10px]" />
+                        <span>{errors.zip_code || errors.zipcode}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -2209,6 +2390,7 @@ export default function BuyerManageModal({
                       </span>
                     </label>
                     <input
+                      id="buyer_email_input"
                       type="email"
                       value={email}
                       onChange={(e) => {
@@ -2216,22 +2398,34 @@ export default function BuyerManageModal({
                         clearFieldError('email');
                       }}
                       placeholder="e.g. info@company.com"
-                      className="w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border border-border focus:border-primary focus:ring-1 focus:ring-primary rounded-lg outline-none transition-colors"
+                      className={`w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border rounded-lg outline-none transition-colors ${
+                        errors.email
+                          ? 'border-destructive focus:ring-1 focus:ring-destructive'
+                          : 'border-border focus:border-primary focus:ring-1 focus:ring-primary'
+                      }`}
                     />
+                    {errors.email && (
+                      <span className="text-[11px] text-destructive font-medium flex items-center gap-1">
+                        <i className="fa-solid fa-circle-exclamation text-[10px]" />
+                        <span>{errors.email}</span>
+                      </span>
+                    )}
                   </div>
 
-                  <PhoneInputField
-                    label="Contact Number"
-                    phoneCountryCode={phoneCountryCode}
-                    contactNumber={contactNumber}
-                    allPhoneCountries={allPhoneCountries}
-                    onChange={({ phoneCountryCode: newCode, contactNumber: newNum }) => {
-                      setPhoneCountryCode(newCode);
-                      setContactNumber(newNum);
-                      clearFieldError('contact_number', 'contactNumber', 'country_code');
-                    }}
-                    error={errors.contact_number}
-                  />
+                  <div id="buyer_contact_input">
+                    <PhoneInputField
+                      label="Contact Number"
+                      phoneCountryCode={phoneCountryCode}
+                      contactNumber={contactNumber}
+                      allPhoneCountries={allPhoneCountries}
+                      onChange={({ phoneCountryCode: newCode, contactNumber: newNum }) => {
+                        setPhoneCountryCode(newCode);
+                        setContactNumber(newNum);
+                        clearFieldError('contact_number', 'contactNumber', 'country_code');
+                      }}
+                      error={errors.contact_number || errors.contactNumber || errors.phone || errors.country_code}
+                    />
+                  </div>
                 </div>
 
                 {/* Row 6: Authority Name */}
@@ -2243,6 +2437,7 @@ export default function BuyerManageModal({
                     </span>
                   </label>
                   <input
+                    id="buyer_authority_input"
                     type="text"
                     value={authorityName}
                     onChange={(e) => {
@@ -2250,8 +2445,18 @@ export default function BuyerManageModal({
                       clearFieldError('authority_name', 'authorityName');
                     }}
                     placeholder="Authorized signatory name"
-                    className="w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border border-border focus:border-primary focus:ring-1 focus:ring-primary rounded-lg outline-none transition-colors"
+                    className={`w-full h-10 px-3.5 text-xs sm:text-sm bg-background text-foreground border rounded-lg outline-none transition-colors ${
+                      errors.authority_name || errors.authorityName
+                        ? 'border-destructive focus:ring-1 focus:ring-destructive'
+                        : 'border-border focus:border-primary focus:ring-1 focus:ring-primary'
+                    }`}
                   />
+                  {(errors.authority_name || errors.authorityName) && (
+                    <span className="text-[11px] text-destructive font-medium flex items-center gap-1">
+                      <i className="fa-solid fa-circle-exclamation text-[10px]" />
+                      <span>{errors.authority_name || errors.authorityName}</span>
+                    </span>
+                  )}
                 </div>
 
                 {/* Row 7: Authority Signature */}
@@ -2274,6 +2479,12 @@ export default function BuyerManageModal({
                       className="!p-0 w-full"
                     />
                   </div>
+                  {(errors.authorised_signature || errors.authority_signature || errors.signature) && (
+                    <span className="text-[11px] text-destructive font-medium flex items-center gap-1">
+                      <i className="fa-solid fa-circle-exclamation text-[10px]" />
+                      <span>{errors.authorised_signature || errors.authority_signature || errors.signature}</span>
+                    </span>
+                  )}
                 </div>
               </form>
             ) : activeTab === 'consignee' ? (

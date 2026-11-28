@@ -8,6 +8,7 @@ import en from 'react-phone-number-input/locale/en.json';
 import { generatePackingCuid } from '@/lib/api/smart-docs.service';
 import CountrySelectField from '@/components/smart-docs/CountrySelectField';
 import { handleFormFocusScroll } from '@/components/smart-docs/form-scroll-utils';
+import { getSmartDocsCountriesAction } from '@/app/actions/smart-docs';
 
 const countryNames = en as Record<string, string>;
 
@@ -72,6 +73,7 @@ export interface ProductManageModalProps {
   onClose: () => void;
   mode: 'add' | 'edit';
   product?: any;
+  countries?: any[];
   onSave: (productData: ProductManageModalData) => Promise<any> | void;
   dict?: any;
   isLoading?: boolean;
@@ -96,6 +98,7 @@ export function ProductManageModal({
   onClose,
   mode,
   product,
+  countries = [],
   onSave,
   dict,
   isLoading = false,
@@ -103,6 +106,25 @@ export function ProductManageModal({
   externalErrors,
 }: ProductManageModalProps) {
   const [mounted, setMounted] = useState(false);
+
+  // Self-heal: ensure countries list is available even if parent did not pass it
+  const [internalCountries, setInternalCountries] = useState<any[]>(countries || []);
+
+  useEffect(() => {
+    if (countries && countries.length > 0) {
+      setInternalCountries(countries);
+    } else {
+      getSmartDocsCountriesAction({ lang: 'en' })
+        .then((res) => {
+          if (res?.success && Array.isArray(res.countries) && res.countries.length > 0) {
+            setInternalCountries(res.countries);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [countries]);
+
+  const effectiveCountries = internalCountries.length > 0 ? internalCountries : countries;
 
   // Form Fields
   const [name, setName] = useState('');
@@ -519,6 +541,15 @@ export function ProductManageModal({
     setSelectedCountryCode(country.code);
     if (country.id) {
       setSelectedCountryId(country.id);
+    } else {
+      const match = effectiveCountries.find(
+        (c: any) =>
+          (country.code && String(c.iso2 || c.code || '').toUpperCase() === String(country.code).toUpperCase()) ||
+          (country.name && String(c.name || c.label || '').toLowerCase() === country.name.trim().toLowerCase())
+      );
+      if (match?.id || match?.value) {
+        setSelectedCountryId(String(match.id || match.value));
+      }
     }
     setIsCountryDropdownOpen(false);
     setCountrySearch('');
@@ -736,6 +767,17 @@ export function ProductManageModal({
       product?.raw?.origin_country_id ||
       '';
 
+    if (!effectiveCountryId && effectiveCountries && effectiveCountries.length > 0) {
+      const match = effectiveCountries.find(
+        (c: any) =>
+          (selectedCountryCode && String(c.iso2 || c.code || '').toUpperCase() === String(selectedCountryCode).toUpperCase()) ||
+          (selectedCountryName && String(c.name || c.label || '').toLowerCase() === selectedCountryName.trim().toLowerCase())
+      );
+      if (match?.id || match?.value) {
+        effectiveCountryId = String(match.id || match.value);
+      }
+    }
+
     if (!effectiveCountryId) {
       const cLower = selectedCountryName.trim().toLowerCase();
       if (cLower === 'india' || selectedCountryCode === 'IN') {
@@ -743,34 +785,22 @@ export function ProductManageModal({
       }
     }
 
+    if (!effectiveCountryId) {
+      setErrors((prev) => ({ ...prev, country: 'Please select a valid origin country' }));
+      return;
+    }
+
+    const isSolid = unitType !== 'liquid';
     const packingTypesPayload = cleanPackings.map((p) => {
       const cleanQty = parseFloat(p.quantity) || 0;
       const cleanDensity = parseFloat(p.density) || 1;
 
+      // In old working project: conversion_factor is 1 for solid, or density for liquid!
       let effectiveCf: number;
-      const rawCf = (p as any).conversion_factor;
-      if (rawCf !== undefined && rawCf !== null && String(rawCf).trim() !== '' && !isNaN(Number(rawCf)) && Number(rawCf) > 0) {
-        effectiveCf = parseFloat(Number(rawCf).toFixed(3));
+      if (isSolid) {
+        effectiveCf = 1;
       } else {
-        const siblingWithCf = packings.find(
-          (other: any) =>
-            other.id !== p.id &&
-            other.conversion_factor !== undefined &&
-            other.conversion_factor !== null &&
-            !isNaN(Number(other.conversion_factor)) &&
-            Number(other.conversion_factor) > 0 &&
-            parseFloat(other.quantity) > 0
-        );
-        if (siblingWithCf) {
-          const sQty = parseFloat(siblingWithCf.quantity);
-          const sCf = Number(siblingWithCf.conversion_factor);
-          effectiveCf = parseFloat((cleanQty * (sCf / sQty)).toFixed(3));
-        } else {
-          effectiveCf = cleanQty > 0 ? parseFloat(cleanQty.toFixed(3)) : 1;
-        }
-      }
-      if (isNaN(effectiveCf) || effectiveCf <= 0) {
-        effectiveCf = cleanQty > 0 ? parseFloat(cleanQty.toFixed(3)) : 1;
+        effectiveCf = cleanDensity > 0 ? cleanDensity : 1;
       }
 
       const item: any = {
@@ -1037,6 +1067,7 @@ export function ProductManageModal({
                   selectedCountryName={selectedCountryName}
                   selectedCountryCode={selectedCountryCode}
                   selectedCountryId={selectedCountryId}
+                  countries={effectiveCountries}
                   allCountries={allCountries}
                   onSelect={(country) => handleSelectCountry(country)}
                   error={errors.country}

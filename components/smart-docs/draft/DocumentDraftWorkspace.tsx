@@ -1172,7 +1172,7 @@ export function DocumentDraftWorkspace({
     // 2. Stepper list Step 1 (Sales Contract) redirect_id / contract_id
     const stepperContractStep = steps.find((s) => isContractStep(s)) || null;
     const stepperContractId = sanitizeDocId(
-      getStepSelfId(stepperContractStep) ||
+      extractStepRedirectId(stepperContractStep) ||
       stepperContractStep?.contract_id ||
       (stepperContractStep as any)?.contractId ||
       stepperContractStep?.sales_contract_id ||
@@ -7402,8 +7402,11 @@ export function DocumentDraftWorkspace({
               }
             }}
               onSaveDraft={async (formData) => {
+                const confStep = steps.find((s) => isConfirmationStep(s));
                 const confId = sanitizeDocId(
                   effectiveConfirmationId ||
+                  confStep?.redirect_id ||
+                  (confStep as any)?.redirectId ||
                   initialData?.confirmation_id ||
                   initialData?.confirmationId
                 );
@@ -7416,7 +7419,8 @@ export function DocumentDraftWorkspace({
                     return cid && cid !== confId ? cid : null;
                   })() ||
                   (() => {
-                    const stepId = getStepSelfId(steps[1]) || steps[1]?.redirect_id;
+                    const stepContract = steps.find((s) => isContractStep(s));
+                    const stepId = extractStepRedirectId(stepContract);
                     return stepId && stepId !== confId ? stepId : null;
                   })() ||
                   (draftId && draftId !== confId ? draftId : null);
@@ -7583,8 +7587,11 @@ export function DocumentDraftWorkspace({
                 return res;
               }}
               onSubmitContract={async (formData, passedId, passedNextStep) => {
+                const confStep = steps.find((s) => isConfirmationStep(s));
                 const confId = sanitizeDocId(
                   effectiveConfirmationId ||
+                  confStep?.redirect_id ||
+                  (confStep as any)?.redirectId ||
                   initialData?.confirmation_id ||
                   initialData?.confirmationId
                 );
@@ -7599,7 +7606,7 @@ export function DocumentDraftWorkspace({
                   })() ||
                   (() => {
                     const stepContract = steps.find((s) => isContractStep(s));
-                    const stepId = getStepSelfId(stepContract) || stepContract?.redirect_id;
+                    const stepId = extractStepRedirectId(stepContract);
                     return stepId && stepId !== confId ? stepId : null;
                   })() ||
                   (draftId && draftId !== confId ? draftId : null);
