@@ -7,6 +7,7 @@ import DocUnderlineSelect, { DocSelectOption } from './DocUnderlineSelect';
 import DocToggle from './DocToggle';
 import DocSignatureBox from './DocSignatureBox';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
+import BankDetailManageModal from '@/components/smart-docs/BankDetailManageModal';
 import { convertAmountToWords } from './number-to-words';
 import { extractSellerInstructionId, extractDestinationPortCountry } from './ProformaDocumentForm';
 import { dataUrlToFile } from './ContractDocumentForm';
@@ -1238,6 +1239,9 @@ export function CustomInvoiceDocumentForm({
     )
   );
   const [sellerBankAccounts, setSellerBankAccounts] = useState<any[]>([]);
+  const [bankModalOpen, setBankModalOpen] = useState<boolean>(false);
+  const [bankModalMode, setBankModalMode] = useState<'add' | 'edit'>('add');
+  const [editingBankItem, setEditingBankItem] = useState<any | null>(null);
   const [isLoadingBankAccounts, setIsLoadingBankAccounts] = useState(false);
 
   // Hydrate form states when fresh initialData arrives from API or when stepper navigation triggers
@@ -3925,6 +3929,32 @@ export function CustomInvoiceDocumentForm({
                           error={errors.selectedBankId || errors.bank_details_id || errors.bank_account_id}
                           placeholder="Select Bank Account"
                           className="w-full font-bold text-foreground text-[14px]"
+                          showEditOption={!readOnly && !!(sellerObj?.instruction_id || sellerObj?.seller_instruction_id || extractSellerInstructionId(initialData, sellers) || initialData?.seller_instruction_id || initialData?.seller_id || sellerObj?.id)}
+                          onEditOption={(opt) => {
+                            const matched = sellerBankAccounts.find(
+                              (b: any) =>
+                                String(b.bank_details_id || b.id || b._id) === String(opt.value) ||
+                                String(b.id) === String(opt.value) ||
+                                String(b.bank_details_id) === String(opt.value) ||
+                                String(b.bank_account_id) === String(opt.value)
+                            );
+                            setEditingBankItem(
+                              matched || {
+                                id: opt.value,
+                                name: opt.label,
+                                account_details: bankAccountDetails || '',
+                              }
+                            );
+                            setBankModalMode('edit');
+                            setBankModalOpen(true);
+                          }}
+                          showAddNew={!readOnly && !!(sellerObj?.instruction_id || sellerObj?.seller_instruction_id || extractSellerInstructionId(initialData, sellers) || initialData?.seller_instruction_id || initialData?.seller_id || sellerObj?.id)}
+                          addNewLabel="Add Bank"
+                          onAddNew={() => {
+                            setEditingBankItem(null);
+                            setBankModalMode('add');
+                            setBankModalOpen(true);
+                          }}
                         />
                       </div>
 
@@ -4452,6 +4482,49 @@ export function CustomInvoiceDocumentForm({
           </button>
         </div>
       </div>
+
+      {/* Bank Detail Add/Edit Modal */}
+      <BankDetailManageModal
+        isOpen={bankModalOpen}
+        onClose={() => setBankModalOpen(false)}
+        sellerId={
+          sellerObj?.instruction_id ||
+          sellerObj?.seller_instruction_id ||
+          extractSellerInstructionId(initialData, sellers) ||
+          initialData?.seller_instruction_id ||
+          initialData?.seller_id ||
+          sellerObj?.id ||
+          ''
+        }
+        lang={lang}
+        mode={bankModalMode}
+        initialBank={editingBankItem}
+        existingBanks={sellerBankAccounts}
+        onSaved={(savedBank, allBanks) => {
+          const activeSellerId =
+            sellerObj?.instruction_id ||
+            sellerObj?.seller_instruction_id ||
+            extractSellerInstructionId(initialData, sellers) ||
+            initialData?.seller_instruction_id ||
+            initialData?.seller_id ||
+            sellerObj?.id ||
+            '';
+          const updatedList = Array.isArray(allBanks) && allBanks.length > 0 ? allBanks : sellerBankAccounts;
+          if (activeSellerId) {
+            sellerBankAccountsCache.set(activeSellerId, updatedList);
+          }
+          setSellerBankAccounts(updatedList);
+          markDirty();
+          setSelectedBankId(savedBank.id);
+          setBankAccountDetails(formatBankDetails(savedBank));
+          setErrors((prev) => ({
+            ...prev,
+            selectedBankId: '',
+            bank_details_id: '',
+            bank_account_id: '',
+          }));
+        }}
+      />
 
       {/* Print Preview Modal */}
       <DocPrintPreviewModal

@@ -96,6 +96,10 @@ export interface BuyerManageModalProps {
   dict?: any;
   isLoading?: boolean;
   basicDetailsOnly?: boolean;
+  initialTab?: 'business' | 'consignee' | 'notify_party';
+  singleTabOnly?: boolean;
+  singleItemMode?: 'add' | 'edit' | null;
+  focusedItemId?: string | null;
 }
 
 export default function BuyerManageModal({
@@ -114,6 +118,10 @@ export default function BuyerManageModal({
   dict,
   isLoading = false,
   basicDetailsOnly = false,
+  initialTab = 'business',
+  singleTabOnly = false,
+  singleItemMode = null,
+  focusedItemId = null,
 }: BuyerManageModalProps) {
   const [mounted, setMounted] = useState(false);
 
@@ -781,7 +789,7 @@ export default function BuyerManageModal({
     if (!isFirstOpenRef.current || (mode === 'edit' && currentBuyerId && currentBuyerId !== prevOpenedIdRef.current)) {
       isFirstOpenRef.current = true;
       prevOpenedIdRef.current = currentBuyerId;
-      setActiveTab('business');
+      setActiveTab(initialTab || 'business');
       setErrors({});
       resetFormToDefault();
       setFetchedConsigneesBuyerId(null);
@@ -821,6 +829,64 @@ export default function BuyerManageModal({
       modalBodyRef.current.scrollTop = 0;
     }
   }, [activeTab]);
+
+  // In singleItemMode === 'add', ensure there is a fresh empty item at the end to fill
+  useEffect(() => {
+    if (!isOpen || singleItemMode !== 'add') return;
+    if (activeTab === 'consignee') {
+      setConsigneeItems((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.is_new && !last.company_name && !last.address) return prev;
+        return [
+          ...prev,
+          {
+            id: `temp-consignee-${Date.now()}`,
+            is_new: true,
+            company_name: '',
+            contact_person: '',
+            email: '',
+            phone: '',
+            country: '',
+            country_id: '',
+            city: '',
+            state: '',
+            address: '',
+            postal_code: '',
+            zip_code: '',
+            contact_number: '',
+            certificate_name_number: '',
+            tax_id: '',
+          },
+        ];
+      });
+    } else if (activeTab === 'notify_party') {
+      setNotifyPartyItems((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.is_new && !last.company_name && !last.address) return prev;
+        return [
+          ...prev,
+          {
+            id: `temp-notify-${Date.now()}`,
+            is_new: true,
+            company_name: '',
+            contact_person: '',
+            email: '',
+            phone: '',
+            country: '',
+            country_id: '',
+            city: '',
+            state: '',
+            address: '',
+            postal_code: '',
+            zip_code: '',
+            contact_number: '',
+            certificate_name_number: '',
+            tax_id: '',
+          },
+        ];
+      });
+    }
+  }, [isOpen, singleItemMode, activeTab, consigneeItems.length, notifyPartyItems.length]);
 
   // Lazy fetch Consignees when switching to consignee tab (ONLY in edit mode for existing buyers)
   useEffect(() => {
@@ -1624,10 +1690,18 @@ export default function BuyerManageModal({
       const seenNames = new Map<string, number>();
 
       notifyPartyItems.forEach((n, idx) => {
+        if (singleItemMode === 'add' && idx !== notifyPartyItems.length - 1) return;
+        if (
+          singleItemMode === 'edit' &&
+          focusedItemId &&
+          String(n.id) !== String(focusedItemId)
+        ) {
+          return;
+        }
         const trimmedName = (n.company_name || '').trim();
         if (!trimmedName) {
           newErrors[`notify_company_name_${n.id}`] =
-            notifyPartyItems.length > 1
+            notifyPartyItems.length > 1 && !singleItemMode
               ? `Company name is required for Option #${idx + 1}`
               : 'Company name is required';
         } else {
@@ -1978,8 +2052,8 @@ export default function BuyerManageModal({
           </button>
         </div>
 
-        {/* 3 Tabs Navigation Header (Hidden in basic details only mode) */}
-        {!basicDetailsOnly && (
+        {/* 3 Tabs Navigation Header (Hidden in basic details only or single tab mode) */}
+        {!basicDetailsOnly && !singleTabOnly && (
           <div
             style={{ transform: 'translate3d(0, 0, 0)', backfaceVisibility: 'hidden' }}
             className="px-5 pt-2 pb-0 border-b border-border bg-card shrink-0 transform-gpu"
@@ -2525,7 +2599,16 @@ export default function BuyerManageModal({
 
                   {/* Consignee Accounts List */}
                   <div className="space-y-3.5">
-                    {consigneeItems.map((item, index) => (
+                    {consigneeItems.map((item, index) => {
+                      if (singleItemMode === 'add' && index !== consigneeItems.length - 1) return null;
+                      if (
+                        singleItemMode === 'edit' &&
+                        focusedItemId &&
+                        String(item.id || '') !== String(focusedItemId)
+                      ) {
+                        return null;
+                      }
+                      return (
                       <div key={item.id} className="space-y-2.5">
                         {/* Item Header */}
                         <div className="flex items-center justify-between pb-1 gap-2 border-b border-border/40">
@@ -2781,24 +2864,27 @@ export default function BuyerManageModal({
                           />
                         </div>
 
-                        {index < consigneeItems.length - 1 && (
+                        {!singleItemMode && index < consigneeItems.length - 1 && (
                           <hr className="border-t border-border/50 my-2" />
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   <div ref={consigneesEndRef} />
 
                   {/* Add More Consignee Button */}
-                  <button
-                    type="button"
-                    onClick={handleAddConsignee}
-                    className="w-full h-9 rounded-lg border border-dashed border-primary/50 hover:border-primary bg-background hover:bg-primary/5 text-primary font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                  >
-                    <i className="fa-solid fa-plus text-xs" />
-                    <span>Add more consignee details</span>
-                  </button>
+                  {!singleItemMode && (
+                    <button
+                      type="button"
+                      onClick={handleAddConsignee}
+                      className="w-full h-9 rounded-lg border border-dashed border-primary/50 hover:border-primary bg-background hover:bg-primary/5 text-primary font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    >
+                      <i className="fa-solid fa-plus text-xs" />
+                      <span>Add more consignee details</span>
+                    </button>
+                  )}
                 </div>
               </form>
             ) : (
@@ -2839,7 +2925,16 @@ export default function BuyerManageModal({
 
                   {/* Notify Party List */}
                   <div className="space-y-3.5">
-                    {notifyPartyItems.map((item, index) => (
+                    {notifyPartyItems.map((item, index) => {
+                      if (singleItemMode === 'add' && index !== notifyPartyItems.length - 1) return null;
+                      if (
+                        singleItemMode === 'edit' &&
+                        focusedItemId &&
+                        String(item.id || '') !== String(focusedItemId)
+                      ) {
+                        return null;
+                      }
+                      return (
                       <div key={item.id} className="space-y-2.5">
                         {/* Item Header */}
                         <div className="flex items-center justify-between pb-1 gap-2 border-b border-border/40">
@@ -3089,24 +3184,27 @@ export default function BuyerManageModal({
                           />
                         </div>
 
-                        {index < notifyPartyItems.length - 1 && (
+                        {!singleItemMode && index < notifyPartyItems.length - 1 && (
                           <hr className="border-t border-border/50 my-2" />
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   <div ref={notifyEndRef} />
 
                   {/* Add More Notify Party Button */}
-                  <button
-                    type="button"
-                    onClick={handleAddNotifyParty}
-                    className="w-full h-9 rounded-lg border border-dashed border-primary/50 hover:border-primary bg-background hover:bg-primary/5 text-primary font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                  >
-                    <i className="fa-solid fa-plus text-xs" />
-                    <span>Add more notify party details</span>
-                  </button>
+                  {!singleItemMode && (
+                    <button
+                      type="button"
+                      onClick={handleAddNotifyParty}
+                      className="w-full h-9 rounded-lg border border-dashed border-primary/50 hover:border-primary bg-background hover:bg-primary/5 text-primary font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    >
+                      <i className="fa-solid fa-plus text-xs" />
+                      <span>Add more notify party details</span>
+                    </button>
+                  )}
                 </div>
               </form>
             )}

@@ -8,6 +8,7 @@ import DocUnderlineSelect from './DocUnderlineSelect';
 import DocToggle from './DocToggle';
 import DocSignatureBox from './DocSignatureBox';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
+import BankDetailManageModal from '@/components/smart-docs/BankDetailManageModal';
 import { dataUrlToFile } from './ContractDocumentForm';
 import { convertAmountToWords } from './number-to-words';
 import {
@@ -2648,6 +2649,9 @@ export function ProformaDocumentForm({
       : [];
   });
   const [isLoadingBankAccounts, setIsLoadingBankAccounts] = useState<boolean>(false);
+  const [bankModalOpen, setBankModalOpen] = useState<boolean>(false);
+  const [bankModalMode, setBankModalMode] = useState<'add' | 'edit'>('add');
+  const [editingBankItem, setEditingBankItem] = useState<any | null>(null);
   const [selectedBankId, setSelectedBankId] = useState<string>(() => {
     const cleanParentContractId = sanitizeDocId(contractId || initialData?.contract_id || initialData?.contractId);
     const cleanParentConfId = sanitizeDocId(confirmationId || initialData?.confirmation_id || initialData?.confirmationId);
@@ -5269,6 +5273,32 @@ export function ProformaDocumentForm({
                       error={errors.selectedBankId || errors.bank_details_id || errors.bank_account_id || errors.bankDetails || errors.bank_details}
                       placeholder="Select Bank Account"
                       className="w-full font-bold text-foreground text-[14px]"
+                      showEditOption={!readOnly && !!(sellerInstructionId || sellerId)}
+                      onEditOption={(opt) => {
+                        const matched = sellerBankAccounts.find(
+                          (b) =>
+                            String(b.bank_details_id || b.id || b._id) === String(opt.value) ||
+                            String(b.id) === String(opt.value) ||
+                            String(b.bank_details_id) === String(opt.value) ||
+                            String(b.bank_account_id) === String(opt.value)
+                        );
+                        setEditingBankItem(
+                          matched || {
+                            id: opt.value,
+                            name: opt.label,
+                            account_details: bankAccountDetails || '',
+                          }
+                        );
+                        setBankModalMode('edit');
+                        setBankModalOpen(true);
+                      }}
+                      showAddNew={!readOnly && !!(sellerInstructionId || sellerId)}
+                      addNewLabel="Add Bank"
+                      onAddNew={() => {
+                        setEditingBankItem(null);
+                        setBankModalMode('add');
+                        setBankModalOpen(true);
+                      }}
                     />
                   </div>
                 </div>
@@ -5542,6 +5572,36 @@ export function ProformaDocumentForm({
           </button>
         </div>
       </div>
+
+      {/* Bank Detail Add/Edit Modal */}
+      <BankDetailManageModal
+        isOpen={bankModalOpen}
+        onClose={() => setBankModalOpen(false)}
+        sellerId={sellerInstructionId || sellerId}
+        lang={lang}
+        mode={bankModalMode}
+        initialBank={editingBankItem}
+        existingBanks={sellerBankAccounts}
+        onSaved={(savedBank, allBanks) => {
+          const activeSellerId = sellerInstructionId || sellerId;
+          const updatedList = Array.isArray(allBanks) && allBanks.length > 0 ? allBanks : sellerBankAccounts;
+          if (activeSellerId) {
+            sellerBankAccountsCache.set(activeSellerId, updatedList);
+          }
+          setSellerBankAccounts(updatedList);
+          markDirty();
+          setSelectedBankId(savedBank.id);
+          setBankAccountDetails(formatBankDetails(savedBank));
+          setErrors((prev) => ({
+            ...prev,
+            selectedBankId: '',
+            bank_details_id: '',
+            bank_account_id: '',
+            bankDetails: '',
+            bank_details: '',
+          }));
+        }}
+      />
 
       {/* Print Preview Modal */}
       <DocPrintPreviewModal

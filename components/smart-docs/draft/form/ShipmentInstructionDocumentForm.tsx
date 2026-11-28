@@ -6,6 +6,7 @@ import DocTitleInput from './DocTitleInput';
 import DocUnderlineInput from './DocUnderlineInput';
 import DocUnderlineSelect, { DocSelectOption, isRawDbId } from './DocUnderlineSelect';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
+import BuyerManageModal from '@/components/smart-docs/BuyerManageModal';
 import { dataUrlToFile } from './ContractDocumentForm';
 import {
   dedupePartyDetails,
@@ -22,6 +23,10 @@ import {
   getStepperListAction,
   getBuyerConsigneesAction,
   getBuyerNotifyPartiesAction,
+  saveBuyerConsigneesAction,
+  saveBuyerNotifyPartiesAction,
+  deleteBuyerConsigneeAction,
+  deleteBuyerNotifyPartyAction,
   getSmartDocsCountriesAction,
 } from '@/app/actions/smart-docs';
 import {
@@ -1251,6 +1256,13 @@ export function ShipmentInstructionDocumentForm({
   });
   const [isLoadingConsignees, setIsLoadingConsignees] = useState<boolean>(false);
   const [isLoadingNotifyParties, setIsLoadingNotifyParties] = useState<boolean>(false);
+  const [partyModalOpen, setPartyModalOpen] = useState<boolean>(false);
+  const [partyModalTab, setPartyModalTab] = useState<'consignee' | 'notify_party'>('consignee');
+  const [partyModalMode, setPartyModalMode] = useState<'add' | 'edit'>('add');
+  const [partyModalFocusedId, setPartyModalFocusedId] = useState<string | null>(null);
+  const [partyModalTargetSlot, setPartyModalTargetSlot] = useState<
+    'consignee' | 'notify1' | 'notify2' | { extraIndex: number }
+  >('consignee');
 
   // Track which buyer_instruction_id the current lists belong to so changing Importer/SI always re-fetches
   const loadedConsigneesBuyerIdRef = useRef<string>(
@@ -1262,6 +1274,154 @@ export function ShipmentInstructionDocumentForm({
     ssrMatchesBuyer && Array.isArray(initialNotifyParties) && initialNotifyParties.length > 0
       ? effectiveBuyerInstructionId
       : ''
+  );
+
+  const handleOpenConsigneeModal = useCallback(
+    (mode: 'add' | 'edit' = 'add', focusedId: string | null = null) => {
+      if (!effectiveBuyerInstructionId) {
+        toast.error('Buyer details not found for this document');
+        return;
+      }
+      setPartyModalTab('consignee');
+      setPartyModalMode(mode);
+      setPartyModalFocusedId(focusedId);
+      setPartyModalTargetSlot('consignee');
+      setPartyModalOpen(true);
+    },
+    [effectiveBuyerInstructionId]
+  );
+
+  const handleOpenNotifyPartyModal = useCallback(
+    (
+      mode: 'add' | 'edit' = 'add',
+      targetSlot: 'notify1' | 'notify2' | { extraIndex: number } = 'notify1',
+      focusedId: string | null = null
+    ) => {
+      if (!effectiveBuyerInstructionId) {
+        toast.error('Buyer details not found for this document');
+        return;
+      }
+      setPartyModalTab('notify_party');
+      setPartyModalMode(mode);
+      setPartyModalFocusedId(focusedId);
+      setPartyModalTargetSlot(targetSlot);
+      setPartyModalOpen(true);
+    },
+    [effectiveBuyerInstructionId]
+  );
+
+  const handleSaveConsigneesFromModal = useCallback(
+    async (consignees: any[], targetBuyerId: string) => {
+      const prevIds = new Set(
+        consigneesList.map((c: any) => String(c.id || c._id || c.consignee_details_id || c.consignee_id || ''))
+      );
+      const res = await saveBuyerConsigneesAction(targetBuyerId, consignees, { lang, source: 'web' });
+      if (res?.success) {
+        const refreshed = await getBuyerConsigneesAction(targetBuyerId, { lang, source: 'web' });
+        if (refreshed?.success && Array.isArray(refreshed.data)) {
+          setConsigneesList(refreshed.data);
+          loadedConsigneesBuyerIdRef.current = targetBuyerId;
+          const getCid = (c: any) =>
+            String(c.id || c._id || c.consignee_details_id || c.consignee_id || '');
+          const targetItem =
+            partyModalMode === 'add'
+              ? refreshed.data.find((c: any) => !prevIds.has(getCid(c))) ||
+                refreshed.data[refreshed.data.length - 1]
+              : refreshed.data.find((c: any) => getCid(c) === String(partyModalFocusedId || ''));
+          if (targetItem) {
+            const newId = getCid(targetItem);
+            if (newId) {
+              markDirty();
+              setConsigneeId(newId);
+              setConsigneeName(targetItem.company_name || targetItem.name || '');
+              setConsigneeDetails(formatPartyDetails(targetItem) || targetItem.company_name || targetItem.name || '');
+            }
+          }
+        }
+        setPartyModalOpen(false);
+      }
+      return res;
+    },
+    [consigneesList, lang, markDirty, partyModalFocusedId, partyModalMode]
+  );
+
+  const handleSaveNotifyPartiesFromModal = useCallback(
+    async (notifyParties: any[], targetBuyerId: string) => {
+      const prevIds = new Set(
+        notifyPartiesList.map((n: any) =>
+          String(n.id || n._id || n.notify_party_details_id || n.notify_party_id || '')
+        )
+      );
+      const res = await saveBuyerNotifyPartiesAction(targetBuyerId, notifyParties, { lang, source: 'web' });
+      if (res?.success) {
+        const refreshed = await getBuyerNotifyPartiesAction(targetBuyerId, { lang, source: 'web' });
+        if (refreshed?.success && Array.isArray(refreshed.data)) {
+          setNotifyPartiesList(refreshed.data);
+          loadedNotifyBuyerIdRef.current = targetBuyerId;
+          const getNid = (n: any) =>
+            String(n.id || n._id || n.notify_party_details_id || n.notify_party_id || '');
+          const targetItem =
+            partyModalMode === 'add'
+              ? refreshed.data.find((n: any) => !prevIds.has(getNid(n))) ||
+                refreshed.data[refreshed.data.length - 1]
+              : refreshed.data.find((n: any) => getNid(n) === String(partyModalFocusedId || ''));
+          if (targetItem) {
+            const newId = getNid(targetItem);
+            if (newId) {
+              const formatted = formatPartyDetails(targetItem) || targetItem.company_name || targetItem.name || '';
+              markDirty();
+              if (partyModalTargetSlot === 'notify1') {
+                setNotifyParty1Id(newId);
+                setNotifyParty1Details(formatted);
+              } else if (partyModalTargetSlot === 'notify2') {
+                setNotifyParty2Id(newId);
+                setNotifyParty2Details(formatted);
+              } else if (
+                typeof partyModalTargetSlot === 'object' &&
+                partyModalTargetSlot !== null &&
+                'extraIndex' in partyModalTargetSlot
+              ) {
+                const idx = partyModalTargetSlot.extraIndex;
+                setExtraNotifyParties((prev) =>
+                  prev.map((p, i) => (i === idx ? { ...p, id: newId, details: formatted } : p))
+                );
+              }
+            }
+          }
+        }
+        setPartyModalOpen(false);
+      }
+      return res;
+    },
+    [lang, markDirty, notifyPartiesList, partyModalFocusedId, partyModalMode, partyModalTargetSlot]
+  );
+
+  const handleFetchConsigneesForModal = useCallback(
+    async (targetBuyerId: string) => {
+      return await getBuyerConsigneesAction(targetBuyerId, { lang, source: 'web' });
+    },
+    [lang]
+  );
+
+  const handleFetchNotifyPartiesForModal = useCallback(
+    async (targetBuyerId: string) => {
+      return await getBuyerNotifyPartiesAction(targetBuyerId, { lang, source: 'web' });
+    },
+    [lang]
+  );
+
+  const handleDeleteConsigneeForModal = useCallback(
+    async (cId: string) => {
+      return await deleteBuyerConsigneeAction(cId, { lang, source: 'web' });
+    },
+    [lang]
+  );
+
+  const handleDeleteNotifyPartyForModal = useCallback(
+    async (nId: string) => {
+      return await deleteBuyerNotifyPartyAction(nId, { lang, source: 'web' });
+    },
+    [lang]
   );
 
   // Fetch consignees and notify parties from API whenever effectiveBuyerInstructionId changes
@@ -3442,6 +3602,11 @@ export function ShipmentInstructionDocumentForm({
                   loading={isLoadingConsignees && consigneeSelectOptions.length === 0}
                   placeholder="Select Consignee Detail"
                   allowCustom
+                  showEditOption={!readOnly}
+                  onEditOption={(opt) => handleOpenConsigneeModal('edit', String(opt.value))}
+                  showAddNew={!readOnly}
+                  addNewLabel="Add Consignee"
+                  onAddNew={() => handleOpenConsigneeModal('add', null)}
                   className="w-full"
                 />
                 <div id="field-consigneeDetails" data-field="consigneeDetails" className="w-full mt-1">
@@ -3487,6 +3652,11 @@ export function ShipmentInstructionDocumentForm({
                   loading={isLoadingNotifyParties && notifyParty1Options.length === 0}
                   placeholder="Select Notify Party 1"
                   allowCustom
+                  showEditOption={!readOnly}
+                  onEditOption={(opt) => handleOpenNotifyPartyModal('edit', 'notify1', String(opt.value))}
+                  showAddNew={!readOnly}
+                  addNewLabel="Add Notify Party"
+                  onAddNew={() => handleOpenNotifyPartyModal('add', 'notify1', null)}
                   className="w-full"
                 />
                 <div id="field-notifyParty1Details" data-field="notifyParty1Details" className="w-full mt-1">
@@ -3544,6 +3714,11 @@ export function ShipmentInstructionDocumentForm({
                   loading={isLoadingNotifyParties && notifyParty2Options.length === 0}
                   placeholder={!notifyParty1Id ? 'Select Notify Party 01 first' : 'Select Notify Party 02'}
                   allowCustom
+                  showEditOption={!readOnly}
+                  onEditOption={(opt) => handleOpenNotifyPartyModal('edit', 'notify2', String(opt.value))}
+                  showAddNew={!readOnly}
+                  addNewLabel="Add Notify Party"
+                  onAddNew={() => handleOpenNotifyPartyModal('add', 'notify2', null)}
                   className="w-full"
                 />
                 <div id="field-notifyParty2Details" data-field="notifyParty2Details" className="w-full mt-1">
@@ -3662,6 +3837,13 @@ export function ShipmentInstructionDocumentForm({
                                   : `Select Notify Party 0${partyNum}`
                               }
                               allowCustom
+                              showEditOption={!readOnly}
+                              onEditOption={(opt) =>
+                                handleOpenNotifyPartyModal('edit', { extraIndex: idx }, String(opt.value))
+                              }
+                              showAddNew={!readOnly}
+                              addNewLabel="Add Notify Party"
+                              onAddNew={() => handleOpenNotifyPartyModal('add', { extraIndex: idx }, null)}
                               className="w-full"
                             />
                             <DocUnderlineInput
@@ -4469,6 +4651,35 @@ export function ShipmentInstructionDocumentForm({
         docNumber={effectiveInstructionId || draftId || ''}
         lang={lang}
         dict={dict}
+      />
+
+      {/* Consignee / Notify Party Add & Edit Modal (Reusing BuyerManageModal tabs) */}
+      <BuyerManageModal
+        isOpen={partyModalOpen}
+        onClose={() => setPartyModalOpen(false)}
+        mode="edit"
+        buyer={
+          effectiveBuyerInstructionId
+            ? {
+                id: effectiveBuyerInstructionId,
+                consignees: consigneesList,
+                notify_parties: notifyPartiesList,
+              }
+            : null
+        }
+        countries={countriesList}
+        onSaveBusiness={async () => ({ success: true })}
+        onSaveConsignees={handleSaveConsigneesFromModal}
+        onSaveNotifyParties={handleSaveNotifyPartiesFromModal}
+        onFetchConsignees={handleFetchConsigneesForModal}
+        onFetchNotifyParties={handleFetchNotifyPartiesForModal}
+        onDeleteConsignee={handleDeleteConsigneeForModal}
+        onDeleteNotifyParty={handleDeleteNotifyPartyForModal}
+        dict={dict}
+        initialTab={partyModalTab}
+        singleTabOnly={true}
+        singleItemMode={partyModalMode}
+        focusedItemId={partyModalFocusedId}
       />
     </div>
   );

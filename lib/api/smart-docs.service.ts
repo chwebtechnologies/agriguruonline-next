@@ -3198,6 +3198,78 @@ export const smartDocsService = {
   },
 
   /**
+   * Quick Add / Quick Update a single bank detail for a seller instruction:
+   * POST /update-instructions/bank-details (when bankId is omitted)
+   * PATCH /update-instructions/bank-details/:bankId (when bankId is provided)
+   */
+  quickSaveBankDetail: async (
+    sellerInstructionId: string,
+    payload: { name: string; account_details: string },
+    bankId?: string | null,
+    params: { lang?: string; source?: string } = {},
+    token?: string
+  ): Promise<{ success: boolean; message: string; data?: any; error_fields?: any[]; errors?: any }> => {
+    if (!token || !sellerInstructionId) {
+      return { success: false, message: 'Authentication required or invalid seller ID', error_fields: [] };
+    }
+
+    const baseUrl = getSmartDocsApiUrl();
+    const cleanSellerId = sanitizeDocId(sellerInstructionId);
+    const cleanBankId = bankId ? sanitizeDocId(bankId) : '';
+    const safeLang = getSafeLang(params.lang || 'en');
+    const source = params.source || 'web';
+
+    const method = cleanBankId ? 'PATCH' : 'POST';
+    const url = cleanBankId
+      ? `${baseUrl}/update-instructions/bank-details/${encodeURIComponent(cleanBankId)}?lang_code=${safeLang}&source=${source}`
+      : `${baseUrl}/update-instructions/bank-details?lang_code=${safeLang}&source=${source}`;
+
+    const body = {
+      seller_instruction_id: cleanSellerId,
+      name: String(payload.name || '').trim(),
+      account_details: String(payload.account_details || '').trim(),
+    };
+
+    try {
+      const response = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      const isOk = response.ok && (data?.success !== false);
+
+      if (isOk) {
+        return {
+          success: true,
+          message: data?.message || (cleanBankId ? 'Bank details updated successfully!' : 'Bank details saved successfully!'),
+          data: data?.data || data,
+        };
+      }
+
+      return {
+        success: false,
+        message: data?.message || 'Unable to save bank details',
+        error_fields: data?.error_fields || [],
+        errors: data?.errors || data?.error,
+        data,
+      };
+    } catch (error: any) {
+      console.error('[smartDocsService.quickSaveBankDetail] Exception:', error);
+      return {
+        success: false,
+        message: error?.message || 'Failed to save bank details',
+        error_fields: [],
+      };
+    }
+  },
+
+  /**
    * Deletes a bank detail item by bankDetailId with authentication:
    * DELETE /dms-fields/bank-details/:bankDetailId?lang_code=en&source=web
    */

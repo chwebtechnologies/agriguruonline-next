@@ -9334,6 +9334,53 @@ export async function updateSellerBankDetailsAction(
 }
 
 /**
+ * Quick Add / Quick Update a single bank detail for Proforma Invoice:
+ * POST /update-instructions/bank-details or PATCH /update-instructions/bank-details/:bankId
+ */
+export async function quickSaveBankDetailAction(
+  sellerInstructionId: string,
+  payload: { name: string; account_details: string },
+  bankId?: string | null,
+  params: { lang?: string; source?: string } = {}
+): Promise<{ success: boolean; message: string; data?: any; error_fields?: any; errors?: any }> {
+  try {
+    const token = await getActionToken();
+    if (!token) {
+      return { success: false, message: "Unauthorized", error_fields: [] };
+    }
+
+    const safeLang = getSafeLang(params.lang || "en");
+    const cleanId = sanitizeDocId(sellerInstructionId);
+    if (!cleanId) {
+      return { success: false, message: "Invalid seller ID", error_fields: [] };
+    }
+
+    const result = await smartDocsService.quickSaveBankDetail(
+      cleanId,
+      payload,
+      bankId,
+      { lang: safeLang, source: params.source || "web" },
+      token
+    );
+
+    if (!result.success) {
+      return {
+        ...result,
+        message: sanitizeActionErrorMessage(result.message, result, "Unable to save bank details"),
+      };
+    }
+
+    return result;
+  } catch (error: any) {
+    return {
+      success: false,
+      message: error?.message || "Failed to save bank details",
+      error_fields: [],
+    };
+  }
+}
+
+/**
  * Deletes a bank detail item with authentication:
  * DELETE /dms-fields/bank-details/:bankDetailId?lang_code=en&source=web
  */
