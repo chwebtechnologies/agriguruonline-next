@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
 import flags from 'react-phone-number-input/flags';
 import { getCountries, getCountryCallingCode, parsePhoneNumber, type Country } from 'react-phone-number-input';
@@ -48,6 +48,10 @@ export interface ConsigneeOrNotifyItem {
   email: string;
   contact_number: string;
   phone_country_code?: string;
+}
+
+export function getBuyerPartyId(item: any, kind: 'consignee' | 'notify_party'): string {
+  return String(item?.[`${kind}_details_id`] || item?.id || item?._id || item?.[`${kind}_id`] || item?.value || '').trim();
 }
 
 export interface BuyerFormData {
@@ -123,6 +127,7 @@ export default function BuyerManageModal({
   singleItemMode = null,
   focusedItemId = null,
 }: BuyerManageModalProps) {
+  const partyFormId = useId();
   const [mounted, setMounted] = useState(false);
 
   // Tab State: 'business' | 'consignee' | 'notify_party'
@@ -222,6 +227,7 @@ export default function BuyerManageModal({
 
   // Lifecyle & Lazy Load Tracking Refs
   const isFirstOpenRef = useRef(false);
+  const openSessionRef = useRef(0);
   const prevOpenedIdRef = useRef<string | null>(null);
   const [fetchedConsigneesBuyerId, setFetchedConsigneesBuyerId] = useState<string | null>(null);
   const [fetchedNotifyPartiesBuyerId, setFetchedNotifyPartiesBuyerId] = useState<string | null>(null);
@@ -438,14 +444,14 @@ export default function BuyerManageModal({
     setExistingBackendNotifyIds(new Set());
     setDeletingConsigneeId(null);
     setDeletingNotifyPartyId(null);
-    setConsigneeItems([createDefaultItem()]);
-    setNotifyPartyItems([createDefaultItem()]);
-  }, [createDefaultItem]);
+    setConsigneeItems(singleItemMode ? [] : [createDefaultItem()]);
+    setNotifyPartyItems(singleItemMode ? [] : [createDefaultItem()]);
+  }, [createDefaultItem, singleItemMode]);
 
   // Helper to parse item data for Consignee and Notify Party
   const parseItemData = useCallback(
-    (it: any): ConsigneeOrNotifyItem => {
-      const rawId = String(it.id || it._id || '').trim();
+    (it: any, kind: 'consignee' | 'notify_party'): ConsigneeOrNotifyItem => {
+      const rawId = getBuyerPartyId(it, kind);
       const cleanId = isValidCuidOrId(rawId) ? rawId : generateSmartDocsCuid();
 
       // 1. Country Name Extraction
@@ -550,7 +556,7 @@ export default function BuyerManageModal({
 
       return {
         id: cleanId,
-        company_name: String(it.company_name || it.name || '').trim(),
+        company_name: String(it.company_name || it.name || it.label || '').trim(),
         certificate_name_number: String(
           it.certificate_name_number || it.certificate_name_and_number || it.certificateNo || ''
         ).trim(),
@@ -729,8 +735,8 @@ export default function BuyerManageModal({
       if (consigneeList.length > 0) {
         const backendIds = new Set<string>();
         const parsed: ConsigneeOrNotifyItem[] = consigneeList.map((it: any) => {
-          const item = parseItemData(it);
-          if (it.id || it._id) backendIds.add(item.id);
+          const item = parseItemData(it, 'consignee');
+          if (getBuyerPartyId(it, 'consignee')) backendIds.add(item.id);
           return item;
         });
         setConsigneeItems(parsed);
@@ -754,8 +760,8 @@ export default function BuyerManageModal({
       if (notifyList.length > 0) {
         const backendIds = new Set<string>();
         const parsed: ConsigneeOrNotifyItem[] = notifyList.map((it: any) => {
-          const item = parseItemData(it);
-          if (it.id || it._id) backendIds.add(item.id);
+          const item = parseItemData(it, 'notify_party');
+          if (getBuyerPartyId(it, 'notify_party')) backendIds.add(item.id);
           return item;
         });
         setNotifyPartyItems(parsed);
@@ -768,12 +774,15 @@ export default function BuyerManageModal({
   // Sync state when modal transitions from closed to open
   useEffect(() => {
     if (!isOpen) {
+      openSessionRef.current += 1;
       isFirstOpenRef.current = false;
       prevOpenedIdRef.current = null;
       setFetchedConsigneesBuyerId(null);
       setFetchedNotifyPartiesBuyerId(null);
       isFetchingConsigneesRef.current = false;
       isFetchingNotifyPartiesRef.current = false;
+      setIsLoadingConsignees(false);
+      setIsLoadingNotifyParties(false);
       resetFormToDefault();
       setSavedBuyerId('');
       setIsBusinessSaved(false);
@@ -787,6 +796,7 @@ export default function BuyerManageModal({
 
     // If modal just opened OR switched to another buyer:
     if (!isFirstOpenRef.current || (mode === 'edit' && currentBuyerId && currentBuyerId !== prevOpenedIdRef.current)) {
+      openSessionRef.current += 1;
       isFirstOpenRef.current = true;
       prevOpenedIdRef.current = currentBuyerId;
       setActiveTab(initialTab || 'business');
@@ -796,6 +806,8 @@ export default function BuyerManageModal({
       setFetchedNotifyPartiesBuyerId(null);
       isFetchingConsigneesRef.current = false;
       isFetchingNotifyPartiesRef.current = false;
+      setIsLoadingConsignees(false);
+      setIsLoadingNotifyParties(false);
 
       if (mode === 'edit' && buyer) {
         setSavedBuyerId(currentBuyerId);
@@ -818,10 +830,10 @@ export default function BuyerManageModal({
     }
 
     // Modal was already open, same record (asynchronous detailed fetch returned):
-    if (mode === 'edit' && currentBuyerId && currentBuyerId === prevOpenedIdRef.current && buyer) {
+    if (!singleItemMode && mode === 'edit' && currentBuyerId && currentBuyerId === prevOpenedIdRef.current && buyer) {
       populateBuyerData(buyer);
     }
-  }, [isOpen, mode, buyer, populateBuyerData, resetFormToDefault]);
+  }, [isOpen, mode, buyer, initialTab, populateBuyerData, resetFormToDefault, singleItemMode]);
 
   // Scroll to top ONLY when user explicitly switches activeTab
   useEffect(() => {
@@ -830,63 +842,14 @@ export default function BuyerManageModal({
     }
   }, [activeTab]);
 
-  // In singleItemMode === 'add', ensure there is a fresh empty item at the end to fill
   useEffect(() => {
-    if (!isOpen || singleItemMode !== 'add') return;
-    if (activeTab === 'consignee') {
-      setConsigneeItems((prev) => {
-        const last = prev[prev.length - 1];
-        if (last && last.is_new && !last.company_name && !last.address) return prev;
-        return [
-          ...prev,
-          {
-            id: `temp-consignee-${Date.now()}`,
-            is_new: true,
-            company_name: '',
-            contact_person: '',
-            email: '',
-            phone: '',
-            country: '',
-            country_id: '',
-            city: '',
-            state: '',
-            address: '',
-            postal_code: '',
-            zip_code: '',
-            contact_number: '',
-            certificate_name_number: '',
-            tax_id: '',
-          },
-        ];
-      });
-    } else if (activeTab === 'notify_party') {
-      setNotifyPartyItems((prev) => {
-        const last = prev[prev.length - 1];
-        if (last && last.is_new && !last.company_name && !last.address) return prev;
-        return [
-          ...prev,
-          {
-            id: `temp-notify-${Date.now()}`,
-            is_new: true,
-            company_name: '',
-            contact_person: '',
-            email: '',
-            phone: '',
-            country: '',
-            country_id: '',
-            city: '',
-            state: '',
-            address: '',
-            postal_code: '',
-            zip_code: '',
-            contact_number: '',
-            certificate_name_number: '',
-            tax_id: '',
-          },
-        ];
-      });
-    }
-  }, [isOpen, singleItemMode, activeTab, consigneeItems.length, notifyPartyItems.length]);
+    if (!isOpen || singleItemMode !== 'add' || activeTab === 'business') return;
+
+    const setItems = activeTab === 'consignee' ? setConsigneeItems : setNotifyPartyItems;
+    setItems((prev) =>
+      prev.some((item) => item.is_new) ? prev : [...prev, { ...createDefaultItem(), is_new: true }]
+    );
+  }, [isOpen, singleItemMode, activeTab, savedBuyerId, createDefaultItem]);
 
   // Lazy fetch Consignees when switching to consignee tab (ONLY in edit mode for existing buyers)
   useEffect(() => {
@@ -899,10 +862,12 @@ export default function BuyerManageModal({
       !isFetchingConsigneesRef.current &&
       onFetchConsignees
     ) {
+      const openSession = openSessionRef.current;
       isFetchingConsigneesRef.current = true;
       setIsLoadingConsignees(true);
       onFetchConsignees(savedBuyerId)
         .then((res: any) => {
+          if (openSession !== openSessionRef.current) return;
           if (res && (res.success || Array.isArray(res.data) || Array.isArray(res))) {
             const raw = Array.isArray(res?.data)
               ? res.data
@@ -928,11 +893,13 @@ export default function BuyerManageModal({
             if (raw.length > 0) {
               const backendIds = new Set<string>();
               const parsed: ConsigneeOrNotifyItem[] = raw.map((it: any) => {
-                const item = parseItemData(it);
-                if (it.id || it._id) backendIds.add(item.id);
+                const item = parseItemData(it, 'consignee');
+                if (getBuyerPartyId(it, 'consignee')) backendIds.add(item.id);
                 return item;
               });
-              setConsigneeItems(parsed);
+              setConsigneeItems((prev) =>
+                singleItemMode === 'add' ? [...parsed, ...prev.filter((item) => item.is_new)] : parsed
+              );
               setExistingBackendConsigneeIds(backendIds);
             }
           }
@@ -940,11 +907,12 @@ export default function BuyerManageModal({
         })
         .catch(() => {})
         .finally(() => {
+          if (openSession !== openSessionRef.current) return;
           isFetchingConsigneesRef.current = false;
           setIsLoadingConsignees(false);
         });
     }
-  }, [isOpen, mode, activeTab, savedBuyerId, fetchedConsigneesBuyerId, onFetchConsignees, parseItemData]);
+  }, [isOpen, mode, activeTab, savedBuyerId, fetchedConsigneesBuyerId, onFetchConsignees, parseItemData, singleItemMode]);
 
   // Lazy fetch Notify Parties when switching to notify_party tab (ONLY in edit mode for existing buyers)
   useEffect(() => {
@@ -957,10 +925,12 @@ export default function BuyerManageModal({
       !isFetchingNotifyPartiesRef.current &&
       onFetchNotifyParties
     ) {
+      const openSession = openSessionRef.current;
       isFetchingNotifyPartiesRef.current = true;
       setIsLoadingNotifyParties(true);
       onFetchNotifyParties(savedBuyerId)
         .then((res: any) => {
+          if (openSession !== openSessionRef.current) return;
           if (res && (res.success || Array.isArray(res.data) || Array.isArray(res))) {
             const raw = Array.isArray(res?.data)
               ? res.data
@@ -988,11 +958,13 @@ export default function BuyerManageModal({
             if (raw.length > 0) {
               const backendIds = new Set<string>();
               const parsed: ConsigneeOrNotifyItem[] = raw.map((it: any) => {
-                const item = parseItemData(it);
-                if (it.id || it._id) backendIds.add(item.id);
+                const item = parseItemData(it, 'notify_party');
+                if (getBuyerPartyId(it, 'notify_party')) backendIds.add(item.id);
                 return item;
               });
-              setNotifyPartyItems(parsed);
+              setNotifyPartyItems((prev) =>
+                singleItemMode === 'add' ? [...parsed, ...prev.filter((item) => item.is_new)] : parsed
+              );
               setExistingBackendNotifyIds(backendIds);
             }
           }
@@ -1000,11 +972,12 @@ export default function BuyerManageModal({
         })
         .catch(() => {})
         .finally(() => {
+          if (openSession !== openSessionRef.current) return;
           isFetchingNotifyPartiesRef.current = false;
           setIsLoadingNotifyParties(false);
         });
     }
-  }, [isOpen, mode, activeTab, savedBuyerId, fetchedNotifyPartiesBuyerId, onFetchNotifyParties, parseItemData]);
+  }, [isOpen, mode, activeTab, savedBuyerId, fetchedNotifyPartiesBuyerId, onFetchNotifyParties, parseItemData, singleItemMode]);
 
   // Lock body scroll
   useEffect(() => {
@@ -1373,48 +1346,52 @@ export default function BuyerManageModal({
     }
   };
 
-  // Consignee Handlers
-  const validateConsigneeItems = (): boolean => {
-    const newErrors: Record<string, string> = {};
+  const isVisiblePartyItem = (item: ConsigneeOrNotifyItem): boolean => {
+    if (singleItemMode === 'add') return item.is_new === true;
+    if (singleItemMode === 'edit') return item.id === focusedItemId;
+    return true;
+  };
 
-    if (!consigneeItems || consigneeItems.length === 0) {
-      newErrors.consignee_items = 'At least one consignee is required';
-    } else {
-      const seenNames = new Map<string, number>();
-
-      consigneeItems.forEach((c, idx) => {
-        const trimmedName = (c.company_name || '').trim();
-        if (!trimmedName) {
-          newErrors[`consignee_company_name_${c.id}`] =
-            consigneeItems.length > 1
-              ? `Company name is required for Option #${idx + 1}`
-              : 'Company name is required';
-        } else {
-          const lower = trimmedName.toLowerCase();
-          if (seenNames.has(lower)) {
-            const firstIdx = seenNames.get(lower)!;
-            newErrors[`consignee_company_name_${c.id}`] = `Duplicate company name "${trimmedName}" (matches Option #${firstIdx + 1}).`;
-          } else {
-            seenNames.set(lower, idx);
-          }
-        }
-      });
-    }
-
-    setErrors((prev) => ({ ...prev, ...newErrors }));
-
-    if (Object.keys(newErrors).length > 0) {
-      const firstInvalidItem = consigneeItems.find(
-        (c) => newErrors[`consignee_company_name_${c.id}`]
-      );
-      if (firstInvalidItem) {
-        const el = document.getElementById(`consignee_company_name_${firstInvalidItem.id}`);
-        if (el) el.focus();
-      }
+  const validatePartyItems = (items: ConsigneeOrNotifyItem[], kind: 'consignee' | 'notify'): boolean => {
+    const visibleItems = items.filter(isVisiblePartyItem);
+    const label = kind === 'consignee' ? 'consignee' : 'notify party';
+    if (visibleItems.length === 0) {
+      toast.error(singleItemMode === 'edit' ? `Unable to find the selected ${label}` : `Enter at least one ${label}`);
       return false;
     }
 
-    return true;
+    const newErrors: Record<string, string> = {};
+    const seenNames = new Map<string, number>();
+    if (singleItemMode === 'add') {
+      items.forEach((item, index) => {
+        const name = item.company_name.trim().toLowerCase();
+        if (!isVisiblePartyItem(item) && name && !seenNames.has(name)) seenNames.set(name, index);
+      });
+    }
+
+    visibleItems.forEach((item, index) => {
+      const name = item.company_name.trim();
+      const key = `${kind}_company_name_${item.id}`;
+      if (!name) {
+        newErrors[key] = visibleItems.length > 1
+          ? `Company name is required for Option #${index + 1}`
+          : 'Company name is required';
+        return;
+      }
+      const lower = name.toLowerCase();
+      const previousIndex = seenNames.get(lower);
+      if (previousIndex !== undefined) {
+        newErrors[key] = `Duplicate company name "${name}" (matches Option #${previousIndex + 1}).`;
+      } else {
+        seenNames.set(lower, index);
+      }
+    });
+
+    setErrors((prev) => ({ ...prev, ...newErrors }));
+    const firstError = Object.keys(newErrors)[0];
+    if (!firstError) return true;
+    document.getElementById(firstError)?.focus();
+    return false;
   };
 
   const handleAddConsignee = () => {
@@ -1571,20 +1548,23 @@ export default function BuyerManageModal({
     });
   };
 
-  const handleSaveConsigneesSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleSaveConsigneesSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (isSavingConsignees || isLoadingConsignees || isLoading) return;
     if (!savedBuyerId) {
       toast.error('Please save business details first');
-      setActiveTab('business');
+      if (!singleTabOnly) setActiveTab('business');
       return;
     }
 
-    if (!validateConsigneeItems()) return;
+    if (!validatePartyItems(consigneeItems, 'consignee')) return;
 
+    setErrors((prev) => ({ ...prev, consignee_save: '' }));
     setIsSavingConsignees(true);
 
     const cleanConsignees: ConsigneeOrNotifyItem[] = consigneeItems
-      .filter((c) => c && c.company_name.trim())
+      .filter((c) => c.company_name.trim() || (singleItemMode && c.address.trim()))
       .map((c) => {
         const isExisting = Boolean(c.id && existingBackendConsigneeIds.has(c.id));
         const phoneCode = (c.phone_country_code || (c.country_code?.startsWith('+') || /^\d+$/.test(c.country_code || '') ? c.country_code : '') || '').trim();
@@ -1625,7 +1605,8 @@ export default function BuyerManageModal({
             });
             return next;
           });
-          setActiveTab('notify_party');
+          if (singleTabOnly) onClose();
+          else setActiveTab('notify_party');
         } else {
           const backendErrors: Record<string, string> = {};
           const parseError = (ef: any) => {
@@ -1636,10 +1617,12 @@ export default function BuyerManageModal({
             // Find index, e.g. consignees.0.company_name or items[0].email
             const idxMatch = fKey.match(/(?:consignees?|items?)?\.?\[?(\d+)\]?/i);
             const targetIdx = idxMatch ? parseInt(idxMatch[1], 10) : 0;
-            const targetItem = consigneeItems[targetIdx] || consigneeItems[0];
+            const targetItem = idxMatch ? cleanConsignees[targetIdx] : cleanConsignees.find(isVisiblePartyItem);
             const targetId = targetItem?.id || '';
 
-            if (fKey.includes('company_name') || fKey.includes('name')) {
+            if (fKey.includes('certificate')) {
+              if (targetId) backendErrors[`consignee_certificate_${targetId}`] = msg;
+            } else if (fKey.includes('company_name') || fKey === 'name') {
               if (targetId) backendErrors[`consignee_company_name_${targetId}`] = msg;
             } else if (fKey.includes('email')) {
               if (targetId) backendErrors[`consignee_email_${targetId}`] = msg;
@@ -1649,8 +1632,6 @@ export default function BuyerManageModal({
               if (targetId) backendErrors[`consignee_country_${targetId}`] = msg;
             } else if (fKey.includes('zip_code') || fKey.includes('zipcode')) {
               if (targetId) backendErrors[`consignee_zip_code_${targetId}`] = msg;
-            } else if (fKey.includes('certificate')) {
-              if (targetId) backendErrors[`consignee_certificate_${targetId}`] = msg;
             } else if (fKey.includes('address')) {
               if (targetId) backendErrors[`consignee_address_${targetId}`] = msg;
             } else if (fKey.includes('city')) {
@@ -1667,74 +1648,19 @@ export default function BuyerManageModal({
             Object.entries(rawErrors).forEach(([k, v]) => parseError({ field: k, message: String(v) }));
           }
 
-          if (Object.keys(backendErrors).length > 0) {
-            setErrors((prev) => ({ ...prev, ...backendErrors }));
-          }
-          toast.error(res?.message || 'Failed to update consignee details');
+          setErrors((prev) => ({ ...prev, ...backendErrors, consignee_save: res?.message || 'Failed to update consignee details' }));
         }
       } else {
-        toast.success('Consignee details saved');
-        setActiveTab('notify_party');
+        setErrors((prev) => ({ ...prev, consignee_save: 'Consignee saving is unavailable' }));
       }
     } catch (err: any) {
-      toast.error(err?.message || 'Error saving consignees');
+      setErrors((prev) => ({ ...prev, consignee_save: err?.message || 'Error saving consignees' }));
     } finally {
       setIsSavingConsignees(false);
     }
   };
 
   // Notify Party Handlers
-  const validateNotifyPartyItems = (): boolean => {
-    const newErrors: Record<string, string> = {};
-
-    if (!notifyPartyItems || notifyPartyItems.length === 0) {
-      newErrors.notify_party_items = 'At least one notify party is required';
-    } else {
-      const seenNames = new Map<string, number>();
-
-      notifyPartyItems.forEach((n, idx) => {
-        if (singleItemMode === 'add' && idx !== notifyPartyItems.length - 1) return;
-        if (
-          singleItemMode === 'edit' &&
-          focusedItemId &&
-          String(n.id) !== String(focusedItemId)
-        ) {
-          return;
-        }
-        const trimmedName = (n.company_name || '').trim();
-        if (!trimmedName) {
-          newErrors[`notify_company_name_${n.id}`] =
-            notifyPartyItems.length > 1 && !singleItemMode
-              ? `Company name is required for Option #${idx + 1}`
-              : 'Company name is required';
-        } else {
-          const lower = trimmedName.toLowerCase();
-          if (seenNames.has(lower)) {
-            const firstIdx = seenNames.get(lower)!;
-            newErrors[`notify_company_name_${n.id}`] = `Duplicate company name "${trimmedName}" (matches Option #${firstIdx + 1}).`;
-          } else {
-            seenNames.set(lower, idx);
-          }
-        }
-      });
-    }
-
-    setErrors((prev) => ({ ...prev, ...newErrors }));
-
-    if (Object.keys(newErrors).length > 0) {
-      const firstInvalidItem = notifyPartyItems.find(
-        (n) => newErrors[`notify_company_name_${n.id}`]
-      );
-      if (firstInvalidItem) {
-        const el = document.getElementById(`notify_company_name_${firstInvalidItem.id}`);
-        if (el) el.focus();
-      }
-      return false;
-    }
-
-    return true;
-  };
-
   const handleAddNotifyParty = () => {
     const newId = generateSmartDocsCuid();
     setNotifyPartyItems((prev) => [
@@ -1889,20 +1815,23 @@ export default function BuyerManageModal({
     });
   };
 
-  const handleSaveNotifyPartiesSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleSaveNotifyPartiesSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (isSavingNotifyParties || isLoadingNotifyParties || isLoading) return;
     if (!savedBuyerId) {
       toast.error('Please save business details first');
-      setActiveTab('business');
+      if (!singleTabOnly) setActiveTab('business');
       return;
     }
 
-    if (!validateNotifyPartyItems()) return;
+    if (!validatePartyItems(notifyPartyItems, 'notify')) return;
 
+    setErrors((prev) => ({ ...prev, notify_save: '' }));
     setIsSavingNotifyParties(true);
 
     const cleanNotifyParties: ConsigneeOrNotifyItem[] = notifyPartyItems
-      .filter((n) => n && n.company_name.trim())
+      .filter((n) => n.company_name.trim() || (singleItemMode && n.address.trim()))
       .map((n) => {
         const isExisting = Boolean(n.id && existingBackendNotifyIds.has(n.id));
         const phoneCode = (n.phone_country_code || (n.country_code?.startsWith('+') || /^\d+$/.test(n.country_code || '') ? n.country_code : '') || '').trim();
@@ -1954,10 +1883,12 @@ export default function BuyerManageModal({
             // Find index, e.g. notify_parties.0.company_name or items[0].email
             const idxMatch = fKey.match(/(?:notify_parties?|items?)?\.?\[?(\d+)\]?/i);
             const targetIdx = idxMatch ? parseInt(idxMatch[1], 10) : 0;
-            const targetItem = notifyPartyItems[targetIdx] || notifyPartyItems[0];
+            const targetItem = idxMatch ? cleanNotifyParties[targetIdx] : cleanNotifyParties.find(isVisiblePartyItem);
             const targetId = targetItem?.id || '';
 
-            if (fKey.includes('company_name') || fKey.includes('name')) {
+            if (fKey.includes('certificate')) {
+              if (targetId) backendErrors[`notify_certificate_${targetId}`] = msg;
+            } else if (fKey.includes('company_name') || fKey === 'name') {
               if (targetId) backendErrors[`notify_company_name_${targetId}`] = msg;
             } else if (fKey.includes('email')) {
               if (targetId) backendErrors[`notify_email_${targetId}`] = msg;
@@ -1967,8 +1898,6 @@ export default function BuyerManageModal({
               if (targetId) backendErrors[`notify_country_${targetId}`] = msg;
             } else if (fKey.includes('zip_code') || fKey.includes('zipcode')) {
               if (targetId) backendErrors[`notify_zip_code_${targetId}`] = msg;
-            } else if (fKey.includes('certificate')) {
-              if (targetId) backendErrors[`notify_certificate_${targetId}`] = msg;
             } else if (fKey.includes('address')) {
               if (targetId) backendErrors[`notify_address_${targetId}`] = msg;
             } else if (fKey.includes('city')) {
@@ -1985,17 +1914,13 @@ export default function BuyerManageModal({
             Object.entries(rawErrors).forEach(([k, v]) => parseError({ field: k, message: String(v) }));
           }
 
-          if (Object.keys(backendErrors).length > 0) {
-            setErrors((prev) => ({ ...prev, ...backendErrors }));
-          }
-          toast.error(res?.message || 'Failed to update notify party details');
+          setErrors((prev) => ({ ...prev, ...backendErrors, notify_save: res?.message || 'Failed to update notify party details' }));
         }
       } else {
-        toast.success('Notify party details saved');
-        onClose();
+        setErrors((prev) => ({ ...prev, notify_save: 'Notify party saving is unavailable' }));
       }
     } catch (err: any) {
-      toast.error(err?.message || 'Error saving notify parties');
+      setErrors((prev) => ({ ...prev, notify_save: err?.message || 'Error saving notify parties' }));
     } finally {
       setIsSavingNotifyParties(false);
     }
@@ -2004,6 +1929,9 @@ export default function BuyerManageModal({
   if (!isOpen || !mounted || typeof document === 'undefined') return null;
 
   const isOtherTabsEnabled = isBusinessSaved || Boolean(savedBuyerId);
+  const partySaveError = activeTab === 'consignee' ? errors.consignee_save
+    : activeTab === 'notify_party' ? errors.notify_save
+    : '';
 
   const modalTitle =
     mode === 'edit'
@@ -2568,7 +2496,13 @@ export default function BuyerManageModal({
               /* ======================================================== */
               /* TAB 2: CONSIGNEE DETAILS (Matching Bank Unified Container) */
               /* ======================================================== */
-              <form onSubmit={handleSaveConsigneesSubmit} className="space-y-3">
+              <form
+                id={partyFormId}
+                onSubmit={handleSaveConsigneesSubmit}
+                noValidate
+                inert={isSavingConsignees || (singleItemMode === 'edit' && isLoadingConsignees)}
+                className="space-y-3"
+              >
                 <div className="rounded-xl border border-border bg-muted/20 dark:bg-muted/15 p-3.5 sm:p-4 space-y-3">
                   {/* Top Bar inside the container: Title & Linked with Company on Left, Count Badge on Right */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -2603,14 +2537,7 @@ export default function BuyerManageModal({
                   {/* Consignee Accounts List */}
                   <div className="space-y-3.5">
                     {consigneeItems.map((item, index) => {
-                      if (singleItemMode === 'add' && index !== consigneeItems.length - 1) return null;
-                      if (
-                        singleItemMode === 'edit' &&
-                        focusedItemId &&
-                        String(item.id || '') !== String(focusedItemId)
-                      ) {
-                        return null;
-                      }
+                      if (!isVisiblePartyItem(item)) return null;
                       return (
                       <div key={item.id} className="space-y-2.5">
                         {/* Item Header */}
@@ -2894,7 +2821,13 @@ export default function BuyerManageModal({
               /* ======================================================== */
               /* TAB 3: NOTIFY PARTY DETAILS (Matching Bank Unified Container) */
               /* ======================================================== */
-              <form onSubmit={handleSaveNotifyPartiesSubmit} className="space-y-3">
+              <form
+                id={partyFormId}
+                onSubmit={handleSaveNotifyPartiesSubmit}
+                noValidate
+                inert={isSavingNotifyParties || (singleItemMode === 'edit' && isLoadingNotifyParties)}
+                className="space-y-3"
+              >
                 <div className="rounded-xl border border-border bg-muted/20 dark:bg-muted/15 p-3.5 sm:p-4 space-y-3">
                   {/* Top Bar inside the container: Title & Linked with Company on Left, Count Badge on Right */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -2929,14 +2862,7 @@ export default function BuyerManageModal({
                   {/* Notify Party List */}
                   <div className="space-y-3.5">
                     {notifyPartyItems.map((item, index) => {
-                      if (singleItemMode === 'add' && index !== notifyPartyItems.length - 1) return null;
-                      if (
-                        singleItemMode === 'edit' &&
-                        focusedItemId &&
-                        String(item.id || '') !== String(focusedItemId)
-                      ) {
-                        return null;
-                      }
+                      if (!isVisiblePartyItem(item)) return null;
                       return (
                       <div key={item.id} className="space-y-2.5">
                         {/* Item Header */}
@@ -3214,6 +3140,12 @@ export default function BuyerManageModal({
           </div>
         )}
 
+        {partySaveError && (
+          <p role="alert" className="shrink-0 border-t border-border px-5 py-2 text-sm text-brand-red">
+            {partySaveError}
+          </p>
+        )}
+
         {/* Modal Actions Footer (EXACT SAME AS SELLER: bg-brand-green, same dimensions, same active effects) */}
         <div
           style={{ transform: 'translate3d(0, 0, 0)', backfaceVisibility: 'hidden' }}
@@ -3252,9 +3184,9 @@ export default function BuyerManageModal({
             </button>
           ) : activeTab === 'consignee' ? (
             <button
-              type="button"
-              onClick={handleSaveConsigneesSubmit}
-              disabled={isSavingConsignees || isLoading}
+              type="submit"
+              form={partyFormId}
+              disabled={isSavingConsignees || isLoadingConsignees || isLoading}
               className="h-9.5 px-5 text-xs font-bold rounded-lg bg-brand-green hover:bg-brand-green-hover text-white shadow-xs flex items-center gap-2 transition-all cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {isSavingConsignees ? (
@@ -3262,13 +3194,13 @@ export default function BuyerManageModal({
               ) : (
                 <i className="fa-solid fa-arrow-right text-xs" />
               )}
-              <span>Save & Continue to Notify Party</span>
+              <span>{singleTabOnly ? 'Save Consignee Details' : 'Save & Continue to Notify Party'}</span>
             </button>
           ) : (
             <button
-              type="button"
-              onClick={handleSaveNotifyPartiesSubmit}
-              disabled={isSavingNotifyParties || isLoading}
+              type="submit"
+              form={partyFormId}
+              disabled={isSavingNotifyParties || isLoadingNotifyParties || isLoading}
               className="h-9.5 px-5 text-xs font-bold rounded-lg bg-brand-green hover:bg-brand-green-hover text-white shadow-xs flex items-center gap-2 transition-all cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {isSavingNotifyParties ? (

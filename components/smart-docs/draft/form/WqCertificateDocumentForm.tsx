@@ -1850,6 +1850,7 @@ export function WqCertificateDocumentForm({
               <DocUnderlineInput
                 id="wq-commentValue-input"
                 value={commentValue}
+                maxLength={150}
                 disabled={readOnly}
                 onChange={(val) => {
                   markDirty();

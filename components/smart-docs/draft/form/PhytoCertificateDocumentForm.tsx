@@ -1678,6 +1678,7 @@ export function PhytoCertificateDocumentForm({
               <DocUnderlineInput
                 id="phyto-commentValue-input"
                 value={commentValue}
+                maxLength={150}
                 disabled={readOnly}
                 onChange={(val) => {
                   markDirty();

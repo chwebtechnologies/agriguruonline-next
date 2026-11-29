@@ -2196,7 +2196,8 @@ export function ProformaDocumentForm({
   // Dirty State Tracking & User edit protection
   const isUserDirtyRef = useRef<boolean>(false);
   const [isDirty, setIsDirty] = useState(false);
-  const markDirty = useCallback(() => {
+  const markDirty = useCallback((event?: React.SyntheticEvent) => {
+    if (event?.target instanceof HTMLElement && event.target.hasAttribute('data-smart-docs-search')) return;
     isUserDirtyRef.current = true;
     setIsDirty(true);
     setHasDraftChanges(true);
@@ -3365,7 +3366,7 @@ export function ProformaDocumentForm({
     // 1. Direct explicit proforma draft ID or prop
     const cleanDraft = sanitizeDocId(draftId);
     if (
-      cleanDraft &&
+      cleanDraft && cleanDraft !== cleanContractId && cleanDraft !== cleanConfId &&
       !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(cleanDraft)
     ) {
       return cleanDraft;
@@ -3373,7 +3374,7 @@ export function ProformaDocumentForm({
 
     const cleanProp = sanitizeDocId(proformaId);
     if (
-      cleanProp &&
+      cleanProp && cleanProp !== cleanContractId && cleanProp !== cleanConfId &&
       !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(cleanProp)
     ) {
       return cleanProp;
@@ -3422,18 +3423,12 @@ export function ProformaDocumentForm({
     }
 
     // 4. InitialData id/_id (strictly ensuring it is not the parent contract or confirmation ID, and is a real proforma record)
-    const isConfOrContractRecord = Boolean(
-      initialData?.confirmation_number ||
-      initialData?.confirmation_date ||
-      initialData?.contract_number ||
-      initialData?.contract_no
-    );
     const hasProformaMarkers = Boolean(
       initialData?.invoice_number ||
       initialData?.invoice_no ||
       initialData?._is_proforma_loaded
     );
-    if (!isConfOrContractRecord && hasProformaMarkers) {
+    if (hasProformaMarkers) {
       const dataId = sanitizeDocId(initialData?.id || initialData?._id);
       if (
         dataId &&
@@ -3443,15 +3438,6 @@ export function ProformaDocumentForm({
       ) {
         return dataId;
       }
-    }
-
-    // 5. Fallback candidate from contract or confirmation for linked workflow backend submission
-    if (cleanContractId && !/^(contract|confirmation|new-confirmation|sales-contract|proforma|step-\d+)$/i.test(cleanContractId)) {
-      return cleanContractId;
-    }
-
-    if (cleanConfId && !/^(contract|confirmation|new-confirmation|sales-contract|proforma|step-\d+)$/i.test(cleanConfId)) {
-      return cleanConfId;
     }
 
     return '';
@@ -3469,16 +3455,10 @@ export function ProformaDocumentForm({
     const cleanContractId = sanitizeDocId(contractId);
     const cleanConfId = sanitizeDocId(confirmationId);
 
-    const effectiveId =
-      activeDocId ||
-      cleanContractId ||
-      cleanConfId ||
-      (draftId && !/^(contract|confirmation|new-confirmation|sales-contract|proforma|step-\d+)$/i.test(draftId) ? draftId : '');
-
-    if (effectiveId && !/^(contract|confirmation|new-confirmation|sales-contract|proforma|step-\d+)$/i.test(effectiveId)) {
-      formData.append('id', effectiveId);
-      formData.append('proforma_id', effectiveId);
-      formData.append('proforma_invoice_id', effectiveId);
+    if (activeDocId) {
+      formData.append('id', activeDocId);
+      formData.append('proforma_id', activeDocId);
+      formData.append('proforma_invoice_id', activeDocId);
     }
 
     if (cleanContractId) {
@@ -3641,7 +3621,6 @@ export function ProformaDocumentForm({
     return formData;
   }, [
     getEffectiveProformaId,
-    draftId,
     proformaId,
     contractId,
     confirmationId,
@@ -3693,18 +3672,9 @@ export function ProformaDocumentForm({
 
   // Construct Plain Object Payload
   const buildPayload = useCallback(() => {
-    const activeDocId = getEffectiveProformaId();
+    const validEffectiveId = getEffectiveProformaId() || undefined;
     const cleanContractId = sanitizeDocId(contractId);
     const cleanConfId = sanitizeDocId(confirmationId);
-    const effectiveId =
-      activeDocId ||
-      cleanContractId ||
-      cleanConfId ||
-      (draftId && !/^(contract|confirmation|new-confirmation|sales-contract|proforma|step-\d+)$/i.test(draftId) ? draftId : '');
-    const validEffectiveId =
-      effectiveId && !/^(contract|confirmation|new-confirmation|sales-contract|proforma|step-\d+)$/i.test(effectiveId)
-        ? effectiveId
-        : undefined;
 
     const titleVal = safeString(documentTitle).trim() || 'PROFORMA INVOICE';
     const effectiveSellerInstId = sellerInstructionId || sellerId || '';
@@ -3802,7 +3772,6 @@ export function ProformaDocumentForm({
     };
   }, [
     getEffectiveProformaId,
-    draftId,
     proformaId,
     contractId,
     confirmationId,
@@ -3870,6 +3839,9 @@ export function ProformaDocumentForm({
       newErrors.selectedBankId = 'Please select a bank account';
     }
 
+    if (!gstNumber.trim()) newErrors.gstNumber = 'Registration number is required';
+    if (!stampImageUrl.trim()) newErrors.seller_signature = 'Seller signature is required';
+
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) {
       scrollToAndFocusProformaField(newErrors);
@@ -3883,6 +3855,12 @@ export function ProformaDocumentForm({
   // Handle Save As Draft
   const handleSaveDraft = async () => {
     if (isSavingDraft || isSubmitting) return;
+    if (!invoiceNumber.trim()) {
+      const fieldErrors = { invoiceNumber: 'Invoice number is required' };
+      setErrors(fieldErrors);
+      scrollToAndFocusProformaField(fieldErrors);
+      return;
+    }
     isSavingOrSubmittingRef.current = true;
     setIsSavingDraft(true);
     setErrors({});
@@ -3938,19 +3916,11 @@ export function ProformaDocumentForm({
         return;
       }
 
-      const savedId = String(
-        res?.id ||
-        res?.data?.id ||
-        res?.data?.proforma_id ||
-        res?.data?.proforma_invoice_id ||
-        draftId ||
-        proformaId ||
-        ''
-      );
+      const savedId = sanitizeDocId(res?.id) || getEffectiveProformaId();
       if (savedId) {
         lastLoadedDocIdRef.current = savedId;
         setDraftId(savedId);
-        if (typeof window !== 'undefined') {
+        if (!onSaveSuccess && typeof window !== 'undefined') {
           const url = new URL(window.location.href);
           url.searchParams.set('id', savedId);
           url.searchParams.set('step', 'proforma');
@@ -3959,7 +3929,7 @@ export function ProformaDocumentForm({
       }
       isFormInitializedRef.current = true;
       isUserDirtyRef.current = false;
-      isDraftSavedToBackendRef.current = true;
+      setHasSavedDraft(true);
       setIsDirty(false);
       setHasDraftChanges(false);
       setHasSubmitChanges(true);
@@ -4136,19 +4106,11 @@ export function ProformaDocumentForm({
         return;
       }
 
-      const savedId = String(
-        res?.id ||
-        res?.data?.id ||
-        res?.data?.proforma_id ||
-        res?.data?.proforma_invoice_id ||
-        draftId ||
-        proformaId ||
-        ''
-      );
+      const savedId = sanitizeDocId(res?.id) || getEffectiveProformaId();
       if (savedId) {
         lastLoadedDocIdRef.current = savedId;
         setDraftId(savedId);
-        if (typeof window !== 'undefined') {
+        if (!onSaveSuccess && typeof window !== 'undefined') {
           const url = new URL(window.location.href);
           url.searchParams.set('id', savedId);
           url.searchParams.set('step', 'proforma');
@@ -4157,7 +4119,7 @@ export function ProformaDocumentForm({
       }
       isFormInitializedRef.current = true;
       isUserDirtyRef.current = false;
-      isDraftSavedToBackendRef.current = true;
+      setHasSavedDraft(true);
       setIsDirty(false);
       setHasDraftChanges(false);
       setHasSubmitChanges(false);
@@ -4266,133 +4228,26 @@ export function ProformaDocumentForm({
     }
   };
 
-  // Track whether proforma has been explicitly saved to the backend at least once
-  const isDraftSavedToBackendRef = useRef<boolean>(
-    Boolean(
-      initialData?.proforma_id ||
-      initialData?.proforma_invoice_id ||
-      initialData?.invoice_number ||
-      initialData?.invoice_no
-    )
-  );
+  const [hasSavedDraft, setHasSavedDraft] = useState(false);
+  const linkedConfirmationId = sanitizeDocId(confirmationId);
+  const pdfDocumentId = getEffectiveProformaId() ||
+    ((hasSavedDraft || initialData?._is_proforma_loaded) && linkedConfirmationId
+      ? linkedConfirmationId
+      : '');
+  const canUsePdf = Boolean(pdfDocumentId) && !hasDraftChanges && !isSavingDraft && !isSubmitting;
 
-  // Handle Print Preview
-  const handleOpenPrintPreview = async () => {
-    let effectiveId = getEffectiveProformaId();
-
-    // Auto-save draft if no ID exists, user made unsaved changes, or document not yet persisted
-    if (!effectiveId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
-      setIsSavingDraft(true);
-      try {
-        const formDataPayload = getProformaFormData();
-        let res: any;
-        if (onSaveDraft) {
-          res = await onSaveDraft(formDataPayload);
-        } else {
-          res = await saveProformaDraftAction(formDataPayload, lang, effectiveId || undefined);
-        }
-        if (res?.success) {
-          const newId = String(
-            res.id ||
-            res.data?.id ||
-            res.data?._id ||
-            res.data?.proforma_id ||
-            res.data?.proforma_invoice_id ||
-            res.proforma_id ||
-            ''
-          );
-          if (newId) {
-            setDraftId(newId);
-            effectiveId = newId;
-            isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            setIsDirty(false);
-            if (onSaveSuccess) onSaveSuccess(newId, res.data);
-          }
-        }
-      } catch (saveErr) {
-        console.error('[ProformaDocumentForm] Auto-save before preview failed:', saveErr);
-      } finally {
-        setIsSavingDraft(false);
-      }
-    }
-
-    if (!effectiveId) {
-      toast.error(
-        dict?.smart_docs?.contract_form?.save_draft_first_preview ||
-        dict?.smart_docs?.confirmation_form?.save_draft_first_preview ||
-        'Please save the draft first to preview the document.'
-      );
-      return;
-    }
-
-    setIsPrintPreviewOpen(true);
+  const handleOpenPrintPreview = () => {
+    if (canUsePdf) setIsPrintPreviewOpen(true);
   };
 
-  // Handle PDF Download
   const handleDownloadPdf = async () => {
-    let effectiveId = getEffectiveProformaId();
-
-    // Auto-save draft if no ID exists, user made unsaved changes, or document not yet persisted
-    if (!effectiveId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
-      setIsSavingDraft(true);
-      try {
-        const formDataPayload = getProformaFormData();
-        let res: any;
-        if (onSaveDraft) {
-          res = await onSaveDraft(formDataPayload);
-        } else {
-          res = await saveProformaDraftAction(formDataPayload, lang, effectiveId || undefined);
-        }
-        if (res?.success) {
-          const newId = String(
-            res.id ||
-            res.data?.id ||
-            res.data?._id ||
-            res.data?.proforma_id ||
-            res.data?.proforma_invoice_id ||
-            res.proforma_id ||
-            ''
-          );
-          if (newId) {
-            setDraftId(newId);
-            effectiveId = newId;
-            isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            setIsDirty(false);
-            if (onSaveSuccess) onSaveSuccess(newId, res.data);
-          }
-        }
-      } catch (saveErr) {
-        console.error('[ProformaDocumentForm] Auto-save before download failed:', saveErr);
-      } finally {
-        setIsSavingDraft(false);
-      }
-    }
-
-    if (!effectiveId) {
-      toast.error(
-        dict?.smart_docs?.contract_form?.save_draft_first_download ||
-        dict?.smart_docs?.confirmation_form?.save_draft_first_download ||
-        'Please save as draft first before downloading PDF.'
-      );
-      return;
-    }
-
+    if (!canUsePdf || isDownloadingPdf) return;
+    const effectiveId = pdfDocumentId;
     setIsDownloadingPdf(true);
     try {
       const res = await downloadDocPdfAction({
         prefix: 'proforma',
         id: effectiveId,
-        candidateIds: [
-          effectiveId,
-          draftId,
-          proformaId,
-          contractId,
-          confirmationId,
-        ].filter((x): x is string => Boolean(x)),
         contractId,
         confirmationId,
         lang,
@@ -4455,7 +4310,7 @@ export function ProformaDocumentForm({
       className="w-full h-auto lg:h-full flex flex-col min-h-fit lg:min-h-0 bg-card text-foreground rounded-xl relative"
     >
       {/* Scrollable Viewport */}
-      <div
+      <div inert={isSavingDraft || isSubmitting}
         ref={scrollContainerRef}
         id="proforma-scroll-viewport"
         className="w-full flex-none lg:flex-1 min-h-fit lg:min-h-0 overflow-visible lg:overflow-y-scroll lg:overscroll-contain custom-scrollbar"
@@ -5472,6 +5327,7 @@ export function ProformaDocumentForm({
               <DocUnderlineInput
                 id="field-commentValue-input"
                 value={commentValue}
+                maxLength={150}
                 onChange={(val) => {
                   markDirty();
                   setCommentValue(val);
@@ -5508,8 +5364,9 @@ export function ProformaDocumentForm({
           <button
             type="button"
             onClick={handleOpenPrintPreview}
+            disabled={!canUsePdf}
             title={dict?.smart_docs?.contract_form?.print_preview || dict?.smart_docs?.confirmation_form?.print_preview || 'Print Preview'}
-            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-destructive/20"
+            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-destructive/20"
           >
             <i className="fa-solid fa-print text-xs" />
             <span>{dict?.smart_docs?.contract_form?.print_preview || dict?.smart_docs?.confirmation_form?.print_preview || 'Print Preview'}</span>
@@ -5519,7 +5376,7 @@ export function ProformaDocumentForm({
           <button
             type="button"
             onClick={handleDownloadPdf}
-            disabled={isDownloadingPdf}
+            disabled={!canUsePdf || isDownloadingPdf}
             title={dict?.smart_docs?.contract_form?.download_pdf || dict?.smart_docs?.confirmation_form?.download_pdf || 'Download PDF'}
             className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-destructive/20"
           >
@@ -5621,14 +5478,7 @@ export function ProformaDocumentForm({
         isOpen={isPrintPreviewOpen}
         onClose={() => setIsPrintPreviewOpen(false)}
         prefix="proforma"
-        docId={getEffectiveProformaId()}
-        candidateIds={[
-          getEffectiveProformaId(),
-          draftId,
-          proformaId,
-          contractId,
-          confirmationId,
-        ].filter((x): x is string => Boolean(x))}
+        docId={pdfDocumentId}
         contractId={contractId}
         confirmationId={confirmationId}
         docNumber={safeString(invoiceNumber || purchaseOrderNo, '')}

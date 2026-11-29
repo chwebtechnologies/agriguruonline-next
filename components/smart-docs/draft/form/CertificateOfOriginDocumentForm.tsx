@@ -1818,6 +1818,7 @@ export function CertificateOfOriginDocumentForm({
               <DocUnderlineInput
                 id="origin-commentValue-input"
                 value={commentValue}
+                maxLength={150}
                 disabled={readOnly}
                 onChange={(val) => {
                   markDirty();

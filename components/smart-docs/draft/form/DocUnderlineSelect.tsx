@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback, useId } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useId } from 'react';
 
 export function isRawDbId(str?: string | null): boolean {
   if (!str || typeof str !== 'string') return false;
@@ -183,9 +183,9 @@ export function DocUnderlineSelect({
       opt.value.toLowerCase() === search.trim().toLowerCase()
   );
 
-  const openDropdown = useCallback(() => {
+  const openDropdown = useCallback((initialSearch = '') => {
     if (disabled) return;
-    setSearch('');
+    setSearch(initialSearch);
     const curIndex = normalizedOptions.findIndex(
       (opt) =>
         String(opt.value) === String(value) ||
@@ -197,7 +197,7 @@ export function DocUnderlineSelect({
         (!!value && String((opt as any).code || '').toUpperCase() === String(value).toUpperCase()) ||
         (!!value && String(opt.label).toLowerCase() === String(value).toLowerCase())
     );
-    setHighlightedIndex(curIndex >= 0 ? curIndex : 0);
+    setHighlightedIndex(!initialSearch && curIndex >= 0 ? curIndex : 0);
     setIsOpen(true);
   }, [disabled, isUsdInput, normalizedOptions, value]);
 
@@ -222,17 +222,8 @@ export function DocUnderlineSelect({
     };
   }, [isOpen, closeDropdown]);
 
-  // Focus search input when opened
-  useEffect(() => {
-    if (isOpen) {
-      if (searchable) {
-        requestAnimationFrame(() => {
-          searchInputRef.current?.focus();
-        });
-      }
-    } else {
-      setHighlightedIndex(-1);
-    }
+  useLayoutEffect(() => {
+    if (isOpen && searchable) searchInputRef.current?.focus();
   }, [isOpen, searchable]);
 
   // Keep highlightedIndex valid if filteredOptions length changes
@@ -268,7 +259,10 @@ export function DocUnderlineSelect({
   const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
 
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (searchable && e.key.length === 1 && e.key !== ' ' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      openDropdown(e.key);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!isOpen) {
         openDropdown();
@@ -513,6 +507,7 @@ export function DocUnderlineSelect({
                 <i className="fa-solid fa-magnifying-glass text-muted-foreground text-xs absolute left-2.5 pointer-events-none" />
                 <input
                   ref={searchInputRef}
+                  data-smart-docs-search
                   type="text"
                   value={search}
                   onChange={(e) => {

@@ -2260,9 +2260,10 @@ export function CustomInvoiceDocumentForm({
     );
   }, [initialData]);
 
-  const isCifTerm = useMemo(() => {
-    return incoterm.trim().toLowerCase() === 'cif';
-  }, [incoterm]);
+  const shippingTerm = incoterm.trim().toUpperCase();
+  const isCifTerm = shippingTerm === 'CIF';
+  const includesFreight = ['CIF', 'CNF', 'CFR', 'C&F'].includes(shippingTerm);
+  const breakdownWeight = Number.parseFloat(netWeight.replace(/,/g, '')) || quantityMt;
 
   const ratePrice = useMemo(() => {
     const raw =
@@ -2346,27 +2347,28 @@ export function CustomInvoiceDocumentForm({
   const calculatedFobAmount = useMemo(() => {
     const rate = parseFloat(String(fobRate).replace(/,/g, ''));
     if (isNaN(rate) || rate <= 0) return 0;
-    return rate * quantityMt;
-  }, [fobRate, quantityMt]);
+    return rate * breakdownWeight;
+  }, [fobRate, breakdownWeight]);
 
   const calculatedFreightAmount = useMemo(() => {
+    if (!includesFreight) return 0;
     const rate = parseFloat(String(freightRate).replace(/,/g, ''));
     if (isNaN(rate) || rate <= 0) return 0;
-    return rate * quantityMt;
-  }, [freightRate, quantityMt]);
+    return rate * breakdownWeight;
+  }, [freightRate, breakdownWeight, includesFreight]);
 
   const calculatedCommissionAmount = useMemo(() => {
     const rate = parseFloat(String(commissionRate).replace(/,/g, ''));
     if (isNaN(rate) || rate <= 0) return 0;
-    return rate * quantityMt;
-  }, [commissionRate, quantityMt]);
+    return rate * breakdownWeight;
+  }, [commissionRate, breakdownWeight]);
 
   const calculatedInsuranceAmount = useMemo(() => {
     if (!isCifTerm) return 0;
     const rate = parseFloat(String(insuranceRate).replace(/,/g, ''));
     if (isNaN(rate) || rate <= 0) return 0;
-    return rate * quantityMt;
-  }, [insuranceRate, quantityMt, isCifTerm]);
+    return rate * breakdownWeight;
+  }, [insuranceRate, breakdownWeight, isCifTerm]);
 
   const calculatedRateTotal = useMemo(() => {
     return calculatedFobAmount + calculatedFreightAmount + calculatedInsuranceAmount + calculatedCommissionAmount;
@@ -2698,10 +2700,10 @@ export function CustomInvoiceDocumentForm({
     if (fobRate !== '' && !isNaN(Number(fobRate))) {
       formData.append('fob_rate', String(Number(fobRate)));
     }
-    if (freightRate !== '' && !isNaN(Number(freightRate))) {
+    if (includesFreight && freightRate !== '' && !isNaN(Number(freightRate))) {
       formData.append('freight_rate', String(Number(freightRate)));
     }
-    if (insuranceRate !== '' && !isNaN(Number(insuranceRate))) {
+    if (isCifTerm && insuranceRate !== '' && !isNaN(Number(insuranceRate))) {
       formData.append('insurance_rate', String(Number(insuranceRate)));
     }
     if (commissionRate !== '' && !isNaN(Number(commissionRate))) {
@@ -2783,6 +2785,8 @@ export function CustomInvoiceDocumentForm({
     selectedBankId,
     bankAccountDetails,
     fobRate,
+    includesFreight,
+    isCifTerm,
     freightRate,
     insuranceRate,
     commissionRate,
@@ -2834,8 +2838,8 @@ export function CustomInvoiceDocumentForm({
       bank_account_id: selectedBankId || undefined,
       bank_details: bankAccountDetails || undefined,
       fob_rate: fobRate !== '' && !isNaN(Number(fobRate)) ? Number(fobRate) : undefined,
-      freight_rate: freightRate !== '' && !isNaN(Number(freightRate)) ? Number(freightRate) : undefined,
-      insurance_rate: insuranceRate !== '' && !isNaN(Number(insuranceRate)) ? Number(insuranceRate) : undefined,
+      freight_rate: includesFreight && freightRate !== '' && !isNaN(Number(freightRate)) ? Number(freightRate) : undefined,
+      insurance_rate: isCifTerm && insuranceRate !== '' && !isNaN(Number(insuranceRate)) ? Number(insuranceRate) : undefined,
       commission_rate: commissionRate !== '' && !isNaN(Number(commissionRate)) ? Number(commissionRate) : undefined,
       price_per_bag: ratePerBag !== '' && !isNaN(Number(ratePerBag)) ? Number(ratePerBag) : (ratePerBag || undefined),
       rate_per_bag: ratePerBag !== '' && !isNaN(Number(ratePerBag)) ? Number(ratePerBag) : (ratePerBag || undefined),
@@ -2879,6 +2883,8 @@ export function CustomInvoiceDocumentForm({
     selectedBankId,
     bankAccountDetails,
     fobRate,
+    includesFreight,
+    isCifTerm,
     freightRate,
     insuranceRate,
     commissionRate,
@@ -2899,9 +2905,20 @@ export function CustomInvoiceDocumentForm({
     initialData,
   ]);
 
-  // Save As Draft Handler (NO client-side validation)
+  const validateInvoice = (submit: boolean) => {
+    const fieldErrors: Record<string, string> = {};
+    if (!invoiceNumber.trim()) fieldErrors.invoiceNumber = 'Invoice number is required';
+    if (submit && !invoiceDate.trim()) fieldErrors.invoiceDate = 'Invoice date is required';
+    if (Object.keys(fieldErrors).length === 0) return true;
+    setErrors(fieldErrors);
+    scrollToAndFocusCustomInvoiceField(fieldErrors);
+    return false;
+  };
+
+  // Save As Draft Handler
   const handleSaveDraft = async () => {
     if (isSavingDraft || isSubmitting || readOnly) return;
+    if (!validateInvoice(false)) return;
     setIsSavingDraft(true);
     setErrors({});
 
@@ -3016,9 +3033,10 @@ export function CustomInvoiceDocumentForm({
     }
   };
 
-  // Submit Handler (NO client-side validation)
+  // Submit Handler
   const handleSubmit = async () => {
     if (isSubmitting || isSavingDraft || readOnly) return;
+    if (!validateInvoice(true)) return;
 
     const submitTargetInfo = getWorkflowSubmitButtonInfo({
       steps,
@@ -4027,7 +4045,7 @@ export function CustomInvoiceDocumentForm({
                                   />
                                 </div>
                                 <span className="text-[12px] sm:text-[13px] font-medium text-muted-foreground shrink-0">
-                                  X {formatNumberWithCommas(quantityMt)} (MT)
+                                  X {formatNumberWithCommas(breakdownWeight)} (MT)
                                 </span>
                               </div>
                             </td>
@@ -4037,41 +4055,43 @@ export function CustomInvoiceDocumentForm({
                           </tr>
 
                           {/* Row 3: Freight Rate (NUMBER INPUT) */}
-                          <tr className="divide-x divide-border" id="field-freight_rate" data-field="freight_rate">
-                            <td className="py-2 px-3 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                              Freight Rate
-                            </td>
-                            <td className="py-2 px-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5 flex-1 min-w-0">
-                                <span className="font-medium text-[13px] sm:text-[14px] text-foreground">{currencySymbol}</span>
-                                <div className="w-24 shrink-0">
-                                  <DocUnderlineInput
-                                    type="number"
-                                    step="any"
-                                    min="0"
-                                    align="right"
-                                    value={freightRate}
-                                    onChange={(val) => {
-                                      markDirty();
-                                      setFreightRate(val);
-                                      setErrors((prev) => ({ ...prev, freight_rate: '', freight: '' }));
-                                    }}
-                                    disabled={readOnly}
-                                    placeholder="0.00"
-                                    icon="fa-solid fa-pencil"
-                                    error={errors.freight_rate || errors.freight}
-                                    inputClassName="text-[14px] font-semibold text-foreground text-right [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                  />
+                          {includesFreight && (
+                            <tr className="divide-x divide-border" id="field-freight_rate" data-field="freight_rate">
+                              <td className="py-2 px-3 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
+                                Freight Rate
+                              </td>
+                              <td className="py-2 px-3 text-right">
+                                <div className="flex items-center justify-end gap-1.5 flex-1 min-w-0">
+                                  <span className="font-medium text-[13px] sm:text-[14px] text-foreground">{currencySymbol}</span>
+                                  <div className="w-24 shrink-0">
+                                    <DocUnderlineInput
+                                      type="number"
+                                      step="any"
+                                      min="0"
+                                      align="right"
+                                      value={freightRate}
+                                      onChange={(val) => {
+                                        markDirty();
+                                        setFreightRate(val);
+                                        setErrors((prev) => ({ ...prev, freight_rate: '', freight: '' }));
+                                      }}
+                                      disabled={readOnly}
+                                      placeholder="0.00"
+                                      icon="fa-solid fa-pencil"
+                                      error={errors.freight_rate || errors.freight}
+                                      inputClassName="text-[14px] font-semibold text-foreground text-right [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                    />
+                                  </div>
+                                  <span className="text-[12px] sm:text-[13px] font-medium text-muted-foreground shrink-0">
+                                    X {formatNumberWithCommas(breakdownWeight)} (MT)
+                                  </span>
                                 </div>
-                                <span className="text-[12px] sm:text-[13px] font-medium text-muted-foreground shrink-0">
-                                  X {formatNumberWithCommas(quantityMt)} (MT)
-                                </span>
-                              </div>
-                            </td>
-                            <td className="py-2 px-3 text-right font-semibold text-[13px] sm:text-[14px] text-foreground tabular-nums">
-                              {currencySymbol} {formatCurrencyAmount(calculatedFreightAmount, 2, currency)}
-                            </td>
-                          </tr>
+                              </td>
+                              <td className="py-2 px-3 text-right font-semibold text-[13px] sm:text-[14px] text-foreground tabular-nums">
+                                {currencySymbol} {formatCurrencyAmount(calculatedFreightAmount, 2, currency)}
+                              </td>
+                            </tr>
+                          )}
 
                           {/* Row 3b: Insurance Rate (NUMBER INPUT - shown when CIF) */}
                           {isCifTerm && (
@@ -4102,7 +4122,7 @@ export function CustomInvoiceDocumentForm({
                                     />
                                   </div>
                                   <span className="text-[12px] sm:text-[13px] font-medium text-muted-foreground shrink-0">
-                                    X {formatNumberWithCommas(quantityMt)} (MT)
+                                    X {formatNumberWithCommas(breakdownWeight)} (MT)
                                   </span>
                                 </div>
                               </td>
@@ -4140,7 +4160,7 @@ export function CustomInvoiceDocumentForm({
                                   />
                                 </div>
                                 <span className="text-[12px] sm:text-[13px] font-medium text-muted-foreground shrink-0">
-                                  X {formatNumberWithCommas(quantityMt)} (MT)
+                                  X {formatNumberWithCommas(breakdownWeight)} (MT)
                                 </span>
                               </div>
                             </td>
@@ -4359,6 +4379,7 @@ export function CustomInvoiceDocumentForm({
               id="field-notes_comment-input"
               name="comment_value"
               value={notesComment}
+              maxLength={150}
               onChange={(val) => {
                 markDirty();
                 setNotesComment(val);

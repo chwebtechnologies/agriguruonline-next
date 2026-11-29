@@ -46,9 +46,11 @@ import {
   normalizeCurrencyOption,
   getCurrencySymbol,
   parsePackingBagWeightKg,
+  getPackingKgPerBag,
   extractDocumentStatus,
   getConfirmationStep,
   isConfirmationStep,
+  isPlaceholder,
   isStatusCompleted,
   normalizeStepStatus,
   type SaveConfirmationPayload,
@@ -1214,7 +1216,8 @@ export function ConfirmationDocumentForm({
     return Boolean(initialId) && fromData !== 'COMPLETED';
   });
 
-  const markDirty = useCallback(() => {
+  const markDirty = useCallback((event?: React.SyntheticEvent) => {
+    if (event?.target instanceof HTMLElement && event.target.hasAttribute('data-smart-docs-search')) return;
     setHasDraftChanges(true);
     setHasSubmitChanges(true);
   }, []);
@@ -1309,6 +1312,8 @@ export function ConfirmationDocumentForm({
     return '';
   });
   const isFcl = isFclShipBy(shipBy);
+  const shipmentLocked = /^(true|1)$/i.test(String(initialData?.is_si_submitted));
+  const minFclQty = shipmentLocked && isFcl ? Number(initialData?.min_fcl_quantity) || 0 : 0;
 
   const handleShipByChange = (val: string) => {
     markDirty();
@@ -1536,54 +1541,24 @@ export function ConfirmationDocumentForm({
   // Print Preview Modal state & handler
   const [isPreviewOpen, setIsPreviewOpen] = useState<boolean>(false);
 
+  const pdfDocumentId = [
+    draftId,
+    initialData?.confirmation_id,
+    initialData?.confirmationId,
+    initialData?.id,
+    initialData?._id,
+  ].map(toCleanId).find((id) => id && !isPlaceholder(id)) || '';
+  const canUsePdf = Boolean(pdfDocumentId) && !hasDraftChanges && !isSavingDraft && !isSubmitting;
+
   const handleOpenPrintPreview = () => {
-    const effectiveId =
-      draftId ||
-      (typeof window !== 'undefined'
-        ? new URL(window.location.href).searchParams.get('id') || ''
-        : '') ||
-      toCleanId(
-        initialData?.id ||
-          initialData?._id ||
-          initialData?.confirmation_id ||
-          initialData?.confirmationId
-      );
-
-    if (!effectiveId) {
-      toast.error(
-        dict?.smart_docs?.confirmation_form?.save_draft_first_preview ||
-          'Please save the draft first to preview the document.'
-      );
-      return;
-    }
-
-    setIsPreviewOpen(true);
+    if (canUsePdf) setIsPreviewOpen(true);
   };
 
-  // Download PDF state & handler (GET /dms-templates/download-pdf?prefix=confirmation&id=...&lang_code=...&source=web)
-  const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   const handleDownloadPdf = async () => {
-    const effectiveId =
-      draftId ||
-      (typeof window !== 'undefined'
-        ? new URL(window.location.href).searchParams.get('id') || ''
-        : '') ||
-      toCleanId(
-        initialData?.id ||
-          initialData?._id ||
-          initialData?.confirmation_id ||
-          initialData?.confirmationId
-      );
-
-    if (!effectiveId) {
-      toast.error(
-        dict?.smart_docs?.confirmation_form?.save_draft_first_download ||
-          'Please save the draft first to download PDF.'
-      );
-      return;
-    }
-
+    if (!canUsePdf || isDownloadingPdf) return;
+    const effectiveId = pdfDocumentId;
     setIsDownloadingPdf(true);
     try {
       const res = await downloadDocPdfAction({
@@ -3945,7 +3920,7 @@ export function ConfirmationDocumentForm({
 
   // Real-time calculation for MT QTY, BAG QTY & TOTAL VALUE
   useEffect(() => {
-    const bagKg = parsePackingBagWeightKg(packing, packingList);
+    const bagKg = getPackingKgPerBag(packing, packingList);
     const p = parseFloat(String(price || '').replace(/,/g, '')) || 0;
 
     if (isFcl) {
@@ -4010,6 +3985,14 @@ export function ConfirmationDocumentForm({
   }, [isFcl, fclQty, fclCapacity, mtQty, price, packing, packingList]);
 
   // Form Validation
+
+  const getShipmentQuantityErrors = (): Record<string, string> => {
+    if (minFclQty > 0 && Number(fclQty) < minFclQty) {
+      return { fclQty: `FCL quantity must be at least ${minFclQty}` };
+    }
+    return {};
+  };
+
   const validateForm = () => {
     const newErrors: Record<string, string> = {};
     const confirmationNumberRequiredMsg =
@@ -4024,6 +4007,7 @@ export function ConfirmationDocumentForm({
     if (!loadingPort) newErrors.loadingPort = 'Please select loading port';
     if (!destinationPort) newErrors.destinationPort = 'Please select destination port';
     if (!packing) newErrors.packing = 'Please select packing';
+    if (!currency) newErrors.currency = 'Currency is required';
     if (!shippingTerm) newErrors.shippingTerm = 'Please select shipping term';
     if (isFcl) {
       if (!fclQty || Number(fclQty) <= 0) newErrors.fclQty = 'FCL quantity is required';
@@ -4037,6 +4021,7 @@ export function ConfirmationDocumentForm({
       newErrors.shipmentPeriod = 'Please select shipment period';
     }
 
+    Object.assign(newErrors, getShipmentQuantityErrors());
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) {
       scrollToAndFocusField(newErrors);
@@ -4225,7 +4210,7 @@ export function ConfirmationDocumentForm({
     }
 
     // Calculate bag quantity accurately based on FCL / MT and packing bag weight
-    const effectiveBagKg = parsePackingBagWeightKg(packing, packingList);
+    const effectiveBagKg = getPackingKgPerBag(packing, packingList);
     let resolvedBagQty: number | undefined = undefined;
     if (effectiveBagKg !== null && effectiveBagKg > 0) {
       const effectiveMt = isFcl
@@ -4313,7 +4298,7 @@ export function ConfirmationDocumentForm({
       : String(mtQty || '');
 
     const effectiveBag = (() => {
-      const effectiveBagKg = parsePackingBagWeightKg(packing, packingList);
+      const effectiveBagKg = getPackingKgPerBag(packing, packingList);
       if (effectiveBagKg && effectiveBagKg > 0) {
         const mtNum = parseFloat(String(effectiveMt).replace(/[^\d.]/g, '')) || 0;
         if (mtNum > 0) {
@@ -4401,6 +4386,13 @@ export function ConfirmationDocumentForm({
 
   // Save As Draft Action
   const handleSaveDraft = async () => {
+    const quantityErrors = getShipmentQuantityErrors();
+    if (Object.keys(quantityErrors).length) {
+      setErrors((prev) => ({ ...prev, ...quantityErrors }));
+      scrollToAndFocusField(quantityErrors);
+      return;
+    }
+
     if (productId && String(productId).startsWith('prod-custom-')) {
       toast.error('The selected product has not been saved to the server yet. Please re-save or select a saved product.');
       return;
@@ -4472,21 +4464,7 @@ export function ConfirmationDocumentForm({
       if (statusFromRes) {
         setDocStatus(statusFromRes);
       }
-      const savedId =
-        result?.data?.id ||
-        result?.data?._id ||
-        result?.data?.confirmation?.id ||
-        result?.data?.confirmation?._id ||
-        result?.data?.record?.id ||
-        result?.data?.record?._id ||
-        result?.data?.data?.id ||
-        result?.data?.data?._id ||
-        result?.id ||
-        result?._id ||
-        result?.raw?.data?.id ||
-        result?.raw?.id ||
-        result?.data?.confirmation_id ||
-        result?.confirmation_id;
+      const savedId = toCleanId(result?.id || draftId);
 
       const respConfNum =
         result?.data?.confirmation_number ||
@@ -4511,7 +4489,7 @@ export function ConfirmationDocumentForm({
         setDraftId(cleanId);
         lastLoadedDocIdRef.current = cleanId;
         isFormInitializedRef.current = true;
-        if (typeof window !== 'undefined') {
+        if (!onSaveSuccess && typeof window !== 'undefined') {
           const url = new URL(window.location.href);
           if (url.searchParams.get('id') !== cleanId) {
             url.searchParams.set('id', cleanId);
@@ -4521,6 +4499,7 @@ export function ConfirmationDocumentForm({
 
         // Concurrently trigger required post-save API workflow:
         // Update stepper via GET /dms/stepper-list/confirmation/:id?lang_code=en&source=web
+        if (onSaveSuccess) await onSaveSuccess(cleanId, returnData);
         try {
           const stepperRes = await getStepperListAction({
             action: 'confirmation',
@@ -4534,9 +4513,6 @@ export function ConfirmationDocumentForm({
             }
           }
 
-          if (onSaveSuccess) {
-            await onSaveSuccess(cleanId, returnData);
-          }
         } catch (postSyncErr) {
           console.error('[ConfirmationDocumentForm] Post-save API sync error:', postSyncErr);
         }
@@ -4781,7 +4757,7 @@ export function ConfirmationDocumentForm({
         - Fluid on mobile (no trapped inner scroll)
         - Locked internal scrolling on desktop
       */}
-      <div 
+      <div inert={isSavingDraft || isSubmitting}
         className="w-full flex-none lg:flex-1 min-h-fit lg:min-h-0 overflow-visible lg:overflow-y-scroll lg:overscroll-contain custom-scrollbar"
       >
         {/* TOP BAR: Letterhead Toggle | CONFIRMATION Title | Watermark Toggle */}
@@ -5056,7 +5032,7 @@ export function ConfirmationDocumentForm({
                 }
                 loading={isLoadingProducts && productsList.length === 0}
                 error={errors.productId}
-                disabled={readOnly}
+                disabled={readOnly || shipmentLocked}
                 showEditOption={!readOnly}
                 onEditOption={(opt, e) => {
                   e.stopPropagation();
@@ -5176,7 +5152,7 @@ export function ConfirmationDocumentForm({
                 searchable={true}
                 allowCustom={true}
                 error={errors.shipBy}
-                disabled={readOnly}
+                disabled={readOnly || shipmentLocked}
               />
             </div>
           </div>
@@ -5304,7 +5280,7 @@ export function ConfirmationDocumentForm({
                 searchable={true}
                 allowCustom={true}
                 error={errors.packing}
-                disabled={readOnly || !isProductSelected}
+                disabled={readOnly || shipmentLocked || !isProductSelected}
                 showEditOption={!readOnly && isProductSelected}
                 onEditOption={handleEditPacking}
                 showAddNew={!readOnly && isProductSelected}
@@ -5355,6 +5331,7 @@ export function ConfirmationDocumentForm({
                   <DocUnderlineInput
                     id="field-fclQty"
                     type="number"
+                    min={minFclQty || 1}
                     value={fclQty}
                     onChange={(val) => {
                       markDirty();
@@ -5389,7 +5366,7 @@ export function ConfirmationDocumentForm({
                     placeholder="0"
                     icon="fa-solid fa-pen"
                     align="center"
-                    disabled={readOnly || !isProductSelected}
+                    disabled={readOnly || shipmentLocked || !isProductSelected}
                   />
                 </div>
               </div>
@@ -5513,7 +5490,7 @@ export function ConfirmationDocumentForm({
                     placeholder="0.00"
                     icon="fa-solid fa-pen"
                     align="center"
-                    disabled={readOnly || !isProductSelected}
+                    disabled={readOnly || shipmentLocked || !isProductSelected}
                   />
                 </div>
               </div>
@@ -5753,6 +5730,7 @@ export function ConfirmationDocumentForm({
               <DocUnderlineInput
                 id="field-commentValue"
                 value={commentValue}
+                maxLength={150}
                 onChange={(val) => {
                   markDirty();
                   setCommentValue(val);
@@ -5788,8 +5766,9 @@ export function ConfirmationDocumentForm({
           <button
             type="button"
             onClick={handleOpenPrintPreview}
+            disabled={!canUsePdf}
             title={dict?.smart_docs?.confirmation_form?.print_preview || 'Print Preview'}
-            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-destructive/20"
+            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-destructive/20"
           >
             <i className="fa-solid fa-print text-xs" />
             <span>{dict?.smart_docs?.confirmation_form?.print_preview || 'Print Preview'}</span>
@@ -5799,7 +5778,7 @@ export function ConfirmationDocumentForm({
           <button
             type="button"
             onClick={handleDownloadPdf}
-            disabled={isDownloadingPdf}
+            disabled={!canUsePdf || isDownloadingPdf}
             title={dict?.smart_docs?.confirmation_form?.download_pdf || 'Download PDF'}
             className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-destructive/20"
           >
@@ -5945,25 +5924,7 @@ export function ConfirmationDocumentForm({
         isOpen={isPreviewOpen}
         onClose={() => setIsPreviewOpen(false)}
         prefix="confirmation"
-        docId={
-          draftId ||
-          (typeof window !== 'undefined'
-            ? new URL(window.location.href).searchParams.get('id') || ''
-            : '') ||
-          toCleanId(
-            initialData?.id ||
-              initialData?._id ||
-              initialData?.confirmation_id ||
-              initialData?.confirmationId
-          )
-        }
-        candidateIds={[
-          draftId,
-          toCleanId(initialData?.id),
-          toCleanId(initialData?._id),
-          toCleanId(initialData?.confirmation_id),
-          toCleanId(initialData?.confirmationId),
-        ].filter((x): x is string => Boolean(x))}
+        docId={pdfDocumentId}
         docNumber={
           confirmationNumber ||
           toCleanLabel(initialData?.confirmationNumber || initialData?.confirmation_number) ||

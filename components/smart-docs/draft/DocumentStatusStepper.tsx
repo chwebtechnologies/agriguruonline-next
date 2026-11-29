@@ -17,6 +17,10 @@ import {
   isPhytoCertificateStep,
   isFumigationCertificateStep,
   isCertificateOfOriginStep,
+  isWqCertificateStep,
+  isStepEnabled,
+  isVisibleWorkflowStep,
+  normalizeStepStatus,
   extractStepRedirectId,
   extractStepId,
   getStepSelfId,
@@ -100,31 +104,19 @@ export function cleanBaseContractNumber(val?: string | null, hasSplits?: boolean
 
 export type NormalizedStatus = 'completed' | 'in_progress' | 'pending' | 'locked';
 
-export function normalizeStepStatus(rawStatus?: string | boolean, step?: any): NormalizedStatus {
-  if (step?.is_completed === true || rawStatus === true) return 'completed';
-  if (!rawStatus) return 'pending';
-  const s = String(rawStatus).toLowerCase().trim();
-  if (['completed', 'complete', 'done', 'approved', 'success', 'finished', 'true'].includes(s)) {
-    return 'completed';
-  }
-  if (['locked', 'lock', 'blocked'].includes(s)) {
-    return 'locked';
-  }
-  return 'pending';
-}
-
 export function isStepPdfEnabled(step: StepperDocumentItem): boolean {
-  if (step.pdf_enabled === false || step.is_pdf_available === false) {
+  const enabled = step.is_enabled ?? step.isEnabled ?? step.enabled;
+  if (/^(false|0)$/i.test(String(enabled)) || step.pdf_enabled === false || step.is_pdf_available === false) {
     return false;
   }
-  if (Boolean(step.pdf_url || step.pdf || step.download_url || step.file_url)) {
+  if ([step.pdf_url, step.pdf, step.download_url, step.file_url].some((url) => typeof url === 'string' && url.trim())) {
     return true;
   }
-  if (step.pdf_enabled === true || step.is_pdf_available === true) {
-    return true;
-  }
-  const norm = normalizeStepStatus(step.status || step.document_status || step.step_status);
-  return norm === 'completed';
+  if (!extractStepRedirectId(step)) return false;
+
+  const status = normalizeStepStatus(step.status || step.document_status || step.step_status, step);
+  return step.pdf_enabled === true || step.is_pdf_available === true ||
+    /^(true|1)$/i.test(String(enabled)) || status === 'completed';
 }
 
 export interface DocumentStatusStepperProps {
@@ -288,7 +280,7 @@ export function DocumentStatusStepper({
 
   const safeSteps = Array.isArray(steps) ? steps : [];
   const visibleSteps = useMemo(() => {
-    return safeSteps.filter((s) => !s.is_hidden && String(s.is_hidden) !== 'true');
+    return safeSteps.filter(isVisibleWorkflowStep);
   }, [safeSteps]);
 
   // Keep internal selection synced if parent passes new selectedStep or currentStepIndex
@@ -366,13 +358,11 @@ export function DocumentStatusStepper({
   }, [steps, selectedIndex, stepId]);
 
   const completedCount = visibleSteps.filter(
-    (s) => normalizeStepStatus(s?.status || s?.document_status || s?.step_status) === 'completed'
+    (step) => normalizeStepStatus(step.status || step.document_status || step.step_status, step) === 'completed'
   ).length;
 
   const isContractView =
-    Boolean(propIsContractStep) ||
-    selectedIndex === 1 ||
-    (safeSteps.length > selectedIndex && isContractStep(safeSteps[selectedIndex], selectedIndex));
+    propIsContractStep ?? isContractStep(propSelectedStep ?? visibleSteps[selectedIndex]);
 
   const getStepperContext = useCallback(() => {
     // 1. Resolve stepper action/type (strictly respect explicit propStepperType first)
@@ -433,7 +423,7 @@ export function DocumentStatusStepper({
 
     // 3. Fallback to active step redirect_id if still not resolved
     if (!sId || sId === 'new-confirmation') {
-      const activeStep = safeSteps[selectedIndex] || safeSteps[0];
+      const activeStep = propSelectedStep ?? visibleSteps[selectedIndex] ?? visibleSteps[0];
       const activeRedirect = getStepSelfId(activeStep);
       if (activeRedirect && String(activeRedirect) !== 'new-confirmation') {
         sId = String(activeRedirect);
@@ -457,7 +447,8 @@ export function DocumentStatusStepper({
     propStepperId,
     propStepId,
     propIsContractStep,
-    safeSteps,
+    propSelectedStep,
+    visibleSteps,
     selectedIndex,
   ]);
 
@@ -553,34 +544,28 @@ export function DocumentStatusStepper({
       return;
     }
 
-    const cleanId = String(getStepSelfId(step) || step.id || step._id || stepId || '').trim();
+    const cleanId = extractStepRedirectId(step);
     if (!cleanId) return;
 
     try {
-      const stepName = String(
-        step.document_name || step.name || step.title || step.id || ''
-      ).toLowerCase();
-      const isBillOfLading = isBillOfLadingStep(step) || stepName.includes('lading') || step.step === 5;
-      const isCommercialInvoice = !isBillOfLading && (isCommercialInvoiceStep(step) || stepName.includes('commercial') || step.step === 7);
-      const isPackingList = !isBillOfLading && !isCommercialInvoice && (isPackingListStep(step) || stepName.includes('packing') || step.step === 8);
-      const isPhyto = !isBillOfLading && !isCommercialInvoice && !isPackingList && (isPhytoCertificateStep(step) || stepName.includes('phyto') || step.step === 9);
-      const isFumigation = !isBillOfLading && !isCommercialInvoice && !isPackingList && !isPhyto && (isFumigationCertificateStep(step) || stepName.includes('fumigation') || step.step === 10);
-      const isOrigin = !isBillOfLading && !isCommercialInvoice && !isPackingList && !isPhyto && !isFumigation && (isCertificateOfOriginStep(step) || stepName.includes('origin') || step.step === 11);
-      const isCustomInvoice = !isBillOfLading && !isCommercialInvoice && !isPackingList && !isPhyto && !isFumigation && (isCustomInvoiceStep(step) || stepName.includes('custom') || (stepName.includes('invoice') && !stepName.includes('proforma')) || step.step === 6);
-      const isShipment = !isBillOfLading && !isCommercialInvoice && !isPackingList && !isPhyto && !isFumigation && !isCustomInvoice && (stepName.includes('shipment') || stepName.includes('instruction') || step.step === 4);
-      const isContract = !isBillOfLading && !isCommercialInvoice && !isPackingList && !isPhyto && !isFumigation && !isCustomInvoice && !isShipment && (stepName.includes('contract') || step.step === 2);
-      const isProforma = !isBillOfLading && !isCommercialInvoice && !isPackingList && !isPhyto && !isFumigation && !isCustomInvoice && !isShipment && !isContract && (stepName.includes('proforma') || step.step === 3);
-      const prefix = isBillOfLading ? 'bill_of_lading' : isCommercialInvoice ? 'commercial_invoice' : isPackingList ? 'packing_list' : isPhyto ? 'phyto_certificate' : isOrigin ? 'certificate_of_origin' : isFumigation ? 'fumigation_certificate' : isCustomInvoice ? 'custom_invoice' : isShipment ? 'shipment_instruction' : isContract ? 'contract' : isProforma ? 'proforma' : 'confirmation';
+      const prefix = isWqCertificateStep(step) ? 'wq_certificate' : step.document_prefix || (
+        isCertificateOfOriginStep(step) ? 'origin_certificate' :
+        isFumigationCertificateStep(step) ? 'fumigation_certificate' :
+        isPhytoCertificateStep(step) ? 'phyto_certificate' :
+        isPackingListStep(step) ? 'packing_list' :
+        isCommercialInvoiceStep(step) ? 'commercial_invoice' :
+        isCustomInvoiceStep(step) ? 'custom_invoice' :
+        isBillOfLadingStep(step) ? 'bill_of_lading' :
+        isShipmentInstructionStep(step) ? 'shipment_instruction' :
+        isProformaStep(step) ? 'proforma_invoice' :
+        isContractStep(step) ? 'contract' :
+        isConfirmationStep(step) ? 'confirmation' : ''
+      );
+      if (!prefix) return;
 
       const res = await downloadDocPdfAction({
         prefix,
         id: cleanId,
-        customInvoiceId: isCustomInvoice ? cleanId : undefined,
-        commercialInvoiceId: isCommercialInvoice ? cleanId : undefined,
-        packingListId: isPackingList ? cleanId : undefined,
-        phytoCertificateId: isPhyto ? cleanId : undefined,
-        fumigationCertificateId: isFumigation ? cleanId : undefined,
-        certificateOfOriginId: isOrigin ? cleanId : undefined,
         lang,
       });
 
@@ -733,10 +718,7 @@ export function DocumentStatusStepper({
     }
   };
 
-  const currentStep =
-    (typeof currentStepIndex === 'number' && safeSteps[currentStepIndex])
-      ? safeSteps[currentStepIndex]
-      : propSelectedStep;
+  const currentStep = propSelectedStep ?? visibleSteps[selectedIndex];
 
   const isCurrentConfirmation = isConfirmationStep(currentStep, currentStepIndex);
   const isCurrentContract = !isCurrentConfirmation && isContractStep(currentStep, currentStepIndex);
@@ -1088,7 +1070,7 @@ export function DocumentStatusStepper({
                   `${dict?.smart_docs?.step_prefix || 'Document'} ${index + 1}`;
 
                 const rawStatus = step.status || step.document_status || step.step_status;
-                const normalized = normalizeStepStatus(rawStatus);
+                const normalized = normalizeStepStatus(rawStatus, step);
                 const isSelected = propSelectedStep
                   ? isSameWorkflowStep(step, propSelectedStep)
                   : selectedIndex === index;
@@ -1097,16 +1079,9 @@ export function DocumentStatusStepper({
                 const stepNumber = step.step ?? step.step_number ?? step.order ?? index + 1;
                 const pdfUrl = step.pdf_url || step.pdf || step.download_url || step.file_url;
 
-                const isStepLocked = Boolean(
-                  step.is_locked ||
-                    step.locked ||
-                    step.is_disabled ||
-                    step.disabled ||
-                    step.is_enabled === false ||
-                    step.isEnabled === false ||
-                    step.enabled === false ||
-                    normalized === 'locked'
-                );
+                const isStepLocked = !isStepEnabled(step, index, visibleSteps, selectedIndex, {
+                  confirmationId: propConfirmationId,
+                });
 
                 return (
                   <div

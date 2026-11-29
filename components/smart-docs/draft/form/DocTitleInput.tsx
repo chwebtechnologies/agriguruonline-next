@@ -109,6 +109,7 @@ export const DocTitleInput = forwardRef<HTMLInputElement, DocTitleInputProps>(
               <input
                 ref={localInputRef}
                 type="text"
+                maxLength={30}
                 value={displayValue}
                 onChange={(e) => onChange(e.target.value)}
                 disabled={!isEditable}

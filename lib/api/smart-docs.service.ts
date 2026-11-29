@@ -4402,7 +4402,7 @@ export const smartDocsService = {
 
   /**
    * Updates consignee details for a buyer with authentication:
-   * PATCH /instructions/buyer-instruction/consignee/:buyerId?lang_code=en&source=web
+   * PATCH /instructions/buyer-instruction/:buyerId?lang_code=en&source=web
    */
   updateBuyerConsignees: async (
     buyerId: string,
@@ -4521,7 +4521,7 @@ export const smartDocsService = {
       });
       const data = await response.json().catch(() => ({}));
 
-      if (response.ok && data?.success !== 0 && data?.status !== 0) {
+      if (response.ok && data?.success !== false && data?.success !== 0 && data?.status !== false && data?.status !== 0) {
         return {
           success: true,
           message: data?.message || 'Consignee details saved successfully',
@@ -4869,7 +4869,7 @@ export const smartDocsService = {
       });
       const data = await response.json().catch(() => ({}));
 
-      if (response.ok && data?.success !== 0 && data?.status !== 0) {
+      if (response.ok && data?.success !== false && data?.success !== 0 && data?.status !== false && data?.status !== 0) {
         return {
           success: true,
           message: data?.message || 'Notify party details saved successfully',
@@ -11577,6 +11577,7 @@ export const smartDocsService = {
           'wq_certificate',
           'wq-certificate',
           'wqCertificate',
+          'w_and_q_certificate',
           'wq_certificates',
           'wq-certificates',
           'wq',
@@ -11857,6 +11858,7 @@ export const smartDocsService = {
           'wq_certificate',
           'wq-certificate',
           'wqCertificate',
+          'w_and_q_certificate',
           'wq_certificates',
           'wq-certificates',
           'wq',
@@ -14630,7 +14632,7 @@ export function normalizeStepStatus(rawStatus?: string | boolean, step?: any): N
 
 export function isVisibleWorkflowStep(step?: StepperDocumentItem | null): boolean {
   if (!step) return false;
-  if (step.is_hidden === true || step.is_hidden === 1 || String(step.is_hidden) === 'true') {
+  if (/^(true|1)$/i.test(String(step.is_hidden))) {
     return false;
   }
   return true;
@@ -15462,6 +15464,7 @@ export function isWqCertificateStep(step?: StepperDocumentItem | null, index?: n
       id.includes('wq') ||
       name.includes('wq') ||
       slug.includes('wq') ||
+      /w[\s_-]*and[\s_-]*q/i.test(slug) ||
       redirect.includes('wq') ||
       id.includes('weight') ||
       name.includes('weight') ||
@@ -15665,24 +15668,12 @@ export function mergeStepperWithHidden(
     const matchedPrev = existingSteps.find((prev) => isSameWorkflowStep(newStep, prev));
 
     if (matchedPrev) {
-      // 1. Preserve hidden state
-      if (newStep.is_hidden !== undefined && newStep.is_hidden !== null) {
-        const isHidden =
-          newStep.is_hidden === true ||
-          newStep.is_hidden === 1 ||
-          String(newStep.is_hidden).toLowerCase() === 'true';
-        mergedStep.is_hidden = isHidden;
-      } else if (matchedPrev.is_hidden !== undefined && matchedPrev.is_hidden !== null) {
-        const isHidden =
-          matchedPrev.is_hidden === true ||
-          matchedPrev.is_hidden === 1 ||
-          String(matchedPrev.is_hidden).toLowerCase() === 'true';
-        mergedStep.is_hidden = isHidden;
-      }
+      const hidden = newStep.is_hidden ?? matchedPrev.is_hidden;
+      if (hidden != null) mergedStep.is_hidden = !isVisibleWorkflowStep({ is_hidden: hidden });
 
       // 2. Preserve completed status: Never downgrade an already completed step to pending
-      const prevNorm = normalizeStepStatus(matchedPrev.status || matchedPrev.document_status || matchedPrev.step_status);
-      const newNorm = normalizeStepStatus(newStep.status || newStep.document_status || newStep.step_status);
+      const prevNorm = normalizeStepStatus(matchedPrev.status || matchedPrev.document_status || matchedPrev.step_status, matchedPrev);
+      const newNorm = normalizeStepStatus(newStep.status || newStep.document_status || newStep.step_status, newStep);
       if (prevNorm === 'completed' && newNorm !== 'completed') {
         mergedStep.status = matchedPrev.status || 'completed';
       }
@@ -15696,10 +15687,8 @@ export function mergeStepperWithHidden(
       }
 
       // 4. Preserve PDF availability / URLs if already unlocked
-      if (matchedPrev.pdf_enabled || matchedPrev.is_pdf_available) {
-        mergedStep.pdf_enabled = true;
-        mergedStep.is_pdf_available = true;
-      }
+      mergedStep.pdf_enabled ??= matchedPrev.pdf_enabled;
+      mergedStep.is_pdf_available ??= matchedPrev.is_pdf_available;
       if (matchedPrev.pdf_url && !mergedStep.pdf_url) {
         mergedStep.pdf_url = matchedPrev.pdf_url;
       }
@@ -15707,25 +15696,14 @@ export function mergeStepperWithHidden(
         mergedStep.pdf = matchedPrev.pdf;
       }
 
-      // 5. Preserve is_enabled / isEnabled flag if explicitly present
-      if (newStep.is_enabled !== undefined && newStep.is_enabled !== null) {
-        mergedStep.is_enabled = Boolean(newStep.is_enabled);
-      } else if (matchedPrev.is_enabled !== undefined && matchedPrev.is_enabled !== null) {
-        mergedStep.is_enabled = Boolean(matchedPrev.is_enabled);
+      const enabled = newStep.is_enabled ?? newStep.isEnabled ?? newStep.enabled ??
+        matchedPrev.is_enabled ?? matchedPrev.isEnabled ?? matchedPrev.enabled;
+      if (/^(true|false|1|0)$/i.test(String(enabled))) {
+        mergedStep.is_enabled = /^(true|1)$/i.test(String(enabled));
+        mergedStep.isEnabled = mergedStep.is_enabled;
       }
-      if (newStep.isEnabled !== undefined && newStep.isEnabled !== null) {
-        mergedStep.isEnabled = Boolean(newStep.isEnabled);
-      } else if (matchedPrev.isEnabled !== undefined && matchedPrev.isEnabled !== null) {
-        mergedStep.isEnabled = Boolean(matchedPrev.isEnabled);
-      }
-    } else {
-      if (newStep.is_hidden !== undefined && newStep.is_hidden !== null) {
-        const isHidden =
-          newStep.is_hidden === true ||
-          newStep.is_hidden === 1 ||
-          String(newStep.is_hidden).toLowerCase() === 'true';
-        mergedStep.is_hidden = isHidden;
-      }
+    } else if (newStep.is_hidden != null) {
+      mergedStep.is_hidden = !isVisibleWorkflowStep(newStep);
     }
 
     return mergedStep;
@@ -15752,20 +15730,18 @@ export function isStepEnabled(
 ): boolean {
   if (!step) return false;
 
-  // 1. Explicit backend response takes highest priority
-  if (typeof step.is_enabled === 'boolean') {
-    return step.is_enabled;
-  }
-  if (typeof step.isEnabled === 'boolean') {
-    return step.isEnabled;
-  }
-  if (step.is_locked === true || step.locked === true) {
+  if (!isVisibleWorkflowStep(step)) return false;
+
+  const norm = normalizeStepStatus(step.status || step.document_status || step.step_status, step);
+  if ([step.is_locked, step.locked, step.is_disabled, step.disabled].some(
+    (flag) => /^(true|1)$/i.test(String(flag))
+  ) || norm === 'locked') {
     return false;
   }
-  const norm = normalizeStepStatus(step.status || step.document_status || step.step_status);
-  if (norm === 'locked') {
-    return false;
-  }
+
+  const enabled = step.is_enabled ?? step.isEnabled ?? step.enabled;
+  if (/^(true|1)$/i.test(String(enabled))) return true;
+  if (/^(false|0)$/i.test(String(enabled))) return false;
 
   // 2. Current selected step is always open/enabled
   if (index === currentIndex) {
@@ -18361,6 +18337,26 @@ export function parsePackingBagWeightKg(
   return parseWeightFromString(trimmed);
 }
 
+export function getPackingKgPerBag(
+  packing: string,
+  packingList: Array<{ value: string; label: string; bagWeightKg?: number; [key: string]: any }>
+): number | null {
+  const quantity = parsePackingBagWeightKg(packing, packingList);
+  if (quantity === null) return null;
+
+  const selection = packing.trim().toLowerCase();
+  const option = packingList.find((item) =>
+    [item.value, item.id, item._id, item.packing_type_id, item.label].some(
+      (value) => value != null && String(value).trim().toLowerCase() === selection
+    )
+  );
+  const conversion = Number(
+    option?.conversion_factor ?? option?.conversionFactor ??
+    option?.packing_type?.conversion_factor ?? option?.packing_type?.conversionFactor
+  );
+  return Number.isFinite(conversion) && conversion > 0 ? quantity / conversion : quantity;
+}
+
 function parseWeightFromString(str?: string): number | null {
   if (!str || typeof str !== 'string') return null;
   const s = str.trim();
@@ -18428,7 +18424,7 @@ function parseWeightFromString(str?: string): number | null {
     return 50;
   }
 
-  return 50;
+  return null;
 }
 
 export interface SmartDocsProductDetailsResult {

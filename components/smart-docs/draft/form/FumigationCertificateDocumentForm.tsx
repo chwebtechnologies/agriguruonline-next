@@ -1724,6 +1724,7 @@ export function FumigationCertificateDocumentForm({
               <DocUnderlineInput
                 id="fumigation-commentValue-input"
                 value={commentValue}
+                maxLength={150}
                 disabled={readOnly}
                 onChange={(val) => {
                   markDirty();

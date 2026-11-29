@@ -666,6 +666,8 @@ const BILL_OF_LADING_FIELD_PRIORITY = [
   'port_of_loading',
   'sb_no',
   'ectn_number',
+  'gross_weight',
+  'net_weight',
   'containers',
   'notes_title',
   'notes_comment',
@@ -1694,6 +1696,10 @@ export default function BillOfLadingDocumentForm({
       blObj?.net_weight ?? initialData?.net_weight ?? initialData?.net_weight_mts
     );
   }, [initialData]);
+  const isVesselShipment = String(initialData?.ship_by || initialData?.bill_of_lading?.ship_by || '').trim().toUpperCase() === 'VESSEL';
+  const [grossWeight, setGrossWeight] = useState(initialGrossWeightDisplay);
+  const [netWeight, setNetWeight] = useState(initialNetWeightDisplay);
+
   const freightCharges = safeString(
     initialData?.freight_charges ??
       initialData?.freight ??
@@ -1710,10 +1716,9 @@ export default function BillOfLadingDocumentForm({
     let totalBags = 0;
     let totalGrossMilliKg = 0;
     let totalNetMilliKg = 0;
-    let hasContainerGross = false;
-    let hasContainerNet = false;
 
     containers.forEach((c) => {
+      if (!String(c.container_no ?? '').trim()) return;
       const b = Number(String(c.bags || '').replace(/,/g, ''));
       if (!isNaN(b) && isFinite(b) && b > 0) totalBags += b;
 
@@ -1721,7 +1726,6 @@ export default function BillOfLadingDocumentForm({
         const gw = Number(String(c.gross_weight).replace(/,/g, '').trim());
         if (!isNaN(gw) && isFinite(gw) && gw >= 0) {
           totalGrossMilliKg += Math.round(gw * 1000);
-          hasContainerGross = true;
         }
       }
 
@@ -1729,7 +1733,6 @@ export default function BillOfLadingDocumentForm({
         const nw = Number(String(c.net_weight).replace(/,/g, '').trim());
         if (!isNaN(nw) && isFinite(nw) && nw >= 0) {
           totalNetMilliKg += Math.round(nw * 1000);
-          hasContainerNet = true;
         }
       }
     });
@@ -1740,27 +1743,16 @@ export default function BillOfLadingDocumentForm({
       totalNet: totalNetMilliKg / 1000,
       totalGrossMts: Math.round(totalGrossMilliKg / 1000) / 1000,
       totalNetMts: Math.round(totalNetMilliKg / 1000) / 1000,
-      hasContainerGross,
-      hasContainerNet,
     };
   }, [containers]);
 
-  const displayTotalBags = useMemo(() => {
-    if (tableTotals.totalBags > 0) return String(tableTotals.totalBags);
-    return safeString(initialData?.total_bags || initialData?.bags || '0');
-  }, [tableTotals.totalBags, initialData]);
-
-  const displayGrossWeight = useMemo(() => {
-    if (tableTotals.hasContainerGross) return formatWeightMtsForPayload(tableTotals.totalGrossMts);
-    if (initialGrossWeightDisplay) return initialGrossWeightDisplay;
-    return '0.000';
-  }, [tableTotals.hasContainerGross, tableTotals.totalGrossMts, initialGrossWeightDisplay]);
-
-  const displayNetWeight = useMemo(() => {
-    if (tableTotals.hasContainerNet) return formatWeightMtsForPayload(tableTotals.totalNetMts);
-    if (initialNetWeightDisplay) return initialNetWeightDisplay;
-    return '0.000';
-  }, [tableTotals.hasContainerNet, tableTotals.totalNetMts, initialNetWeightDisplay]);
+  const packingQuantity = Number(initialData?.packing_type_quantity ?? initialData?.packing_type?.quantity ?? initialData?.packingTypeQuantity) || 1;
+  const packingConversion = Number(initialData?.packing_type_conversion_factor ?? initialData?.packing_type?.conversion_factor ?? initialData?.packingTypeConversionFactor) || 1;
+  const displayTotalBags = String(isVesselShipment
+    ? Math.round(((Number(netWeight) || 0) * 1000 / packingQuantity) * packingConversion)
+    : tableTotals.totalBags);
+  const displayGrossWeight = isVesselShipment ? grossWeight : formatWeightMtsForPayload(tableTotals.totalGrossMts);
+  const displayNetWeight = isVesselShipment ? netWeight : formatWeightMtsForPayload(tableTotals.totalNetMts);
 
   // Mark form as dirty when user edits
   const markDirty = useCallback(() => {
@@ -1867,9 +1859,11 @@ export default function BillOfLadingDocumentForm({
       )
     );
     setContainers(buildInitialContainers(initialData));
+    setGrossWeight(initialGrossWeightDisplay);
+    setNetWeight(initialNetWeightDisplay);
     setNotesTitle(safeString(initialData.comment_label || initialData.comment_title || initialData.notes_title || initialData.extra_title));
     setNotesComment(safeString(initialData.comment_value || initialData.comment_text || initialData.notes_comment || initialData.comment || initialData.extra_comment));
-  }, [initialData, dataVersion, effectiveBLId]);
+  }, [initialData, dataVersion, effectiveBLId, initialGrossWeightDisplay, initialNetWeightDisplay]);
 
   // Container Table Row handler
   const handleContainerChange = (index: number, field: keyof ContainerItem, val: string) => {
@@ -1890,19 +1884,61 @@ export default function BillOfLadingDocumentForm({
     });
   };
 
-  // Collect only container rows that actually have at least one detail filled in
   const getFilledContainerRows = useCallback(() => {
+    if (isVesselShipment) return [];
     return containers
       .map((c, idx) => ({ c, idx }))
-      .filter(
-        ({ c }) =>
-          hasNonEmptyContainerValue(c.container_no) ||
-          hasNonEmptyContainerValue(c.seal_no) ||
-          hasNonEmptyContainerValue(c.bags) ||
-          hasNonEmptyContainerValue(c.gross_weight) ||
-          hasNonEmptyContainerValue(c.net_weight)
-      );
-  }, [containers]);
+      .filter(({ c }) => String(c.container_no ?? '').trim() !== '');
+  }, [containers, isVesselShipment]);
+
+  const validateBillOfLading = (submit: boolean) => {
+    const fieldErrors: Record<string, string> = {};
+    const checkWeights = (gross: string, net: string, prefix = '') => {
+      const format = /^\d{1,5}(?:\.\d{1,3})?$/;
+      if (gross && !format.test(gross)) fieldErrors[prefix + 'gross_weight'] = 'Gross weight must be at most 99999.999';
+      if (net && !format.test(net)) fieldErrors[prefix + 'net_weight'] = 'Net weight must be at most 99999.999';
+      if (gross && net && Number(gross) < Number(net)) {
+        fieldErrors[prefix + 'gross_weight'] = 'Gross weight cannot be less than net weight';
+      }
+    };
+
+    if (!blNo.trim()) fieldErrors.bl_number = 'BL number is required';
+    if (sailingDate && arrivalDate && arrivalDate <= sailingDate) {
+      fieldErrors.arrival_date = 'Arrival date must be after sailing date';
+    }
+    if (trackingLink.trim() && !/^(https?:\/\/)?([\w-]+(\.[\w-]+)+)(:[0-9]{1,5})?(\/[^\s]*)?$/.test(trackingLink.trim())) {
+      fieldErrors.tracking_link = 'Please enter a valid tracking link';
+    }
+    if (isEctnEnabled && !ectnNumber.trim()) fieldErrors.ectn_number = 'ECTN number is required';
+    if (isVesselShipment) {
+      checkWeights(grossWeight, netWeight);
+      if (!grossWeight || Number(grossWeight) <= 0) fieldErrors.gross_weight = 'Gross weight must be greater than 0';
+      if (!netWeight || Number(netWeight) <= 0) fieldErrors.net_weight = 'Net weight must be greater than 0';
+    } else {
+      containers.forEach((row, index) => {
+        checkWeights(String(row.gross_weight ?? '').replace(/,/g, '').trim(), String(row.net_weight ?? '').replace(/,/g, '').trim(), `containers.${index}.`);
+      });
+    }
+
+    if (submit) {
+      if (!vesselName.trim()) fieldErrors.vessel_name = 'Vessel name is required';
+      if (!voyageNo.trim()) fieldErrors.voyage_number = 'Voyage number is required';
+      if (!shippingLine.trim()) fieldErrors.shipping_line = 'Shipping line is required';
+      if (!sailingDate) fieldErrors.sailing_date = 'Sailing date is required';
+      if (!arrivalDate) fieldErrors.arrival_date = 'Arrival date is required';
+      if (!bookingNo.trim()) fieldErrors.booking_number = 'Booking number is required';
+      if (!sbNo.trim()) fieldErrors.sb_no = 'Shipping bill number is required';
+      if (isAnyLoadingPort && !portOfLoading) fieldErrors.loading_port_id = 'Loading port is required';
+      if (!isVesselShipment && getFilledContainerRows().length === 0) {
+        fieldErrors.containers = 'At least one container number is required';
+      }
+    }
+
+    setErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length === 0) return true;
+    scrollToAndFocusBillOfLadingField(fieldErrors);
+    return false;
+  };
 
   // Build Payload
   const getBillOfLadingPayload = useCallback(() => {
@@ -1948,17 +1984,8 @@ export default function BillOfLadingDocumentForm({
         ? candidatePortIdOrName
         : undefined;
 
-    // Always derive top-level gross_weight & net_weight (in MTS) directly from the containers
-    // being submitted (in KG / 1000) so top-level weights strictly match container totals.
-    const isVesselShipment = String(initialData?.ship_by || '').toUpperCase() === 'VESSEL';
-    const topLevelGrossWeight =
-      isVesselShipment && !tableTotals.hasContainerGross && initialGrossWeightDisplay
-        ? formatWeightMtsForPayload(Number(String(initialGrossWeightDisplay).replace(/,/g, '')))
-        : formatWeightMtsForPayload(tableTotals.totalGrossMts);
-    const topLevelNetWeight =
-      isVesselShipment && !tableTotals.hasContainerNet && initialNetWeightDisplay
-        ? formatWeightMtsForPayload(Number(String(initialNetWeightDisplay).replace(/,/g, '')))
-        : formatWeightMtsForPayload(tableTotals.totalNetMts);
+    const topLevelGrossWeight = formatWeightMtsForPayload(isVesselShipment ? Number(grossWeight) : tableTotals.totalGrossMts);
+    const topLevelNetWeight = formatWeightMtsForPayload(isVesselShipment ? Number(netWeight) : tableTotals.totalNetMts);
 
     const isPlaceholderId = (val?: string) =>
       !val ||
@@ -2004,8 +2031,9 @@ export default function BillOfLadingDocumentForm({
   }, [
     getFilledContainerRows,
     tableTotals,
-    initialGrossWeightDisplay,
-    initialNetWeightDisplay,
+    isVesselShipment,
+    grossWeight,
+    netWeight,
     draftId,
     effectiveBLId,
     shipmentInstructionId,
@@ -2037,6 +2065,7 @@ export default function BillOfLadingDocumentForm({
   // Save Draft Handler
   const handleSaveDraft = async () => {
     if (isSavingDraft || isSubmitting || readOnly) return;
+    if (!validateBillOfLading(false)) return;
     setIsSavingDraft(true);
     setErrors({});
     setUnmatchedErrors([]);
@@ -2272,10 +2301,12 @@ export default function BillOfLadingDocumentForm({
   const handleSubmit = async () => {
     if (isSubmitting || isSavingDraft || readOnly) return;
 
+    if (!validateBillOfLading(true)) return;
+
     const totalCount = containers.length;
     const filledCount = getFilledContainerRows().length;
 
-    if (totalCount > 0 && filledCount < totalCount) {
+    if (!isVesselShipment && filledCount > 0 && filledCount < totalCount) {
       setContainerConfirmModal({ open: true, filledCount, totalCount });
       return;
     }
@@ -3029,18 +3060,50 @@ export default function BillOfLadingDocumentForm({
                     <span className="font-medium text-foreground">{hsnCode}</span>
                   </div>
                 ) : null}
-                {displayGrossWeight ? (
-                  <div>
-                    <span className="font-bold text-muted-foreground/85 uppercase tracking-wider">GROSS WEIGHT: </span>
-                    <span className="font-medium text-foreground">{displayGrossWeight} MTS</span>
-                  </div>
-                ) : null}
-                {displayNetWeight ? (
-                  <div>
-                    <span className="font-bold text-muted-foreground/85 uppercase tracking-wider">NET WEIGHT: </span>
-                    <span className="font-medium text-foreground">{displayNetWeight} MTS</span>
-                  </div>
-                ) : null}
+                <div id="field-gross_weight" data-field="gross_weight" className="flex items-center gap-2">
+                  <span className="font-bold text-muted-foreground/85 uppercase tracking-wider">GROSS WEIGHT: </span>
+                  {isVesselShipment ? (
+                    <DocUnderlineInput
+                      type="number"
+                      min={0}
+                      max={99999.999}
+                      step="0.001"
+                      value={grossWeight}
+                      onChange={(value) => {
+                        markDirty();
+                        setGrossWeight(value);
+                        setErrors((prev) => ({ ...prev, gross_weight: '', net_weight: '' }));
+                      }}
+                      disabled={readOnly}
+                      error={errors.gross_weight}
+                      icon="fa-solid fa-pen"
+                      className="w-28"
+                    />
+                  ) : <span className="font-medium text-foreground">{displayGrossWeight}</span>}
+                  <span className="font-medium text-foreground">MTS</span>
+                </div>
+                <div id="field-net_weight" data-field="net_weight" className="flex items-center gap-2">
+                  <span className="font-bold text-muted-foreground/85 uppercase tracking-wider">NET WEIGHT: </span>
+                  {isVesselShipment ? (
+                    <DocUnderlineInput
+                      type="number"
+                      min={0}
+                      max={99999.999}
+                      step="0.001"
+                      value={netWeight}
+                      onChange={(value) => {
+                        markDirty();
+                        setNetWeight(value);
+                        setErrors((prev) => ({ ...prev, gross_weight: '', net_weight: '' }));
+                      }}
+                      disabled={readOnly}
+                      error={errors.net_weight}
+                      icon="fa-solid fa-pen"
+                      className="w-28"
+                    />
+                  ) : <span className="font-medium text-foreground">{displayNetWeight}</span>}
+                  <span className="font-medium text-foreground">MTS</span>
+                </div>
 
                 {/* SB.NO (EDITABLE WITH PENCIL) - FULL WIDTH */}
                 <div className="flex items-center gap-2 mt-2 pt-2 border-t border-dashed border-border/70 w-full" id="field-sb_no" data-field="sb_no">
@@ -3132,129 +3195,131 @@ export default function BillOfLadingDocumentForm({
             Dynamic rows matching FCL count ("jine fcls honge utne aayenge")
             All fields optional ("sabhi cheese optional hai")
            ======================================================== */}
-        <div
-          id="field-containers"
-          data-field="containers"
-          className={`w-full overflow-x-auto border-b border-border bg-card ${
-            errors.containers ? 'ring-1 ring-inset ring-brand-red/60' : ''
-          }`}
-        >
-          {errors.containers && (
-            <div className="px-3 py-1.5 bg-brand-red/10 border-b border-brand-red/30 text-[11px] text-brand-red font-semibold flex items-center gap-1.5">
-              <i className="fa-solid fa-circle-exclamation text-[11px] shrink-0 text-brand-red" />
-              <span>{errors.containers}</span>
-            </div>
-          )}
-          <table className="w-full text-left border-collapse min-w-[700px]">
-            <thead>
-              <tr className="bg-muted/20 text-muted-foreground/85 uppercase text-[14px] font-bold tracking-wider border-b border-border divide-x divide-border">
-                <th className="py-2.5 px-3 w-12 sm:w-16 text-center">Sr</th>
-                <th className="py-2.5 px-3">CONTAINER NO</th>
-                <th className="py-2.5 px-3">SEAL NO</th>
-                <th className="py-2.5 px-3">BAGS</th>
-                <th className="py-2.5 px-3">GROSS Wt (KG)</th>
-                <th className="py-2.5 px-3">NET Wt (KG)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {containers.map((c, idx) => (
-                <tr key={c.id || `row-${idx}`} className="hover:bg-muted/15 transition-colors divide-x divide-border">
-                  {/* Sr */}
-                  <td className="py-2 px-3 text-center text-xs font-bold text-muted-foreground/90">
-                    {idx + 1}
-                  </td>
+        {!isVesselShipment && (
+          <div
+            id="field-containers"
+            data-field="containers"
+            className={`w-full overflow-x-auto border-b border-border bg-card ${
+              errors.containers ? 'ring-1 ring-inset ring-brand-red/60' : ''
+            }`}
+          >
+            {errors.containers && (
+              <div className="px-3 py-1.5 bg-brand-red/10 border-b border-brand-red/30 text-[11px] text-brand-red font-semibold flex items-center gap-1.5">
+                <i className="fa-solid fa-circle-exclamation text-[11px] shrink-0 text-brand-red" />
+                <span>{errors.containers}</span>
+              </div>
+            )}
+            <table className="w-full text-left border-collapse min-w-[700px]">
+              <thead>
+                <tr className="bg-muted/20 text-muted-foreground/85 uppercase text-[14px] font-bold tracking-wider border-b border-border divide-x divide-border">
+                  <th className="py-2.5 px-3 w-12 sm:w-16 text-center">Sr</th>
+                  <th className="py-2.5 px-3">CONTAINER NO</th>
+                  <th className="py-2.5 px-3">SEAL NO</th>
+                  <th className="py-2.5 px-3">BAGS</th>
+                  <th className="py-2.5 px-3">GROSS Wt (KG)</th>
+                  <th className="py-2.5 px-3">NET Wt (KG)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {containers.map((c, idx) => (
+                  <tr key={c.id || `row-${idx}`} className="hover:bg-muted/15 transition-colors divide-x divide-border">
+                    {/* Sr */}
+                    <td className="py-2 px-3 text-center text-xs font-bold text-muted-foreground/90">
+                      {idx + 1}
+                    </td>
 
-                  {/* Container No */}
-                  <td className="py-1.5 px-3" id={`field-containers-${idx}-container_no`} data-field={`containers.${idx}.container_no`}>
-                    <DocUnderlineInput
-                      value={c.container_no}
-                      onChange={(v) => handleContainerChange(idx, 'container_no', v)}
-                      placeholder="Container No"
-                      disabled={readOnly}
-                      uppercase={false}
-                      error={errors[`containers.${idx}.container_no`]}
-                      inputClassName="text-[13px] font-medium text-foreground"
-                    />
-                  </td>
+                    {/* Container No */}
+                    <td className="py-1.5 px-3" id={`field-containers-${idx}-container_no`} data-field={`containers.${idx}.container_no`}>
+                      <DocUnderlineInput
+                        value={c.container_no}
+                        onChange={(v) => handleContainerChange(idx, 'container_no', v)}
+                        placeholder="Container No"
+                        disabled={readOnly}
+                        uppercase={false}
+                        error={errors[`containers.${idx}.container_no`]}
+                        inputClassName="text-[13px] font-medium text-foreground"
+                      />
+                    </td>
 
-                  {/* Seal No */}
-                  <td className="py-1.5 px-3" id={`field-containers-${idx}-seal_no`} data-field={`containers.${idx}.seal_no`}>
-                    <DocUnderlineInput
-                      value={c.seal_no}
-                      onChange={(v) => handleContainerChange(idx, 'seal_no', v)}
-                      placeholder="Seal No"
-                      disabled={readOnly}
-                      uppercase={false}
-                      error={errors[`containers.${idx}.seal_no`]}
-                      inputClassName="text-[13px] font-medium text-foreground"
-                    />
-                  </td>
+                    {/* Seal No */}
+                    <td className="py-1.5 px-3" id={`field-containers-${idx}-seal_no`} data-field={`containers.${idx}.seal_no`}>
+                      <DocUnderlineInput
+                        value={c.seal_no}
+                        onChange={(v) => handleContainerChange(idx, 'seal_no', v)}
+                        placeholder="Seal No"
+                        disabled={readOnly}
+                        uppercase={false}
+                        error={errors[`containers.${idx}.seal_no`]}
+                        inputClassName="text-[13px] font-medium text-foreground"
+                      />
+                    </td>
 
-                  {/* Bags */}
-                  <td className="py-1.5 px-3" id={`field-containers-${idx}-bags`} data-field={`containers.${idx}.bags`}>
-                    <DocUnderlineInput
-                      type="number"
-                      value={c.bags}
-                      onChange={(v) => handleContainerChange(idx, 'bags', v)}
-                      placeholder="Bags"
-                      disabled={readOnly}
-                      uppercase={false}
-                      error={errors[`containers.${idx}.bags`]}
-                      inputClassName="text-[13px] font-medium text-foreground"
-                    />
-                  </td>
+                    {/* Bags */}
+                    <td className="py-1.5 px-3" id={`field-containers-${idx}-bags`} data-field={`containers.${idx}.bags`}>
+                      <DocUnderlineInput
+                        type="number"
+                        value={c.bags}
+                        onChange={(v) => handleContainerChange(idx, 'bags', v)}
+                        placeholder="Bags"
+                        disabled={readOnly}
+                        uppercase={false}
+                        error={errors[`containers.${idx}.bags`]}
+                        inputClassName="text-[13px] font-medium text-foreground"
+                      />
+                    </td>
 
-                  {/* Gross Weight */}
-                  <td className="py-1.5 px-3" id={`field-containers-${idx}-gross_weight`} data-field={`containers.${idx}.gross_weight`}>
-                    <DocUnderlineInput
-                      type="number"
-                      step="any"
-                      value={c.gross_weight}
-                      onChange={(v) => handleContainerChange(idx, 'gross_weight', v)}
-                      placeholder="Gross Weight"
-                      disabled={readOnly}
-                      uppercase={false}
-                      error={errors[`containers.${idx}.gross_weight`]}
-                      inputClassName="text-[13px] font-medium text-foreground"
-                    />
-                  </td>
+                    {/* Gross Weight */}
+                    <td className="py-1.5 px-3" id={`field-containers-${idx}-gross_weight`} data-field={`containers.${idx}.gross_weight`}>
+                      <DocUnderlineInput
+                        type="number"
+                        step="any"
+                        value={c.gross_weight}
+                        onChange={(v) => handleContainerChange(idx, 'gross_weight', v)}
+                        placeholder="Gross Weight"
+                        disabled={readOnly}
+                        uppercase={false}
+                        error={errors[`containers.${idx}.gross_weight`]}
+                        inputClassName="text-[13px] font-medium text-foreground"
+                      />
+                    </td>
 
-                  {/* Net Weight */}
-                  <td className="py-1.5 px-3" id={`field-containers-${idx}-net_weight`} data-field={`containers.${idx}.net_weight`}>
-                    <DocUnderlineInput
-                      type="number"
-                      step="any"
-                      value={c.net_weight}
-                      onChange={(v) => handleContainerChange(idx, 'net_weight', v)}
-                      placeholder="Net Weight"
-                      disabled={readOnly}
-                      uppercase={false}
-                      error={errors[`containers.${idx}.net_weight`]}
-                      inputClassName="text-[13px] font-medium text-foreground"
-                    />
+                    {/* Net Weight */}
+                    <td className="py-1.5 px-3" id={`field-containers-${idx}-net_weight`} data-field={`containers.${idx}.net_weight`}>
+                      <DocUnderlineInput
+                        type="number"
+                        step="any"
+                        value={c.net_weight}
+                        onChange={(v) => handleContainerChange(idx, 'net_weight', v)}
+                        placeholder="Net Weight"
+                        disabled={readOnly}
+                        uppercase={false}
+                        error={errors[`containers.${idx}.net_weight`]}
+                        inputClassName="text-[13px] font-medium text-foreground"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                {/* Total Row matching Mockup */}
+                <tr className="bg-muted/20 font-bold text-foreground text-[12px] sm:text-[13px] tracking-wide border-t-2 border-border divide-x divide-border">
+                  <td colSpan={3} className="py-2.5 px-4 text-center sm:text-right font-bold uppercase tracking-wider">
+                    Total
+                  </td>
+                  <td className="py-2.5 px-3 text-center sm:text-left font-bold text-foreground">
+                    {formatNumberWithCommas(tableTotals.totalBags)}
+                  </td>
+                  <td className="py-2.5 px-3 text-center sm:text-left font-bold text-foreground">
+                    {formatWeightWithDecimals(tableTotals.totalGross)}
+                  </td>
+                  <td className="py-2.5 px-3 text-center sm:text-left font-bold text-foreground">
+                    {formatWeightWithDecimals(tableTotals.totalNet)}
                   </td>
                 </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              {/* Total Row matching Mockup */}
-              <tr className="bg-muted/20 font-bold text-foreground text-[12px] sm:text-[13px] tracking-wide border-t-2 border-border divide-x divide-border">
-                <td colSpan={3} className="py-2.5 px-4 text-center sm:text-right font-bold uppercase tracking-wider">
-                  Total
-                </td>
-                <td className="py-2.5 px-3 text-center sm:text-left font-bold text-foreground">
-                  {formatNumberWithCommas(tableTotals.totalBags)}
-                </td>
-                <td className="py-2.5 px-3 text-center sm:text-left font-bold text-foreground">
-                  {formatWeightWithDecimals(tableTotals.totalGross)}
-                </td>
-                <td className="py-2.5 px-3 text-center sm:text-left font-bold text-foreground">
-                  {formatWeightWithDecimals(tableTotals.totalNet)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+              </tfoot>
+            </table>
+          </div>
+        )}
 
         {/* ========================================================
             SECTION 6: ENTER TITLE & ENTER COMMENT (1/3 & 2/3)
@@ -3286,6 +3351,7 @@ export default function BillOfLadingDocumentForm({
               id="field-notes_comment-input"
               name="comment_value"
               value={notesComment}
+              maxLength={150}
               onChange={(val) => {
                 markDirty();
                 setNotesComment(val);

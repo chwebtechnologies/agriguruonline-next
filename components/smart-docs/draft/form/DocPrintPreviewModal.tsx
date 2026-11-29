@@ -174,6 +174,7 @@ export default function DocPrintPreviewModal({
   const [error, setError] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     setMounted(true);
@@ -218,8 +219,10 @@ export default function DocPrintPreviewModal({
       return;
     }
 
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
+    setHtmlContent('');
 
     try {
       const res = await getDocPreviewAction({
@@ -240,6 +243,7 @@ export default function DocPrintPreviewModal({
         lang,
       });
 
+      if (requestIdRef.current !== requestId) return;
       if (res.success && res.html) {
         setHtmlContent(res.html);
       } else {
@@ -248,10 +252,11 @@ export default function DocPrintPreviewModal({
         setError(errorMsg);
       }
     } catch (err: any) {
+      if (requestIdRef.current !== requestId) return;
       console.error('[DocPrintPreviewModal] fetch error:', err);
       setError(err?.message || 'Unexpected network error loading preview.');
     } finally {
-      setLoading(false);
+      if (requestIdRef.current === requestId) setLoading(false);
     }
   }, [prefix, docId, candidateIds, contractId, confirmationId, proformaId, shipmentInstructionId, customInvoiceId, commercialInvoiceId, packingListId, phytoCertificateId, fumigationCertificateId, certificateOfOriginId, wqCertificateId, billOfLadingId, lang]);
 
@@ -264,10 +269,12 @@ export default function DocPrintPreviewModal({
   }, [isOpen]);
 
   useEffect(() => {
-    if (isOpen) {
-      fetchPreview();
-    }
-  }, [isOpen, docId, fetchPreview]);
+    if (!isOpen) return;
+    void fetchPreview();
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [isOpen, fetchPreview]);
 
   // Handle ESC key to close
   useEffect(() => {

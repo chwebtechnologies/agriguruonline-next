@@ -65,6 +65,7 @@ import {
   extractPaymentTermDetailData,
   extractSellerDetailData,
   sanitizeDocId,
+  isPlaceholder,
   generateSmartDocsCuid,
   isValidCuidOrId,
   extractApiValidationErrors,
@@ -1254,6 +1255,24 @@ export async function getSmartDocsDocumentListAction(
   }
 }
 
+function getMutationDocumentId(
+  response: any,
+  keys: string[],
+  recordKeys: string[],
+  excluded: unknown[] = [],
+  fallback?: string
+): string | undefined {
+  const parentIds = excluded.map(sanitizeDocId);
+  const layers = [response?.data?.data, response?.data, response?.raw?.data?.data, response?.raw?.data, response, response?.raw];
+  const nestedRecords = layers.flatMap((layer) => recordKeys.map((key) => layer?.[key]));
+  return [
+    ...layers.flatMap((layer) => keys.map((key) => layer?.[key])),
+    ...nestedRecords.flatMap((record) => [record?.id, record?._id]),
+    ...layers.flatMap((layer) => [layer?.id, layer?._id]),
+    fallback,
+  ].map(sanitizeDocId).find((id) => !isPlaceholder(id) && !parentIds.includes(id));
+}
+
 export interface SaveConfirmationDraftActionResult {
   success: boolean;
   message?: string;
@@ -1338,19 +1357,9 @@ export async function saveConfirmationDraftAction(
       (rawRes.data && !rawRes.error && rawRes.success !== 0 && rawRes.success !== false && (!rawRes.error_fields || rawRes.error_fields.length === 0))
     );
 
-    const generatedId =
-      rawRes?.data?.id ||
-      rawRes?.data?._id ||
-      rawRes?.id ||
-      rawRes?._id ||
-      rawRes?.data?.confirmation_id ||
-      rawRes?.confirmation_id;
+    const generatedId = getMutationDocumentId(rawRes, ["confirmation_id", "confirmationId"], ["confirmation", "record"], [], payload.id);
 
     if (isSuccess) {
-      try {
-        revalidatePath(`/${safeLang}/smart-docs`, "page");
-      } catch {}
-
       return {
         success: true,
         message:
@@ -1882,25 +1891,11 @@ export async function saveContractDraftAction(
       (rawRes.data && !rawRes.error && rawRes.success !== 0 && rawRes.success !== false && (!rawRes.error_fields || rawRes.error_fields.length === 0))
     );
 
-    const rawGeneratedId =
-      rawRes?.data?.contract_id ||
-      rawRes?.contract_id ||
-      rawRes?.data?.contract?.id ||
-      rawRes?.contract?.id ||
-      rawRes?.data?.contract?._id ||
-      (rawRes?.data?.id && String(rawRes.data.id) !== cleanConfId ? rawRes.data.id : null) ||
-      (rawRes?.data?._id && String(rawRes.data._id) !== cleanConfId ? rawRes.data._id : null) ||
-      (rawRes?.id && String(rawRes.id) !== cleanConfId ? rawRes.id : null) ||
-      (rawRes?._id && String(rawRes._id) !== cleanConfId ? rawRes._id : null) ||
-      effectiveId;
-
-    const generatedId = rawGeneratedId && String(rawGeneratedId) !== cleanConfId ? rawGeneratedId : undefined;
+    const generatedId = getMutationDocumentId(
+      rawRes, ["contract_id", "contractId", "sales_contract_id"], ["contract", "sales_contract"], [cleanConfId], effectiveId
+    );
 
     if (isSuccess) {
-      try {
-        revalidatePath(`/${safeLang}/smart-docs`, "page");
-      } catch {}
-
       return {
         success: true,
         message: rawRes.message || "Contract draft saved successfully!",
@@ -2383,10 +2378,6 @@ export async function submitContractAction(
     const generatedId = contractId || effectiveId;
 
     if (isSuccess) {
-      try {
-        revalidatePath(`/${safeLang}/smart-docs`, "page");
-      } catch {}
-
       return {
         success: true,
         message: rawRes.message || "Contract submitted successfully!",
@@ -2693,16 +2684,11 @@ export async function saveProformaDraftAction(
 
     const contractIdInPayload = isFormData ? payload.get("contract_id") : payload?.contract_id;
     const confIdInPayload = isFormData ? payload.get("confirmation_id") : payload?.confirmation_id;
-    const rawEffectiveId =
-      (id && String(id).trim()) ||
-      (isFormData
-        ? String(payload.get("proforma_id") || payload.get("proforma_invoice_id") || payload.get("proformaId") || payload.get("id") || payload.get("contract_id") || payload.get("confirmation_id") || "").trim()
-        : String(payload?.proforma_id || payload?.proforma_invoice_id || payload?.proformaId || payload?.id || payload?.contract_id || payload?.confirmation_id || "").trim());
-
-    const effectiveId =
-      rawEffectiveId && !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|step-\d+)$/i.test(rawEffectiveId)
-        ? rawEffectiveId
-        : undefined;
+    const readPayload = (key: string) => isFormData ? payload.get(key) : payload?.[key];
+    const parentIds = [contractIdInPayload, confIdInPayload].map(sanitizeDocId);
+    const effectiveId = [
+      id, readPayload("proforma_id"), readPayload("proforma_invoice_id"), readPayload("proformaId"), readPayload("id"),
+    ].map(sanitizeDocId).find((candidate) => !isPlaceholder(candidate) && !parentIds.includes(candidate));
 
     if (isFormData) {
       if (effectiveId) {
@@ -2790,22 +2776,12 @@ export async function saveProformaDraftAction(
       (rawRes.data && !rawRes.error && rawRes.success !== 0 && rawRes.success !== false)
     );
 
-    const generatedId =
-      rawRes?.data?.proforma_id ||
-      rawRes?.proforma_id ||
-      rawRes?.data?.proforma_invoice_id ||
-      rawRes?.proforma_invoice_id ||
-      rawRes?.data?.id ||
-      rawRes?.data?._id ||
-      rawRes?.id ||
-      rawRes?._id ||
-      effectiveId;
+    const generatedId = getMutationDocumentId(
+      rawRes, ["proforma_id", "proforma_invoice_id", "proformaId"], ["proforma", "proforma_invoice"],
+      [contractIdInPayload, confIdInPayload], effectiveId
+    );
 
     if (isSuccess) {
-      try {
-        revalidatePath(`/${safeLang}/smart-docs`, "page");
-      } catch {}
-
       return {
         success: true,
         message: rawRes.message || "Proforma draft saved successfully!",
@@ -3025,16 +3001,11 @@ export async function submitProformaAction(
 
     const contractIdInPayload = isFormData ? payload.get("contract_id") : payload?.contract_id;
     const confIdInPayload = isFormData ? payload.get("confirmation_id") : payload?.confirmation_id;
-    const rawEffectiveId =
-      (id && String(id).trim()) ||
-      (isFormData
-        ? String(payload.get("proforma_id") || payload.get("proforma_invoice_id") || payload.get("proformaId") || payload.get("id") || payload.get("contract_id") || payload.get("confirmation_id") || "").trim()
-        : String(payload?.proforma_id || payload?.proforma_invoice_id || payload?.proformaId || payload?.id || payload?.contract_id || payload?.confirmation_id || "").trim());
-
-    const effectiveId =
-      rawEffectiveId && !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|step-\d+)$/i.test(rawEffectiveId)
-        ? rawEffectiveId
-        : undefined;
+    const readPayload = (key: string) => isFormData ? payload.get(key) : payload?.[key];
+    const parentIds = [contractIdInPayload, confIdInPayload].map(sanitizeDocId);
+    const effectiveId = [
+      id, readPayload("proforma_id"), readPayload("proforma_invoice_id"), readPayload("proformaId"), readPayload("id"),
+    ].map(sanitizeDocId).find((candidate) => !isPlaceholder(candidate) && !parentIds.includes(candidate));
 
     if (isFormData) {
       if (effectiveId) {
@@ -3122,22 +3093,12 @@ export async function submitProformaAction(
       (rawRes.data && !rawRes.error && rawRes.success !== 0 && rawRes.success !== false)
     );
 
-    const generatedId =
-      rawRes?.data?.proforma_id ||
-      rawRes?.proforma_id ||
-      rawRes?.data?.proforma_invoice_id ||
-      rawRes?.proforma_invoice_id ||
-      rawRes?.data?.id ||
-      rawRes?.data?._id ||
-      rawRes?.id ||
-      rawRes?._id ||
-      effectiveId;
+    const generatedId = getMutationDocumentId(
+      rawRes, ["proforma_id", "proforma_invoice_id", "proformaId"], ["proforma", "proforma_invoice"],
+      [contractIdInPayload, confIdInPayload], effectiveId
+    );
 
     if (isSuccess) {
-      try {
-        revalidatePath(`/${safeLang}/smart-docs`, "page");
-      } catch {}
-
       return {
         success: true,
         message: rawRes.message || "Proforma Invoice submitted successfully!",
@@ -5412,10 +5373,6 @@ export async function submitConfirmationAction(
     const generatedId = confirmationId || contractId || payload.id;
 
     if (isSuccess) {
-      try {
-        revalidatePath(`/${safeLang}/smart-docs`, "page");
-      } catch {}
-
       return {
         success: true,
         message:

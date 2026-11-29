@@ -2101,9 +2101,25 @@ export function CommercialInvoiceDocumentForm({
     )
   );
 
+  const validateInvoice = (submit: boolean) => {
+    const fieldErrors: Record<string, string> = {};
+    if (!invoiceNumber.trim()) fieldErrors.invoiceNumber = 'Invoice number is required';
+    if (submit && !invoiceDate.trim()) fieldErrors.invoiceDate = 'Invoice date is required';
+    if (submit && !selectedBankId.trim()) fieldErrors.selectedBankId = 'Bank details are required';
+    if (submit && !stampImageUrl.trim()) fieldErrors.seller_signature = 'Seller signature is required';
+    if (submit && hasAnyAdvance && !(Number(advancePayment.replace(/,/g, '')) > 0)) {
+      fieldErrors.advancePayment = 'Please enter advance payment';
+    }
+    if (Object.keys(fieldErrors).length === 0) return true;
+    setErrors(fieldErrors);
+    scrollToAndFocusProformaField(fieldErrors);
+    return false;
+  };
+
   // Handle Save As Draft
   const handleSaveDraft = async () => {
     if (isSavingDraft || isSubmitting) return;
+    if (!validateInvoice(false)) return;
     isSavingOrSubmittingRef.current = true;
     setIsSavingDraft(true);
     setErrors({});
@@ -2227,9 +2243,10 @@ export function CommercialInvoiceDocumentForm({
     }
   };
 
-  // Handle Submit Commercial Invoice (backend-driven validation only, no client-side blocking)
+  // Handle Submit Commercial Invoice
   const handleSubmit = async () => {
     if (isSubmitting || isSavingDraft) return;
+    if (!validateInvoice(true)) return;
 
     const submitTargetInfo = getWorkflowSubmitButtonInfo({
       steps,
@@ -3722,6 +3739,7 @@ export function CommercialInvoiceDocumentForm({
               <DocUnderlineInput
                 id="commercial-commentValue-input"
                 value={commentValue}
+                maxLength={150}
                 onChange={(val) => {
                   markDirty();
                   setCommentValue(val);

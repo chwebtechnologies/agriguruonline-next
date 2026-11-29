@@ -1508,8 +1508,17 @@ export function PackingListDocumentForm({
   ]);
 
   // Handle Save Draft
+  const validateSellerSignature = () => {
+    if (stampImageUrl.trim()) return true;
+    const fieldErrors = { seller_signature: 'Seller signature is required' };
+    setErrors(fieldErrors);
+    scrollToAndFocusProformaField(fieldErrors);
+    return false;
+  };
+
   const handleSaveDraft = async () => {
     if (isSavingDraft || isSubmitting || readOnly) return;
+    if (!validateSellerSignature()) return;
     isSavingOrSubmittingRef.current = true;
     setIsSavingDraft(true);
     setErrors({});
@@ -1606,6 +1615,7 @@ export function PackingListDocumentForm({
   // Handle Submit
   const handleSubmit = async () => {
     if (isSubmitting || isSavingDraft || readOnly) return;
+    if (!validateSellerSignature()) return;
 
     const submitTargetInfo = getWorkflowSubmitButtonInfo({
       steps,
@@ -2712,6 +2722,7 @@ export function PackingListDocumentForm({
               <DocUnderlineInput
                 id="packing-commentValue-input"
                 value={commentValue}
+                maxLength={150}
                 onChange={(val) => {
                   markDirty();
                   setCommentValue(val);

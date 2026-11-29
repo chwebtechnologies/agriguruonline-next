@@ -6,7 +6,10 @@ import DocTitleInput from './DocTitleInput';
 import DocUnderlineInput from './DocUnderlineInput';
 import DocUnderlineSelect, { DocSelectOption, isRawDbId } from './DocUnderlineSelect';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
-import BuyerManageModal from '@/components/smart-docs/BuyerManageModal';
+import BuyerManageModal, {
+  getBuyerPartyId,
+  type ConsigneeOrNotifyItem,
+} from '@/components/smart-docs/BuyerManageModal';
 import { dataUrlToFile } from './ContractDocumentForm';
 import {
   dedupePartyDetails,
@@ -110,6 +113,30 @@ export function safeString(val: any, fallback = ''): string {
     if (typeof text === 'string' && text.trim()) return text.trim();
   }
   return fallback;
+}
+
+async function resolveSavedBuyerParty(
+  items: ConsigneeOrNotifyItem[],
+  submitted: ConsigneeOrNotifyItem,
+  kind: 'consignee' | 'notify_party',
+  refresh: () => Promise<{ success: boolean; data?: any[] }>
+) {
+  // The PATCH preserves the submitted ID. Keep the saved option available when the
+  // follow-up read fails or has not caught up with the write.
+  const refreshed = await refresh().catch(() => null);
+  const refreshedItems = refreshed?.success && Array.isArray(refreshed.data) ? refreshed.data : [];
+  const savedById = refreshedItems.find((item) => getBuyerPartyId(item, kind) === submitted.id);
+  const saved = savedById ?? (submitted.is_new
+    ? refreshedItems.find((item) =>
+      getBuyerPartyId(item, kind) &&
+      safeString(item.company_name || item.name || item.label).toLowerCase() === submitted.company_name.toLowerCase()
+    )
+    : undefined);
+
+  if (!saved) return { saved: submitted, options: items };
+
+  const updated = { ...saved, ...submitted, id: getBuyerPartyId(saved, kind) };
+  return { saved: updated, options: refreshedItems.map((item) => item === saved ? updated : item) };
 }
 
 export function formatNumberWithCommas(val: number | string): string {
@@ -1311,89 +1338,68 @@ export function ShipmentInstructionDocumentForm({
   );
 
   const handleSaveConsigneesFromModal = useCallback(
-    async (consignees: any[], targetBuyerId: string) => {
-      const prevIds = new Set(
-        consigneesList.map((c: any) => String(c.id || c._id || c.consignee_details_id || c.consignee_id || ''))
-      );
+    async (consignees: ConsigneeOrNotifyItem[], targetBuyerId: string) => {
+      const submitted = partyModalMode === 'add'
+        ? consignees.at(-1)
+        : consignees.find((item) => item.id === partyModalFocusedId);
+      if (!submitted) return { success: false, message: 'Consignee details are missing' };
+
       const res = await saveBuyerConsigneesAction(targetBuyerId, consignees, { lang, source: 'web' });
-      if (res?.success) {
-        const refreshed = await getBuyerConsigneesAction(targetBuyerId, { lang, source: 'web' });
-        if (refreshed?.success && Array.isArray(refreshed.data)) {
-          setConsigneesList(refreshed.data);
-          loadedConsigneesBuyerIdRef.current = targetBuyerId;
-          const getCid = (c: any) =>
-            String(c.id || c._id || c.consignee_details_id || c.consignee_id || '');
-          const targetItem =
-            partyModalMode === 'add'
-              ? refreshed.data.find((c: any) => !prevIds.has(getCid(c))) ||
-                refreshed.data[refreshed.data.length - 1]
-              : refreshed.data.find((c: any) => getCid(c) === String(partyModalFocusedId || ''));
-          if (targetItem) {
-            const newId = getCid(targetItem);
-            if (newId) {
-              markDirty();
-              setConsigneeId(newId);
-              setConsigneeName(targetItem.company_name || targetItem.name || '');
-              setConsigneeDetails(formatPartyDetails(targetItem) || targetItem.company_name || targetItem.name || '');
-            }
-          }
-        }
-        setPartyModalOpen(false);
-      }
+      if (!res?.success) return res;
+
+      const { saved, options } = await resolveSavedBuyerParty(consignees, submitted, 'consignee', () =>
+        getBuyerConsigneesAction(targetBuyerId, { lang, source: 'web' })
+      );
+      const name = safeString(saved.company_name || saved.name || saved.label);
+      setConsigneesList(options);
+      loadedConsigneesBuyerIdRef.current = targetBuyerId;
+      markDirty();
+      setConsigneeId(getBuyerPartyId(saved, 'consignee'));
+      setConsigneeName(name);
+      setConsigneeDetails(formatPartyDetails(saved) || name);
+      setErrors((prev) => ({ ...prev, consigneeId: '', consignee: '', consigneeDetails: '', consignee_details: '' }));
       return res;
     },
-    [consigneesList, lang, markDirty, partyModalFocusedId, partyModalMode]
+    [lang, markDirty, partyModalFocusedId, partyModalMode]
   );
 
   const handleSaveNotifyPartiesFromModal = useCallback(
-    async (notifyParties: any[], targetBuyerId: string) => {
-      const prevIds = new Set(
-        notifyPartiesList.map((n: any) =>
-          String(n.id || n._id || n.notify_party_details_id || n.notify_party_id || '')
-        )
-      );
+    async (notifyParties: ConsigneeOrNotifyItem[], targetBuyerId: string) => {
+      const submitted = partyModalMode === 'add'
+        ? notifyParties.at(-1)
+        : notifyParties.find((item) => item.id === partyModalFocusedId);
+      if (!submitted) return { success: false, message: 'Notify party details are missing' };
+
       const res = await saveBuyerNotifyPartiesAction(targetBuyerId, notifyParties, { lang, source: 'web' });
-      if (res?.success) {
-        const refreshed = await getBuyerNotifyPartiesAction(targetBuyerId, { lang, source: 'web' });
-        if (refreshed?.success && Array.isArray(refreshed.data)) {
-          setNotifyPartiesList(refreshed.data);
-          loadedNotifyBuyerIdRef.current = targetBuyerId;
-          const getNid = (n: any) =>
-            String(n.id || n._id || n.notify_party_details_id || n.notify_party_id || '');
-          const targetItem =
-            partyModalMode === 'add'
-              ? refreshed.data.find((n: any) => !prevIds.has(getNid(n))) ||
-                refreshed.data[refreshed.data.length - 1]
-              : refreshed.data.find((n: any) => getNid(n) === String(partyModalFocusedId || ''));
-          if (targetItem) {
-            const newId = getNid(targetItem);
-            if (newId) {
-              const formatted = formatPartyDetails(targetItem) || targetItem.company_name || targetItem.name || '';
-              markDirty();
-              if (partyModalTargetSlot === 'notify1') {
-                setNotifyParty1Id(newId);
-                setNotifyParty1Details(formatted);
-              } else if (partyModalTargetSlot === 'notify2') {
-                setNotifyParty2Id(newId);
-                setNotifyParty2Details(formatted);
-              } else if (
-                typeof partyModalTargetSlot === 'object' &&
-                partyModalTargetSlot !== null &&
-                'extraIndex' in partyModalTargetSlot
-              ) {
-                const idx = partyModalTargetSlot.extraIndex;
-                setExtraNotifyParties((prev) =>
-                  prev.map((p, i) => (i === idx ? { ...p, id: newId, details: formatted } : p))
-                );
-              }
-            }
-          }
-        }
-        setPartyModalOpen(false);
+      if (!res?.success) return res;
+
+      const { saved, options } = await resolveSavedBuyerParty(notifyParties, submitted, 'notify_party', () =>
+        getBuyerNotifyPartiesAction(targetBuyerId, { lang, source: 'web' })
+      );
+      const id = getBuyerPartyId(saved, 'notify_party');
+      const details = formatPartyDetails(saved) || safeString(saved.company_name || saved.name || saved.label);
+      setNotifyPartiesList(options);
+      loadedNotifyBuyerIdRef.current = targetBuyerId;
+      markDirty();
+      if (partyModalTargetSlot === 'notify1') {
+        setNotifyParty1Id(id);
+        setNotifyParty1Details(details);
+        setErrors((prev) => ({ ...prev, notifyParty1Id: '', notify_party_1_id: '', notifyParty1: '' }));
+      } else if (partyModalTargetSlot === 'notify2') {
+        setNotifyParty2Id(id);
+        setNotifyParty2Details(details);
+        setErrors((prev) => ({ ...prev, notifyParty2Id: '', notify_party_2_id: '', notifyParty2: '' }));
+      } else if (typeof partyModalTargetSlot === 'object') {
+        const idx = partyModalTargetSlot.extraIndex;
+        setExtraNotifyParties((prev) =>
+          prev.map((party, index) => (index === idx ? { ...party, id, details } : party))
+        );
+        const number = idx + 3;
+        setErrors((prev) => ({ ...prev, [`notify_party_${number}_id`]: '', [`notifyParty${number}Id`]: '' }));
       }
       return res;
     },
-    [lang, markDirty, notifyPartiesList, partyModalFocusedId, partyModalMode, partyModalTargetSlot]
+    [lang, markDirty, partyModalFocusedId, partyModalMode, partyModalTargetSlot]
   );
 
   const handleFetchConsigneesForModal = useCallback(
@@ -1444,7 +1450,7 @@ export function ShipmentInstructionDocumentForm({
       setIsLoadingConsignees(true);
       getBuyerConsigneesAction(targetBuyerId, { lang, source: 'web' })
         .then((res) => {
-          if (!isMounted) return;
+          if (!isMounted || loadedConsigneesBuyerIdRef.current === targetBuyerId) return;
           if (res?.success && Array.isArray(res.data)) {
             setConsigneesList(res.data);
             loadedConsigneesBuyerIdRef.current = targetBuyerId;
@@ -1454,7 +1460,7 @@ export function ShipmentInstructionDocumentForm({
         })
         .catch((err) => {
           console.error('[ShipmentInstruction] Error fetching consignees:', err);
-          if (isMounted) setConsigneesList([]);
+          if (isMounted && loadedConsigneesBuyerIdRef.current !== targetBuyerId) setConsigneesList([]);
         })
         .finally(() => {
           if (isMounted) setIsLoadingConsignees(false);
@@ -1466,7 +1472,7 @@ export function ShipmentInstructionDocumentForm({
       setIsLoadingNotifyParties(true);
       getBuyerNotifyPartiesAction(targetBuyerId, { lang, source: 'web' })
         .then((res) => {
-          if (!isMounted) return;
+          if (!isMounted || loadedNotifyBuyerIdRef.current === targetBuyerId) return;
           if (res?.success && Array.isArray(res.data)) {
             setNotifyPartiesList(res.data);
             loadedNotifyBuyerIdRef.current = targetBuyerId;
@@ -1476,7 +1482,7 @@ export function ShipmentInstructionDocumentForm({
         })
         .catch((err) => {
           console.error('[ShipmentInstruction] Error fetching notify parties:', err);
-          if (isMounted) setNotifyPartiesList([]);
+          if (isMounted && loadedNotifyBuyerIdRef.current !== targetBuyerId) setNotifyPartiesList([]);
         })
         .finally(() => {
           if (isMounted) setIsLoadingNotifyParties(false);
@@ -1581,7 +1587,7 @@ export function ShipmentInstructionDocumentForm({
 
     if (Array.isArray(consigneesList) && consigneesList.length > 0) {
       consigneesList.forEach((item, idx) => {
-        const val = String(item.consignee_details_id || item.id || item._id || item.consignee_id || item.value || `consignee-${idx}`).trim();
+        const val = getBuyerPartyId(item, 'consignee') || `consignee-${idx}`;
         const lbl = String(item.company_name || item.name || item.label || 'Unnamed Consignee').trim();
         const sub = String(item.address || [item.city, item.country].filter(Boolean).join(', ') || item.subLabel || '').trim();
         if (val && !seenValues.has(val)) {
@@ -1641,7 +1647,7 @@ export function ShipmentInstructionDocumentForm({
     const list: DocSelectOption[] = [];
     const seenValues = new Set<string>();
     notifyPartiesList.forEach((item, idx) => {
-      const val = String(item.notify_party_details_id || item.id || item._id || item.notify_party_id || item.company_name || `notify-${idx}`).trim();
+      const val = getBuyerPartyId(item, 'notify_party') || safeString(item.company_name) || `notify-${idx}`;
       const lbl = String(item.company_name || item.name || item.label || 'Unnamed Notify Party').trim();
       const sub = String(item.address || [item.city, item.country].filter(Boolean).join(', ') || item.subLabel || '').trim();
       if (val && !seenValues.has(val)) {
@@ -1802,6 +1808,11 @@ export function ShipmentInstructionDocumentForm({
   const handleNotify1Select = (val: string) => {
     markDirty();
     setNotifyParty1Id(val);
+    if (!val) {
+      setNotifyParty2Id('');
+      setNotifyParty2Details('');
+      setExtraNotifyParties([]);
+    }
     const matched = findNotifyPartyMatch(val);
     if (matched) {
       const formatted = formatPartyDetails(matched);
@@ -1814,6 +1825,7 @@ export function ShipmentInstructionDocumentForm({
   const handleNotify2Select = (val: string) => {
     markDirty();
     setNotifyParty2Id(val);
+    if (!val) setExtraNotifyParties([]);
     const matched = findNotifyPartyMatch(val);
     if (matched) {
       const formatted = formatPartyDetails(matched);
@@ -1827,7 +1839,7 @@ export function ShipmentInstructionDocumentForm({
   const handleExtraNotifySelect = (index: number, val: string) => {
     markDirty();
     setExtraNotifyParties((prev) => {
-      const updated = [...prev];
+      const updated = val ? [...prev] : prev.slice(0, index + 1);
       let details = '';
       const matched = findNotifyPartyMatch(val);
       if (matched) {
@@ -3087,8 +3099,28 @@ export function ShipmentInstructionDocumentForm({
   ]);
 
   // Handle Save Draft (Drafts are saved without client-side field validation)
+  const validateShipmentInstruction = (submit: boolean) => {
+    const fieldErrors: Record<string, string> = {};
+    if (!marksAndNumbers.trim()) fieldErrors.marksAndNumbers = 'Marking brand is required';
+    if (submit) {
+      if (!consigneeId.trim()) fieldErrors.consigneeId = 'Consignee detail is required';
+      if (!placeOfDelivery.trim()) fieldErrors.placeOfDelivery = 'Place of delivery is required';
+      if (!specialInstruction.trim()) fieldErrors.specialInstruction = 'Disclaimer is required';
+      if (isTransitClause) {
+        if (!transitClauseValue.trim()) fieldErrors.transitClauseValue = 'Please enter transit clause';
+        if (!transitClauseCountry.trim()) fieldErrors.transitClauseCountry = 'Please select transit clause country';
+      }
+    }
+
+    if (Object.keys(fieldErrors).length === 0) return true;
+    setErrors(fieldErrors);
+    scrollToAndFocusShipmentField(fieldErrors);
+    return false;
+  };
+
   const handleSaveDraft = async () => {
     if (isSavingDraft || isSubmitting || readOnly) return;
+    if (!validateShipmentInstruction(false)) return;
     setIsSavingDraft(true);
     setErrors({}); // Always clear any existing error indicators on Save As Draft
     try {
@@ -3217,6 +3249,7 @@ export function ShipmentInstructionDocumentForm({
   // Handle Submit
   const handleSubmit = async () => {
     if (isSubmitting || isSavingDraft || readOnly) return;
+    if (!validateShipmentInstruction(true)) return;
 
     const submitTargetInfo = getWorkflowSubmitButtonInfo({
       steps,
@@ -3231,22 +3264,6 @@ export function ShipmentInstructionDocumentForm({
     setIsSubmitting(true);
     setErrors({});
 
-    if (isTransitClause) {
-      const tcErrors: Record<string, string> = {};
-      if (!transitClauseValue.trim()) {
-        tcErrors.transitClauseValue = 'Please enter transit clause';
-      }
-      if (!transitClauseCountry.trim()) {
-        tcErrors.transitClauseCountry = 'Please select transit clause country';
-      }
-      if (Object.keys(tcErrors).length > 0) {
-        setIsSubmitting(false);
-        setErrors(tcErrors);
-        scrollToAndFocusShipmentField(tcErrors);
-        toast.error(Object.values(tcErrors)[0]);
-        return;
-      }
-    }
 
     try {
       const payload = getFormDataPayload();
@@ -3622,7 +3639,7 @@ export function ShipmentInstructionDocumentForm({
                       }
                     }}
                     error={errors.consigneeDetails || errors.consignee_details}
-                    disabled={readOnly}
+                    disabled={readOnly || !consigneeId}
                     placeholder=""
                     icon="fa-solid fa-pen"
                     inputClassName="text-[14px] font-semibold leading-relaxed resize-none text-foreground"
@@ -4517,6 +4534,7 @@ export function ShipmentInstructionDocumentForm({
               <DocUnderlineInput
                 id="field-remarksComment-input"
                 value={remarksComment}
+                maxLength={150}
                 onChange={(v) => {
                   markDirty();
                   setRemarksComment(v);

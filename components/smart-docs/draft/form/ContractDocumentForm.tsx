@@ -54,6 +54,7 @@ import {
   DEFAULT_CURRENCIES,
   DEFAULT_DOCUMENT_SELECTION_OPTIONS,
   parsePackingBagWeightKg,
+  getPackingKgPerBag,
   getCurrencySymbol,
   normalizeCurrencyCode,
   normalizeCurrencyOption,
@@ -65,7 +66,6 @@ import {
   type SmartDocsSelectionDocumentOption,
   type StepperDocumentItem,
   isContractStep,
-  isProformaStep,
   isConfirmationStep,
   getContractStep,
   extractStepId,
@@ -1595,19 +1595,16 @@ export function parseInitialSplitCount(data: any): string | number {
 
 export function parseInitialSplits(data: any): ContractSplitItem[] {
   if (!data) return [];
+  const mode = normalizeFclType(data.ship_by || data.fcl_type || data.shipBy || data.fclType || data.contract?.ship_by);
   const rawSplits = getInitialSplitRows(data);
 
   if (rawSplits.length > 0) {
     return rawSplits.slice(0, 30).map((item, idx) => {
       if (typeof item === 'object' && item !== null) {
-        const qty =
-          item.fcl_quantity ??
-          item.mt_quantity ??
-          item.fclQuantity ??
-          item.mtQuantity ??
-          item.quantity ??
-          item.qty ??
-          '';
+        const fclQuantity = item.fcl_quantity ?? item.fclQuantity;
+        const mtQuantity = item.mt_quantity ?? item.mtQuantity;
+        const modeQuantity = mode === 'VESSEL' ? mtQuantity ?? fclQuantity : fclQuantity ?? mtQuantity;
+        const qty = modeQuantity ?? item.quantity ?? item.qty ?? '';
         const num =
           item.split_number ??
           item.splitNumber ??
@@ -2355,7 +2352,8 @@ export function ContractDocumentForm({
     return hasContractId && !isCompleted;
   });
 
-  const markDirty = useCallback(() => {
+  const markDirty = useCallback((event?: React.SyntheticEvent) => {
+    if (event?.target instanceof HTMLElement && event.target.hasAttribute('data-smart-docs-search')) return;
     setHasDraftChanges(true);
     setHasSubmitChanges(true);
   }, []);
@@ -2548,6 +2546,11 @@ export function ContractDocumentForm({
     return normalizeFclType(raw);
   });
   const isFcl = isFclType(fclType);
+  const shipmentLocked = parseNullableBoolean(
+    initialData?.is_si_submitted ?? initialData?.contract?.is_si_submitted
+  ) === true;
+  const minFclQty = shipmentLocked && isFcl ? Number(initialData?.min_fcl_quantity ?? initialData?.contract?.min_fcl_quantity) || 0 : 0;
+  const minMtQty = shipmentLocked && !isFcl ? Number(initialData?.min_mt_quantity ?? initialData?.contract?.min_mt_quantity) || 0 : 0;
 
   const handleFclTypeChange = (val: string) => {
     markDirty();
@@ -2711,6 +2714,7 @@ export function ContractDocumentForm({
   const [isPartialAllowed, setIsPartialAllowed] = useState<boolean | null>(() =>
     parseInitialIsPartial(initialData)
   );
+  const shipmentQuantityLocked = shipmentLocked && !isPartialAllowed;
   const [splitCount, setSplitCount] = useState<string | number>(() =>
     parseInitialSplitCount(initialData)
   );
@@ -2718,7 +2722,13 @@ export function ContractDocumentForm({
     parseInitialSplits(initialData)
   );
 
+  const lastSubmittedSplit = splits.reduce(
+    (last, split, index) => parseNullableBoolean(split.is_submitted) === true ? index + 1 : last,
+    0
+  );
+
   const handleSplitCountChange = (val: string) => {
+    if (lastSubmittedSplit && Number(val) < lastSubmittedSplit) return;
     markDirty();
     setErrors((prev) => ({ ...prev, partialCount: '', partialTotal: '' }));
 
@@ -2764,6 +2774,7 @@ export function ContractDocumentForm({
   };
 
   const handleSplitQtyChange = (index: number, val: string) => {
+    if (parseNullableBoolean(splits[index]?.is_submitted)) return;
     markDirty();
     setSplits((prev) => {
       const next = [...prev];
@@ -6033,8 +6044,8 @@ export function ContractDocumentForm({
 
   // Real-time calculation for MT QTY, BAG QTY & TOTAL VALUE
   useEffect(() => {
-    const bagKg = parsePackingBagWeightKg(packing, packingList);
-    const p = parseFloat(String(price)) || 0;
+    const bagKg = getPackingKgPerBag(packing, packingList);
+    const p = parseFloat(String(price).replace(/,/g, '')) || 0;
 
     if (isFcl) {
       const fcl = parseFloat(String(fclQty).replace(/[^\d.]/g, '')) || 0;
@@ -6093,6 +6104,38 @@ export function ContractDocumentForm({
   }, [isFcl, fclQty, fclCapacity, mtQty, packing, price, packingList]);
 
   // Validation
+
+  const getShipmentQuantityErrors = (): Record<string, string> => {
+    if (minFclQty > 0 && Number(fclQty) < minFclQty) {
+      return { fclQty: `FCL quantity must be at least ${minFclQty}` };
+    }
+    if (minMtQty > 0 && Number(mtQty) < minMtQty) {
+      return { mtQty: `MT quantity must be at least ${minMtQty}` };
+    }
+    return {};
+  };
+
+  const getPartialErrors = (): Record<string, string> => {
+    if (!isPartialAllowed) return {};
+    const count = Number(splitCount);
+    if (!Number.isInteger(count) || count < 1) {
+      return { partialCount: 'Enter a whole number of partial shipments' };
+    }
+    if (count > 30) return { partialCount: 'Maximum 30 partial shipments allowed' };
+    if (targetFclQty > 0 && count > targetFclQty) {
+      return { partialCount: 'There is not enough quantity for that many partial shipments' };
+    }
+    if (splits.length !== count || splits.some((split) => !(Number(split.fcl_quantity) > 0))) {
+      return { partialTotal: 'All partial quantities must be entered and greater than 0' };
+    }
+    if (targetFclQty > 0 && !isPartialMatch) {
+      return {
+        partialTotal: `Total partial quantity (${partialSum}) must equal ${isFcl ? 'FCL' : 'MT'} quantity (${targetFclQty})`,
+      };
+    }
+    return {};
+  };
+
   const validateForm = (): boolean => {
     const newErrors: Record<string, string> = {};
 
@@ -6109,6 +6152,33 @@ export function ContractDocumentForm({
     if (!productId) {
       newErrors.productId = 'Please select a product';
     }
+    const requiredFields = {
+      confirmationDate: [confirmationDate, 'Confirmation date is required'],
+      contractDate: [contractDate, 'Contract date is required'],
+      partiesHeader: [partiesHeader, 'Contract parties are required'],
+      sellerInstruction: [sellerInstruction, 'Seller instruction is required'],
+      buyerInstruction: [buyerInstruction, 'Buyer instruction is required'],
+      shippingInstruction: [shippingInstruction, 'Shipping instruction is required'],
+      paymentTerm: [paymentTerm, 'Payment term is required'],
+      fclType: [fclType, 'Shipping mode is required'],
+      packing: [packing, 'Packing type is required'],
+      markingBrand: [markingBrand, 'Marking brand is required'],
+      loadingPort: [loadingPort, 'Loading port is required'],
+      loadingCondition: [loadingCondition, 'Loading condition is required'],
+      destinationPort: [destinationPort, 'Destination port is required'],
+      currency: [currency, 'Currency is required'],
+      inspection: [inspection, 'Inspection is required'],
+      incoterm: [incoterm, 'Incoterm is required'],
+      freeDays: [freeDays, 'Free days are required'],
+      emptyBags: [emptyBags, 'Empty bags are required'],
+      shippingLine: [shippingLine, 'Shipping line is required'],
+      arbitration: [arbitration, 'Arbitration is required'],
+    };
+    for (const [field, [value, message]] of Object.entries(requiredFields)) {
+      if (!String(value ?? '').trim()) newErrors[field] = message;
+    }
+    if (!shipmentRange.start || !shipmentRange.end) newErrors.shipmentPeriod = 'Shipment period is required';
+
     if (isFcl) {
       if (!fclQty || Number(fclQty) <= 0) {
         newErrors.fclQty = 'FCL Qty required';
@@ -6125,32 +6195,10 @@ export function ContractDocumentForm({
       newErrors.price = 'Price is required';
     }
 
-    if (isPartialAllowed) {
-      const count = parseInt(String(splitCount), 10);
-      if (!splitCount || isNaN(count) || count <= 0) {
-        newErrors.partialCount = 'Partial count is required';
-      } else if (count > 30) {
-        newErrors.partialCount = 'Maximum 30 partial shipments allowed';
-      } else {
-        const activeSplits = splits.slice(0, count);
-        const hasEmpty = activeSplits.some(
-          (q) =>
-            q.fcl_quantity === '' ||
-            q.fcl_quantity === null ||
-            q.fcl_quantity === undefined ||
-            parseFloat(String(q.fcl_quantity).replace(/[^\d.]/g, '')) <= 0
-        );
-        if (hasEmpty) {
-          newErrors.partialTotal = 'All partial quantities must be entered and greater than 0';
-        } else if (targetFclQty > 0 && Math.abs(partialSum - targetFclQty) > 0.0001) {
-          newErrors.partialTotal = `Total partial quantity (${partialSum}) must equal ${isFcl ? 'FCL' : 'MT'} Quantity (${targetFclQty})`;
-        }
-      }
-    }
-
-    // Advance Validation (enforced only when user explicitly enables Advance and selects type; if unselected, treated as NO advance at save/submit)
-    if (hasAdvance === true && advanceType) {
-      if (advanceType === 'AMOUNT') {
+    if (hasAdvance === true) {
+      if (!advanceType) {
+        newErrors.advanceType = 'Please select an advance type';
+      } else if (advanceType === 'AMOUNT') {
         const numAmt = parseFloat(String(advanceAmount).replace(/[^\d.]/g, '')) || 0;
         if (!advanceAmount || numAmt <= 0) {
           newErrors.advanceAmount = 'Advance amount is required';
@@ -6165,374 +6213,27 @@ export function ContractDocumentForm({
       }
     }
 
-    // Sales Broker Validation (enforced only when user explicitly enables Broker and selects type; if unselected, treated as NOT ALLOWED at save/submit)
-    if (isSalesBrokerAllowed === true && brokerCommissionType) {
-      const numComm = parseFloat(String(brokerCommission).replace(/[^\d.]/g, '')) || 0;
-      if (!brokerCommission || numComm <= 0) {
-        newErrors.brokerCommission = 'Broker commission rate is required';
+    if (isSalesBrokerAllowed === true) {
+      const numComm = Number(String(brokerCommission).replace(/,/g, ''));
+      if (!brokerCommissionType) {
+        newErrors.brokerCommissionType = 'Please select a commission type';
+      } else if (!brokerCommission || !Number.isFinite(numComm) || numComm < 0) {
+        newErrors.brokerCommission = 'A valid broker commission rate is required';
+      } else if (brokerCommissionType === 'PERCENTAGE' && numComm > 100) {
+        newErrors.brokerCommission = 'Commission percentage cannot exceed 100%';
       }
       if (!brokerName || !brokerName.trim()) {
         newErrors.brokerName = 'Broker name is required';
       }
     }
 
+    Object.assign(newErrors, getShipmentQuantityErrors(), getPartialErrors());
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) {
       scrollToAndFocusContractField(newErrors);
       return false;
     }
     return true;
-  };
-
-  /**
-   * Constructs the complete multipart/form-data payload for the Contract Save As Draft / Submit API.
-   * Signatures are converted to binary files (seller_signature, buyer_signature, broker_signature)
-   * and array fields (splits, documents_required[]) follow the exact contract API contract.
-   */
-  const getContractFormData = (): FormData => {
-    const formData = new FormData();
-    const cleanConfId = sanitizeDocId(confirmationId);
-    const cleanEffectiveId = getEffectiveContractId();
-    const effectiveContractId =
-      (cleanEffectiveId && cleanEffectiveId !== cleanConfId ? cleanEffectiveId : '') ||
-      (draftId && !/^(contract|confirmation|new-confirmation|sales-contract|step-\d+)$/i.test(draftId) && draftId !== cleanConfId ? draftId : '');
-
-    if (effectiveContractId && effectiveContractId !== cleanConfId) {
-      formData.append('id', effectiveContractId);
-      formData.append('contract_id', effectiveContractId);
-    }
-
-    if (cleanConfId) {
-      formData.append('confirmation_id', cleanConfId);
-    }
-
-    // Letterhead & Watermark
-    formData.append('letterhead_space', String(Boolean(letterhead)));
-    formData.append('is_watermark_enabled', String(Boolean(watermark)));
-    formData.append('pdf_title', documentTitle.trim() || 'CONTRACT');
-
-    // Dates & Numbers
-    const formattedConfDate = confirmationDate ? String(confirmationDate).trim() : '';
-    formData.append('confirmation_date', formattedConfDate);
-
-    const finalContractNum = cleanBaseContractNumber(contractNumber, isPartialAllowed);
-    formData.append('contract_number', (finalContractNum || contractNumber).trim());
-    const formattedContractDate = contractDate ? String(contractDate).trim() : '';
-    formData.append('contract_date', formattedContractDate);
-
-    // Parties
-    const pHeader = partiesHeader !== undefined && partiesHeader !== null ? partiesHeader.trim() : '';
-    if (pHeader) {
-      formData.append('party_header_label', pHeader);
-      formData.append('parties_header', pHeader);
-    }
-
-    if (sellerId) formData.append('seller_instruction_id', sellerId);
-    if (sellerInstruction.trim()) formData.append('seller_instruction', sellerInstruction.trim());
-    if (buyerId) formData.append('buyer_instruction_id', buyerId);
-    if (buyerInstruction.trim()) formData.append('buyer_instruction', buyerInstruction.trim());
-
-    // Terms & Conditions
-    const terms = shippingInstruction.trim();
-    if (terms) {
-      formData.append('terms_and_condition', terms);
-      formData.append('shipping_instruction', terms);
-    }
-
-    // Product & Specifications
-    if (productId) formData.append('product_id', productId);
-    if (hsnCode) formData.append('hsn_code', hsnCode);
-    if (productCountry) formData.append('country', productCountry);
-    if (specification.trim()) formData.append('quality_specification', specification.trim());
-
-    // Shipment Dates
-    const startDateStr = shipmentRange.start instanceof Date && !isNaN(shipmentRange.start.getTime())
-      ? shipmentRange.start.toISOString().split('T')[0]
-      : '';
-    const endDateStr = shipmentRange.end instanceof Date && !isNaN(shipmentRange.end.getTime())
-      ? shipmentRange.end.toISOString().split('T')[0]
-      : '';
-    if (startDateStr) formData.append('shipment_start_date', startDateStr);
-    if (endDateStr) formData.append('shipment_end_date', endDateStr);
-
-    // Payment & Shipping
-    if (paymentTerm) formData.append('payment_term_id', paymentTerm);
-    const effShipBy = normalizeFclType(fclType) || fclType;
-    if (effShipBy) formData.append('ship_by', effShipBy);
-    if (packing) formData.append('packing_type_id', packing);
-    if (markingBrand.trim()) formData.append('marking_brand', markingBrand.trim());
-    if (loadingPort) formData.append('loading_port_id', loadingPort);
-    if (loadingCondition) formData.append('loading_condition', loadingCondition);
-
-    const isAnyPort = Boolean(
-      loadingCondition &&
-      loadingCondition.trim().toLowerCase() === 'any port of loading'
-    );
-    formData.append('any_loading_port', String(isAnyPort));
-    if (destinationPort) formData.append('destination_port_id', destinationPort);
-
-    // Quantities & Pricing
-    if (isFcl && fclQty) {
-      formData.append('fcl_quantity', String(fclQty));
-    }
-    if (isFcl && fclCapacity) {
-      formData.append('fcl_capacity', String(fclCapacity));
-    }
-    if (mtQty) {
-      formData.append('mt_quantity', String(mtQty));
-    }
-    if (bagQty) {
-      formData.append('bag_quantity', String(bagQty));
-    }
-
-    const effCurrencyId = currencyId || currency;
-    if (effCurrencyId) formData.append('currency_id', effCurrencyId);
-    if (price) {
-      formData.append('price', String(price));
-    }
-    if (totalValue) {
-      formData.append('total_value', String(totalValue));
-    }
-
-    let cleanInco = incoterm.trim();
-    if (/^fob\b/i.test(cleanInco)) cleanInco = 'FOB';
-    else if (/^cnf\b/i.test(cleanInco) || /^c&f\b/i.test(cleanInco)) cleanInco = 'CNF';
-    else if (/^cif\b/i.test(cleanInco)) cleanInco = 'CIF';
-
-    if (inspection.trim()) formData.append('inspection', inspection.trim());
-    if (cleanInco) {
-      formData.append('shipping_term', cleanInco);
-      formData.append('incoterm', cleanInco);
-    }
-    const effInsurance = (effectiveInsurance || insurance || '').trim();
-    if (effInsurance) formData.append('insurance', effInsurance);
-
-    // Splits / Partial Shipment
-    formData.append('is_partial', String(Boolean(isPartialAllowed)));
-    if (isPartialAllowed && splits.length > 0) {
-      const sCount = splitCount ? Math.min(Number(splitCount), 30) : splits.length;
-      formData.append('split_count', String(sCount || 0));
-
-      const isVessel = !isFcl;
-      const quantityField = isVessel ? 'mt_quantity' : 'fcl_quantity';
-      const safeSplits = splits.slice(0, sCount > 0 ? sCount : splits.length);
-      safeSplits.forEach((s, idx) => {
-        const splitLetter = formatSplitNumber(s.split_number, idx);
-        const rawQty =
-          s.fcl_quantity !== undefined && s.fcl_quantity !== null && s.fcl_quantity !== ''
-            ? s.fcl_quantity
-            : (s.mt_quantity !== undefined && s.mt_quantity !== null && s.mt_quantity !== '' ? s.mt_quantity : '');
-        const numVal = parseFloat(String(rawQty).replace(/[^\d.]/g, '')) || 0;
-        const qtyVal = String(numVal);
-
-        formData.append(`splits[${idx}][split_number]`, splitLetter);
-        formData.append(`splits[${idx}][${quantityField}]`, qtyVal);
-      });
-    }
-
-    // Transport & Advance
-    formData.append('transhipment', String(Boolean(isTranshipmentAllowed)));
-    formData.append('transhipment_allowed', String(Boolean(isTranshipmentAllowed)));
-    formData.append('transit_clause', String(Boolean(isTransitClauseAllowed)));
-    formData.append('transit_clause_allowed', String(Boolean(isTransitClauseAllowed)));
-
-    // Advance Details - if user did not explicitly choose YES and select a type, defaults to NO advance (false) at submit/save time
-    const effectiveHasAdvance = Boolean(hasAdvance === true && advanceType);
-    formData.append('any_advance', String(effectiveHasAdvance));
-    if (effectiveHasAdvance) {
-      const advPaymentType = advanceType === 'PERCENTAGE' ? 'PERCENTAGE' : 'AMOUNT';
-      formData.append('advance_payment_type', advPaymentType);
-      formData.append('advance_type', advPaymentType);
-
-      if (advanceType === 'AMOUNT') {
-        const rawAmt = parseFloat(String(advanceAmount).replace(/[^\d.]/g, '')) || 0;
-        const formattedAmt = rawAmt.toFixed(2);
-        formData.append('advance_payment_amt', formattedAmt);
-        formData.append('advance_amount', formattedAmt);
-        formData.append('advance_payment', formattedAmt);
-
-        const calcPct = effectiveContractTotalValue > 0 && rawAmt > 0
-          ? Math.min((rawAmt / effectiveContractTotalValue) * 100, 100)
-          : 0;
-        const formattedPct = calcPct.toFixed(2);
-        formData.append('advance_payment_pct', formattedPct);
-        formData.append('advance_percentage', formattedPct);
-        formData.append('advance_pct', formattedPct);
-      } else if (advanceType === 'PERCENTAGE') {
-        const rawPct = parseFloat(String(advancePercentage).replace(/[^\d.]/g, '')) || 0;
-        const formattedPct = Math.min(rawPct, 100).toFixed(2);
-        formData.append('advance_payment_pct', formattedPct);
-        formData.append('advance_percentage', formattedPct);
-        formData.append('advance_pct', formattedPct);
-
-        const calcAmt = effectiveContractTotalValue > 0 && rawPct > 0
-          ? (effectiveContractTotalValue * rawPct) / 100
-          : parseFloat(String(calculatedAdvanceAmount).replace(/[^\d.]/g, '')) || 0;
-        const formattedAmt = calcAmt.toFixed(2);
-        formData.append('advance_payment_amt', formattedAmt);
-        formData.append('advance_amount', formattedAmt);
-        formData.append('advance_payment', formattedAmt);
-      }
-    } else {
-      formData.append('advance_payment_type', '');
-      formData.append('advance_type', '');
-      formData.append('advance_payment_amt', '0');
-      formData.append('advance_amount', '0');
-      formData.append('advance_payment', '0');
-      formData.append('advance_payment_pct', '0');
-      formData.append('advance_percentage', '0');
-      formData.append('advance_pct', '0');
-    }
-
-    // Broker Details - if user did not explicitly choose Allowed with a commission type, defaults to NOT ALLOWED (false) at submit/save time
-    const effectiveIsBroker = Boolean(isSalesBrokerAllowed === true && brokerCommissionType);
-    formData.append('is_broker', String(effectiveIsBroker));
-    formData.append('sales_broker_allowed', String(effectiveIsBroker));
-    if (effectiveIsBroker) {
-      formData.append('broker_commission_type', brokerCommissionType!);
-      formData.append('sales_broker_type', brokerCommissionType!);
-      if (brokerCommission) {
-        formData.append('broker_commission', String(brokerCommission));
-        formData.append('sales_broker_commission', String(brokerCommission));
-      }
-      const cAmt = calculatedBrokerCommission || brokerCommissionAmt;
-      if (cAmt) {
-        const rawCAmt = parseFloat(String(cAmt).replace(/[^\d.]/g, '')) || 0;
-        const formattedCAmt = rawCAmt.toFixed(2);
-        formData.append('broker_commission_amt', formattedCAmt);
-        formData.append('broker_commission_amount', formattedCAmt);
-        formData.append('sales_broker_amount', formattedCAmt);
-      }
-      if (brokerName.trim()) {
-        formData.append('broker_name', brokerName.trim());
-        formData.append('sales_broker_name', brokerName.trim());
-      }
-    } else {
-      formData.append('broker_commission_type', '');
-      formData.append('sales_broker_type', '');
-      formData.append('broker_commission', '0');
-      formData.append('sales_broker_commission', '0');
-      formData.append('broker_commission_amt', '0');
-      formData.append('broker_commission_amount', '0');
-      formData.append('sales_broker_amount', '0');
-      formData.append('broker_name', '');
-      formData.append('sales_broker_name', '');
-    }
-
-    // Broker Signature
-    if (effectiveIsBroker) {
-      if (brokerTitle.trim()) formData.append('broker_signature_field', brokerTitle.trim());
-      if (brokerAuthorityTitle.trim()) formData.append('broker_signature_label', brokerAuthorityTitle.trim());
-      if (brokerSignature) {
-        if (brokerSignature.startsWith('data:') || brokerSignature.startsWith('blob:')) {
-          const file = dataUrlToFile(brokerSignature, 'broker_signature.png');
-          if (file) {
-            formData.append('broker_signature', file);
-          }
-        } else {
-          const relUrl = normalizeSignaturePayload(brokerSignature);
-          if (relUrl) {
-            formData.append('broker_signature_url', relUrl);
-          }
-        }
-        formData.append('remove_broker_signature', 'false');
-        formData.append('remove_sales_broker_signature', 'false');
-      } else {
-        formData.append('remove_broker_signature', 'true');
-        formData.append('remove_sales_broker_signature', 'true');
-      }
-    } else {
-      formData.append('remove_broker_signature', 'true');
-      formData.append('remove_sales_broker_signature', 'true');
-    }
-
-    // ECTN / COC fields
-    if (ectnField !== null && ectnField !== undefined && String(ectnField).trim() !== '') {
-      formData.append('ectn_field', String(ectnField));
-    }
-    if (cocFields !== null && cocFields !== undefined && String(cocFields).trim() !== '') {
-      formData.append('coc_fields', String(cocFields));
-    }
-
-    // Other details
-    if (freeDays.trim()) formData.append('free_days', freeDays.trim());
-    if (emptyBags.trim()) formData.append('empty_bags', emptyBags.trim());
-    if (additionalComment.trim()) {
-      formData.append('comment', additionalComment.trim());
-      formData.append('additional_comment', additionalComment.trim());
-    }
-    if (commentLabel.trim()) formData.append('comment_label', commentLabel.trim().slice(0, 20));
-    if (commentValue.trim()) formData.append('comment_value', commentValue.trim());
-
-    // Terms & Documents
-    if (otherTermsPayment.trim()) {
-      formData.append('other_terms_1', otherTermsPayment.trim());
-      formData.append('other_terms', otherTermsPayment.trim());
-    }
-
-    if (effectiveDocs && effectiveDocs.length > 0) {
-      for (const doc of effectiveDocs) {
-        if (doc && doc.trim()) {
-          formData.append('documents_required[]', doc.trim());
-          formData.append('documents[]', doc.trim());
-          formData.append('required_documents[]', doc.trim());
-        }
-      }
-    }
-
-    if (shippingLine.trim()) formData.append('shipping_line', shippingLine.trim());
-    if (arbitration.trim()) formData.append('arbitration', arbitration.trim());
-    if (containerStandards.trim()) {
-      formData.append('other_terms_2', containerStandards.trim());
-      formData.append('container_terms', containerStandards.trim());
-    }
-    if (forceMajeur.trim()) formData.append('force_majeur', forceMajeur.trim());
-    if (confidentiality.trim()) formData.append('confidentiality', confidentiality.trim());
-    if (notes.trim()) formData.append('notes', notes.trim());
-
-    // Seller (Exporter) Signature: binary File conversion from merged/composite dataUrl
-    if (exporterTitle.trim()) formData.append('seller_signature_field', exporterTitle.trim());
-    if (exporterAuthorityTitle.trim()) formData.append('seller_signature_label', exporterAuthorityTitle.trim());
-    if (exporterSignature) {
-      if (exporterSignature.startsWith('data:') || exporterSignature.startsWith('blob:')) {
-        const file = dataUrlToFile(exporterSignature, 'seller_signature.png');
-        if (file) {
-          formData.append('seller_signature', file);
-        }
-      } else {
-        const relUrl = normalizeSignaturePayload(exporterSignature);
-        if (relUrl) {
-          formData.append('seller_signature_url', relUrl);
-        }
-      }
-      formData.append('remove_seller_signature', 'false');
-    } else {
-      formData.append('remove_seller_signature', 'true');
-      formData.append('remove_exporter_signature', 'true');
-    }
-
-    // Buyer (Importer) Signature: binary File conversion from merged/composite dataUrl
-    if (importerTitle.trim()) formData.append('buyer_signature_field', importerTitle.trim());
-    if (importerAuthorityTitle.trim()) formData.append('buyer_signature_label', importerAuthorityTitle.trim());
-    if (importerSignature) {
-      if (importerSignature.startsWith('data:') || importerSignature.startsWith('blob:')) {
-        const file = dataUrlToFile(importerSignature, 'buyer_signature.png');
-        if (file) {
-          formData.append('buyer_signature', file);
-        }
-      } else {
-        const relUrl = normalizeSignaturePayload(importerSignature);
-        if (relUrl) {
-          formData.append('buyer_signature_url', relUrl);
-        }
-      }
-      formData.append('remove_buyer_signature', 'false');
-    } else {
-      formData.append('remove_buyer_signature', 'true');
-      formData.append('remove_importer_signature', 'true');
-    }
-
-    return formData;
   };
 
   const getContractPayload = () => {
@@ -6764,25 +6465,18 @@ export function ContractDocumentForm({
       initialData?.confirmation_id ||
       initialData?.confirmationId
     );
-    const proformaStep = steps.find((s) => isProformaStep(s));
-    const knownProformaId = sanitizeDocId(
-      proformaStep?.redirect_id ||
-      (proformaStep as any)?.redirectId ||
-      proformaStep?.proforma_id ||
-      (proformaStep as any)?.proformaId ||
-      initialData?.proforma_id ||
-      initialData?.proformaId
-    );
-
     const isValidContractCandidate = (val?: string | null): boolean => {
       if (!val) return false;
       const clean = sanitizeDocId(val);
       if (!clean || isInvalidPlaceholder(clean)) return false;
       if (cleanConfId && clean === cleanConfId) return false;
-      if (knownProformaId && clean === knownProformaId) return false;
+
       return true;
     };
 
+    if (isValidContractCandidate(draftId)) {
+      return sanitizeDocId(draftId);
+    }
     // 1. Explicit contractId prop
     if (isValidContractCandidate(contractIdProp)) {
       return contractIdProp!.trim();
@@ -6792,10 +6486,6 @@ export function ContractDocumentForm({
     const stepSelf = extractStepRedirectId(stepContract);
     if (isValidContractCandidate(stepSelf)) {
       return stepSelf.trim();
-    }
-    // 3. Saved Draft ID from current session
-    if (isValidContractCandidate(draftId)) {
-      return draftId.trim();
     }
     // 4. Initial contract data fields
     const cid = toCleanId(
@@ -6827,100 +6517,27 @@ export function ContractDocumentForm({
     return '';
   }, [contractIdProp, steps, selectedStep, draftId, confirmationId, initialData, isInvalidPlaceholder]);
 
-  const handleOpenPrintPreview = async () => {
-    let effectiveId = getEffectiveContractId();
-    const cleanConfId = sanitizeDocId(confirmationId);
+  const [hasSavedDraft, setHasSavedDraft] = useState(false);
+  const linkedConfirmationId = sanitizeDocId(confirmationId);
+  const pdfDocumentId = getEffectiveContractId() ||
+    ((hasSavedDraft || initialData?._is_contract_loaded) && !isInvalidPlaceholder(linkedConfirmationId)
+      ? linkedConfirmationId
+      : '');
+  const canUsePdf = Boolean(pdfDocumentId) && !hasDraftChanges && !isSavingDraft && !isSubmitting;
 
-    // If draft is not yet saved, attempt auto-saving so preview template is available
-    if (!effectiveId && onSaveDraft && contractNumber.trim()) {
-      setIsSavingDraft(true);
-      try {
-        const payload = getContractFormData();
-        const res = await onSaveDraft(payload);
-        if (res?.success) {
-          const returnedContractId =
-            res.contract_id ||
-            res.data?.contract_id ||
-            res.data?.contract?.id ||
-            res.data?.contract?._id ||
-            (res.id && res.id !== cleanConfId ? res.id : null) ||
-            (res.data?.id && res.data.id !== cleanConfId ? res.data.id : null);
-          const newId = returnedContractId && returnedContractId !== cleanConfId ? String(returnedContractId) : '';
-          if (newId) {
-            setDraftId(newId);
-            effectiveId = newId;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            if (onSaveSuccess) onSaveSuccess(newId);
-          }
-        }
-      } catch {
-        // ignore
-      } finally {
-        setIsSavingDraft(false);
-      }
-    }
-
-    if (!effectiveId) {
-      toast.error(
-        dict?.smart_docs?.contract_form?.save_draft_first_preview ||
-        dict?.smart_docs?.confirmation_form?.save_draft_first_preview ||
-        'Please save the draft first to preview the document.'
-      );
-      return;
-    }
-
-    setIsPreviewOpen(true);
+  const handleOpenPrintPreview = () => {
+    if (canUsePdf) setIsPreviewOpen(true);
   };
 
   const handleDownloadPdf = async () => {
-    let effectiveId = getEffectiveContractId();
-    const cleanConfId = sanitizeDocId(confirmationId);
-
-    // If draft is not yet saved, attempt auto-saving so PDF can be generated
-    if (!effectiveId && onSaveDraft && contractNumber.trim()) {
-      setIsSavingDraft(true);
-      try {
-        const payload = getContractFormData();
-        const res = await onSaveDraft(payload);
-        if (res?.success) {
-          const returnedContractId =
-            res.contract_id ||
-            res.data?.contract_id ||
-            res.data?.contract?.id ||
-            res.data?.contract?._id ||
-            (res.id && res.id !== cleanConfId ? res.id : null) ||
-            (res.data?.id && res.data.id !== cleanConfId ? res.data.id : null);
-          const newId = returnedContractId && returnedContractId !== cleanConfId ? String(returnedContractId) : '';
-          if (newId) {
-            setDraftId(newId);
-            effectiveId = newId;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            if (onSaveSuccess) onSaveSuccess(newId);
-          }
-        }
-      } catch {
-        // ignore
-      } finally {
-        setIsSavingDraft(false);
-      }
-    }
-
-    if (!effectiveId) {
-      toast.error(
-        dict?.smart_docs?.contract_form?.save_draft_first_download ||
-        dict?.smart_docs?.confirmation_form?.save_draft_first_download ||
-        'Please save the draft first to download PDF.'
-      );
-      return;
-    }
-
+    if (!canUsePdf || isDownloadingPdf) return;
+    const effectiveId = pdfDocumentId;
     setIsDownloadingPdf(true);
     try {
       const res = await downloadDocPdfAction({
         prefix: 'contract',
         id: effectiveId,
+        confirmationId: linkedConfirmationId,
         lang,
       });
 
@@ -6957,6 +6574,15 @@ export function ContractDocumentForm({
   };
 
   const handleSaveDraft = async () => {
+    const draftErrors = { ...getShipmentQuantityErrors(), ...getPartialErrors() };
+    if (!confirmationDate) draftErrors.confirmationDate = 'Confirmation date is required';
+    if (!contractDate) draftErrors.contractDate = 'Contract date is required';
+    if (Object.keys(draftErrors).length) {
+      setErrors((prev) => ({ ...prev, ...draftErrors }));
+      scrollToAndFocusContractField(draftErrors);
+      return;
+    }
+
     if (productId && String(productId).startsWith('prod-custom-')) {
       toast.error('The selected product has not been saved to the server yet. Please re-save or select a saved product.');
       return;
@@ -6970,26 +6596,6 @@ export function ContractDocumentForm({
       }));
       contractInputRef.current?.focus();
       return;
-    }
-
-    if (isPartialAllowed) {
-      const sCount = splitCount ? Math.min(Number(splitCount), 30) : splits.length;
-      if (sCount > 0) {
-        const safeSplits = splits.slice(0, sCount);
-        const emptySplitIdx = safeSplits.findIndex((s) => {
-          const val = s.fcl_quantity !== undefined && s.fcl_quantity !== null && s.fcl_quantity !== '' ? s.fcl_quantity : s.mt_quantity;
-          const num = parseFloat(String(val).replace(/[^\d.]/g, ''));
-          return isNaN(num) || num <= 0;
-        });
-        if (emptySplitIdx !== -1) {
-          const splitLetter = formatSplitNumber(safeSplits[emptySplitIdx].split_number, emptySplitIdx);
-          const errMsg = `FCL quantity is required for partial ${splitLetter}`;
-          setErrors((prev) => ({ ...prev, partialTotal: errMsg }));
-          scrollToAndFocusContractField({ partialTotal: errMsg });
-          toast.error(errMsg);
-          return;
-        }
-      }
     }
 
     setIsSavingDraft(true);
@@ -7060,6 +6666,7 @@ export function ContractDocumentForm({
         dict?.smart_docs?.contract_form?.saved_as_draft_success ||
         'Contract saved as draft successfully!';
       toast.success(successText);
+      setHasSavedDraft(true);
       setHasDraftChanges(false);
       setHasSubmitChanges(true);
 
@@ -7068,16 +6675,7 @@ export function ContractDocumentForm({
         setDocStatus(statusFromRes);
       }
 
-      const returnedContractId =
-        res.contract_id ||
-        res.data?.contract_id ||
-        res.data?.contract?.id ||
-        res.data?.contract?._id ||
-        (res.id && res.id !== cleanConfId ? res.id : null) ||
-        (res.data?.id && res.data.id !== cleanConfId ? res.data.id : null) ||
-        (effectiveId && effectiveId !== cleanConfId ? effectiveId : null);
-
-      const newId = returnedContractId ? String(returnedContractId) : '';
+      const newId = sanitizeDocId(res.contract_id || res.id) || effectiveId || '';
 
       // Synchronize fresh signature URLs & contract number from backend response if available
       const savedContract =
@@ -7103,7 +6701,7 @@ export function ContractDocumentForm({
         setDraftId(newId);
         lastLoadedDocIdRef.current = newId;
         isFormInitializedRef.current = true;
-        if (typeof window !== 'undefined') {
+        if (!onSaveSuccess && typeof window !== 'undefined') {
           const url = new URL(window.location.href);
           url.searchParams.set('id', newId);
           url.searchParams.set('step', 'contract');
@@ -7203,26 +6801,6 @@ export function ContractDocumentForm({
       return;
     }
 
-    if (isPartialAllowed) {
-      const sCount = splitCount ? Math.min(Number(splitCount), 30) : splits.length;
-      if (sCount > 0) {
-        const safeSplits = splits.slice(0, sCount);
-        const emptySplitIdx = safeSplits.findIndex((s) => {
-          const val = s.fcl_quantity !== undefined && s.fcl_quantity !== null && s.fcl_quantity !== '' ? s.fcl_quantity : s.mt_quantity;
-          const num = parseFloat(String(val).replace(/[^\d.]/g, ''));
-          return isNaN(num) || num <= 0;
-        });
-        if (emptySplitIdx !== -1) {
-          const splitLetter = formatSplitNumber(safeSplits[emptySplitIdx].split_number, emptySplitIdx);
-          const errMsg = `FCL quantity is required for partial ${splitLetter}`;
-          setErrors((prev) => ({ ...prev, partialTotal: errMsg }));
-          scrollToAndFocusContractField({ partialTotal: errMsg });
-          toast.error(errMsg);
-          return;
-        }
-      }
-    }
-
     const submitTargetInfo = getWorkflowSubmitButtonInfo({
       steps,
       currentStep: selectedStep,
@@ -7247,11 +6825,7 @@ export function ContractDocumentForm({
         try {
           const saveRes = await onSaveDraft(jsonPayload);
           if (saveRes?.success) {
-            const newId =
-              saveRes.contract_id ||
-              saveRes.data?.contract_id ||
-              saveRes.data?.id ||
-              saveRes.id;
+            const newId = sanitizeDocId(saveRes.contract_id || saveRes.id);
             if (newId && newId !== cleanConfId) {
               effectiveId = String(newId);
               setDraftId(effectiveId);
@@ -7277,6 +6851,7 @@ export function ContractDocumentForm({
         );
 
         if (res?.success && !hasFieldErrors) {
+          setHasSavedDraft(true);
           setDocStatus('COMPLETED');
           setHasDraftChanges(false);
           setHasSubmitChanges(false);
@@ -7306,7 +6881,7 @@ export function ContractDocumentForm({
             isFormInitializedRef.current = true;
           }
 
-          if (targetNextStep && onSelectStep) {
+          if (targetNextStep && onSelectStep && !onSubmitContract) {
             onSelectStep(targetNextStep);
           }
         } else {
@@ -7379,7 +6954,7 @@ export function ContractDocumentForm({
         - Fluid on mobile (no trapped inner scroll)
         - Locked internal scrolling on desktop
       */}
-      <div 
+      <div inert={isSavingDraft || isSubmitting}
         className="w-full flex-none lg:flex-1 min-h-fit lg:min-h-0 overflow-visible lg:overflow-y-scroll lg:overscroll-contain custom-scrollbar"
       >
         {/* TOP BAR: Letterhead Toggle | CONTRACT Title | Watermark Toggle */}
@@ -7459,9 +7034,9 @@ export function ContractDocumentForm({
           <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border">
             {/* Confirmation Number: Read-only visible text only (no input) */}
             <div className="py-2 px-2.5 sm:px-3 flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-2.5" data-field="confirmationNumber">
-              <label className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider shrink-0 px-0.5 pt-1.5">
+              <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider shrink-0 px-0.5 pt-1.5">
                 {dict?.smart_docs?.confirmation_form?.confirmation_number || 'CONFIRMATION NUMBER'}
-              </label>
+              </span>
               <div className="flex-1 min-w-0 w-full sm:w-auto flex items-center min-h-[30px] px-1">
                 <span className="font-semibold text-[14px] text-foreground tracking-wide select-all">
                   {confirmationNumber || <span className="text-muted-foreground/50 font-normal italic">N/A</span>}
@@ -7695,7 +7270,7 @@ export function ContractDocumentForm({
                 searchable={true}
                 loading={isLoadingProducts && productsList.length === 0}
                 error={errors.productId}
-                disabled={readOnly}
+                disabled={readOnly || shipmentLocked}
                 showEditOption={!readOnly}
                 onEditOption={(opt, e) => {
                   e?.stopPropagation();
@@ -7831,7 +7406,7 @@ export function ContractDocumentForm({
                 value={fclType}
                 onChange={handleFclTypeChange}
                 placeholder="SELECT FCL TYPE"
-                disabled={readOnly}
+                disabled={readOnly || shipmentLocked}
                 error={errors.fclType}
               />
             </div>
@@ -7872,7 +7447,7 @@ export function ContractDocumentForm({
                 searchable={true}
                 allowCustom={true}
                 error={errors.packing}
-                disabled={readOnly || !isProductSelected}
+                disabled={readOnly || shipmentLocked || !isProductSelected}
                 showEditOption={!readOnly && isProductSelected}
                 onEditOption={handleEditPacking}
                 showAddNew={!readOnly && isProductSelected}
@@ -8032,6 +7607,7 @@ export function ContractDocumentForm({
                   <DocUnderlineInput
                     id="field-contract-fclQty"
                     type="number"
+                    min={minFclQty || 1}
                     value={fclQty}
                     onChange={(val) => {
                       markDirty();
@@ -8042,7 +7618,7 @@ export function ContractDocumentForm({
                     icon="fa-solid fa-pen"
                     placeholder="0"
                     align="center"
-                    disabled={readOnly}
+                    disabled={readOnly || shipmentQuantityLocked}
                   />
                 </div>
               </div>
@@ -8066,7 +7642,7 @@ export function ContractDocumentForm({
                     icon="fa-solid fa-pen"
                     placeholder="0"
                     align="center"
-                    disabled={readOnly}
+                    disabled={readOnly || shipmentLocked}
                   />
                 </div>
               </div>
@@ -8163,6 +7739,7 @@ export function ContractDocumentForm({
                   <DocUnderlineInput
                     id="field-contract-mtQty"
                     type="number"
+                    min={minMtQty || undefined}
                     value={mtQty}
                     onChange={(val) => {
                       markDirty();
@@ -8173,7 +7750,7 @@ export function ContractDocumentForm({
                     icon="fa-solid fa-pen"
                     placeholder="0.00"
                     align="center"
-                    disabled={readOnly}
+                    disabled={readOnly || shipmentQuantityLocked}
                   />
                 </div>
               </div>
@@ -8336,7 +7913,7 @@ export function ContractDocumentForm({
                   }}
                   trueLabel="ALLOWED"
                   falseLabel="NOT ALLOWED"
-                  disabled={readOnly}
+                  disabled={readOnly || shipmentLocked}
                   allowDeselect={true}
                 />
 
@@ -8352,7 +7929,7 @@ export function ContractDocumentForm({
                       <input
                         id="field-split-count"
                         type="number"
-                        min={1}
+                        min={lastSubmittedSplit || 1}
                         max={30}
                         step={1}
                         value={splitCount}
@@ -8404,7 +7981,7 @@ export function ContractDocumentForm({
                                 value={splitItem.fcl_quantity}
                                 onChange={(e) => handleSplitQtyChange(index, e.target.value)}
                                 placeholder="0"
-                                disabled={readOnly}
+                                disabled={readOnly || parseNullableBoolean(splitItem.is_submitted) === true}
                                 aria-label={`Partial ${splitLetter}`}
                                 className="w-full text-center text-[14px] font-bold text-foreground bg-transparent border-b-2 border-dotted border-primary/70 dark:border-primary/80 focus:border-solid focus:border-primary focus:outline-none transition-colors py-0.5 px-0.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none placeholder:text-[14px] placeholder:font-normal placeholder:text-muted-foreground/50 disabled:cursor-not-allowed"
                               />
@@ -9241,6 +8818,7 @@ export function ContractDocumentForm({
               <DocUnderlineInput
                 id="field-commentValue"
                 value={commentValue}
+                maxLength={150}
                 onChange={(val) => {
                   markDirty();
                   setCommentValue(val);
@@ -9274,8 +8852,9 @@ export function ContractDocumentForm({
           <button
             type="button"
             onClick={handleOpenPrintPreview}
+            disabled={!canUsePdf}
             title={dict?.smart_docs?.contract_form?.print_preview || dict?.smart_docs?.confirmation_form?.print_preview || 'Print Preview'}
-            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-destructive/20"
+            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-destructive/20"
           >
             <i className="fa-solid fa-print text-xs" />
             <span>{dict?.smart_docs?.contract_form?.print_preview || dict?.smart_docs?.confirmation_form?.print_preview || 'Print Preview'}</span>
@@ -9285,7 +8864,7 @@ export function ContractDocumentForm({
           <button
             type="button"
             onClick={handleDownloadPdf}
-            disabled={isDownloadingPdf}
+            disabled={!canUsePdf || isDownloadingPdf}
             title={dict?.smart_docs?.contract_form?.download_pdf || dict?.smart_docs?.confirmation_form?.download_pdf || 'Download PDF'}
             className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-destructive/20"
           >
@@ -9429,14 +9008,8 @@ export function ContractDocumentForm({
         isOpen={isPreviewOpen}
         onClose={() => setIsPreviewOpen(false)}
         prefix="contract"
-        docId={getEffectiveContractId()}
-        candidateIds={[
-          getEffectiveContractId(),
-          draftId,
-          confirmationId,
-        ].filter((x): x is string => Boolean(x))}
-        contractId={getEffectiveContractId()}
-        confirmationId={confirmationId}
+        docId={pdfDocumentId}
+        confirmationId={linkedConfirmationId}
         docNumber={
           cleanBaseContractNumber(contractNumber, isPartialAllowed) ||
           cleanBaseContractNumber(
