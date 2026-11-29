@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   type StepperDocumentItem,
   type InstructionPartyOption,
@@ -764,6 +765,260 @@ export function DocumentDraftWorkspace({
   initialId,
   initialStepParam,
 }: DocumentDraftWorkspaceProps) {
+  const router = useRouter();
+  const formCardRef = useRef<HTMLDivElement | null>(null);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const hasUnsavedChangesRef = useRef(false);
+  const [showUnsavedModal, setShowUnsavedModal] = useState(false);
+  const isCurrentStepSubmittedRef = useRef(false);
+  const [isSavingBeforeLeave, setIsSavingBeforeLeave] = useState(false);
+  const pendingNavigationRef = useRef<{ type: 'back' } | { type: 'reload' } | { type: 'href'; href: string } | null>(null);
+  const hasPushedGuardRef = useRef(false);
+  const isBypassingGuardRef = useRef(false);
+  const saveAndLeaveResolverRef = useRef<(() => void) | null>(null);
+  const saveAndLeaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveValidationCheckRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearLeaveTimers = useCallback(() => {
+    if (saveAndLeaveTimeoutRef.current) {
+      clearTimeout(saveAndLeaveTimeoutRef.current);
+      saveAndLeaveTimeoutRef.current = null;
+    }
+    if (saveValidationCheckRef.current) {
+      clearTimeout(saveValidationCheckRef.current);
+      saveValidationCheckRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    hasUnsavedChangesRef.current = hasUnsavedChanges;
+    if (hasUnsavedChanges && !hasPushedGuardRef.current && typeof window !== 'undefined') {
+      window.history.pushState({ smartDocsUnsavedGuard: true }, '', window.location.href);
+      hasPushedGuardRef.current = true;
+    }
+  }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    if (showUnsavedModal) {
+      router.prefetch(`/${lang}/smart-docs`);
+    }
+  }, [showUnsavedModal, router, lang]);
+
+  const executePendingNavigation = useCallback(() => {
+    clearLeaveTimers();
+    const pending = pendingNavigationRef.current;
+    pendingNavigationRef.current = null;
+    isBypassingGuardRef.current = true;
+    setHasUnsavedChanges(false);
+    hasUnsavedChangesRef.current = false;
+
+    if (pending?.type === 'reload') {
+      hasPushedGuardRef.current = false;
+      setShowUnsavedModal(false);
+      window.location.reload();
+      return;
+    }
+
+    if (!pending || pending.type === 'back') {
+      hasPushedGuardRef.current = false;
+      window.location.replace(`/${lang}/smart-docs`);
+      return;
+    }
+
+    hasPushedGuardRef.current = false;
+    window.location.href = pending.href;
+  }, [router, lang, clearLeaveTimers]);
+
+  const markFormSaved = useCallback(() => {
+    clearLeaveTimers();
+    setHasUnsavedChanges(false);
+    hasUnsavedChangesRef.current = false;
+    if (saveAndLeaveResolverRef.current) {
+      const resolve = saveAndLeaveResolverRef.current;
+      saveAndLeaveResolverRef.current = null;
+      resolve();
+    }
+  }, [clearLeaveTimers]);
+
+  const hasActionFailed = useCallback((res: any) => {
+    if (!res) return true;
+    if (res.success === false || res.success === 0) return true;
+    return Boolean(
+      (Array.isArray(res.error_fields) && res.error_fields.length > 0) ||
+      (Array.isArray(res.errors) && res.errors.length > 0) ||
+      (res.errors && typeof res.errors === 'object' && Object.keys(res.errors).length > 0) ||
+      (res.error_fields && typeof res.error_fields === 'object' && Object.keys(res.error_fields).length > 0)
+    );
+  }, []);
+
+  const finalizeLeaveIfPending = useCallback(
+    (res: any): boolean => {
+      if (!saveAndLeaveResolverRef.current) {
+        if (!hasActionFailed(res)) {
+          markFormSaved();
+        }
+        return false;
+      }
+      if (hasActionFailed(res)) {
+        clearLeaveTimers();
+        saveAndLeaveResolverRef.current = null;
+        setIsSavingBeforeLeave(false);
+        setShowUnsavedModal(false);
+        return false;
+      }
+      markFormSaved();
+      return true;
+    },
+    [hasActionFailed, clearLeaveTimers, markFormSaved]
+  );
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (isBypassingGuardRef.current) return;
+      if (!hasUnsavedChangesRef.current) {
+        if (hasPushedGuardRef.current) {
+          hasPushedGuardRef.current = false;
+          isBypassingGuardRef.current = true;
+          router.replace(`/${lang}/smart-docs`);
+        }
+        return;
+      }
+      window.history.pushState({ smartDocsUnsavedGuard: true }, '', window.location.href);
+      hasPushedGuardRef.current = true;
+      pendingNavigationRef.current = { type: 'back' };
+      setShowUnsavedModal(true);
+    };
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!hasUnsavedChangesRef.current || isBypassingGuardRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    const handleDocumentClick = (e: MouseEvent) => {
+      if (!hasUnsavedChangesRef.current || isBypassingGuardRef.current) return;
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      if (anchor.target && anchor.target !== '_self') return;
+      if (anchor.hasAttribute('download')) return;
+      const href = anchor.getAttribute('href');
+      if (!href || href === '#' || href.startsWith('javascript:')) return;
+      const currentFull = `${window.location.pathname}${window.location.search}`;
+      if (href === currentFull) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      pendingNavigationRef.current = { type: 'href', href };
+      setShowUnsavedModal(true);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && showUnsavedModal && !isSavingBeforeLeave) {
+        e.preventDefault();
+        e.stopPropagation();
+        pendingNavigationRef.current = null;
+        setShowUnsavedModal(false);
+        return;
+      }
+      if (!hasUnsavedChangesRef.current || isBypassingGuardRef.current) return;
+      const isRefreshKey =
+        e.key === 'F5' ||
+        ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r');
+      if (isRefreshKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        pendingNavigationRef.current = { type: 'reload' };
+        setShowUnsavedModal(true);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('click', handleDocumentClick, true);
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('click', handleDocumentClick, true);
+    };
+  }, [router, lang, showUnsavedModal, isSavingBeforeLeave]);
+
+  const handleMarkDirty = useCallback(() => {
+    if (!isBypassingGuardRef.current) {
+      hasUnsavedChangesRef.current = true;
+      setHasUnsavedChanges(true);
+    }
+  }, []);
+
+  const handleDiscardAndLeave = useCallback(() => {
+    executePendingNavigation();
+  }, [executePendingNavigation]);
+
+  const handleSaveAndLeave = useCallback(() => {
+    const container = formCardRef.current;
+    if (!container) {
+      executePendingNavigation();
+      return;
+    }
+
+    // Scope button search strictly to the currently visible/active document form
+    const activeContainer = Array.from(container.children).find(
+      (child) => child instanceof HTMLElement && !child.classList.contains('hidden')
+    ) as HTMLElement | undefined;
+    const targetContainer = activeContainer || container;
+    const buttons = Array.from(targetContainer.querySelectorAll('button')) as HTMLButtonElement[];
+
+    const findSaveDraftBtn = () =>
+      buttons.find((btn) => {
+        if (btn.disabled) return false;
+        const text = (btn.textContent || '').trim().toLowerCase();
+        return text.includes('save as draft') || text.includes('save draft');
+      });
+    const findSubmitBtn = () =>
+      buttons.find((btn) => {
+        if (btn.disabled) return false;
+        const text = (btn.textContent || '').trim().toLowerCase();
+        return text === 'submit' || text.includes('submit') || text.includes('update') || text === 'save';
+      });
+    const fallbackSaveBtn = isCurrentStepSubmittedRef.current
+      ? findSubmitBtn() || findSaveDraftBtn()
+      : findSaveDraftBtn() || findSubmitBtn();
+
+    if (!fallbackSaveBtn) {
+      setShowUnsavedModal(false);
+      return;
+    }
+
+    clearLeaveTimers();
+    setIsSavingBeforeLeave(true);
+    saveAndLeaveResolverRef.current = () => {
+      executePendingNavigation();
+    };
+    fallbackSaveBtn.click();
+
+    // Fast validation-failure check: if client-side validation failed synchronously,
+    // the button will not transition to disabled, so close modal immediately.
+    saveValidationCheckRef.current = setTimeout(() => {
+      if (saveAndLeaveResolverRef.current && !fallbackSaveBtn.disabled) {
+        clearLeaveTimers();
+        saveAndLeaveResolverRef.current = null;
+        setIsSavingBeforeLeave(false);
+        setShowUnsavedModal(false);
+      }
+    }, 300);
+
+    // Safety timeout in case a network request stalls
+    saveAndLeaveTimeoutRef.current = setTimeout(() => {
+      if (saveAndLeaveResolverRef.current) {
+        saveAndLeaveResolverRef.current = null;
+        setIsSavingBeforeLeave(false);
+        setShowUnsavedModal(false);
+      }
+    }, 15000);
+  }, [executePendingNavigation, clearLeaveTimers]);
   const [steps, setSteps] = useState<StepperDocumentItem[]>(() => {
     if (initialSteps && initialSteps.length > 0) return initialSteps;
     return DEFAULT_WORKFLOW_STEPPER_ITEMS;
@@ -1007,6 +1262,13 @@ export function DocumentDraftWorkspace({
     (steps && steps[0]) ||
     DEFAULT_WORKFLOW_STEPPER_ITEMS[selectedStepIndex] ||
     DEFAULT_WORKFLOW_STEPPER_ITEMS[0];
+
+  isCurrentStepSubmittedRef.current =
+    normalizeStepStatus(
+      fallbackStep?.status ||
+        (fallbackStep as any)?.document_status ||
+        (fallbackStep as any)?.step_status
+    ) === 'completed';
 
   const isConfirmation = isConfirmationStep(fallbackStep);
   const isContract = !isConfirmation && isContractStep(fallbackStep);
@@ -3508,6 +3770,7 @@ export function DocumentDraftWorkspace({
                           }
                         }
                         setProformaData(extracted);
+                        setProformaVersion((v) => v + 1);
                       }
                       setIsLoadingProforma(false);
                     }
@@ -4735,7 +4998,7 @@ export function DocumentDraftWorkspace({
   // Deep link navigation: update URL query parameters without full page reload.
   // Stepper root ID remains constant; step slug indicates current view.
   const handleSelectStep = useCallback(
-    (step: StepperDocumentItem, index?: number) => {
+    (step: StepperDocumentItem, index?: number, options?: { skipEnabledCheck?: boolean }) => {
       let resolvedIndex = typeof index === 'number' ? index : -1;
       if (resolvedIndex < 0) {
         const visibleList = steps.filter(isVisibleWorkflowStep);
@@ -4753,16 +5016,18 @@ export function DocumentDraftWorkspace({
       }
 
       // Guard: If step is locked/disabled according to workflow rules, strictly block selection
-      const stepEnabled = isStepEnabled(step, resolvedIndex, steps, selectedStepIndex, {
-        isConfirmation,
-        isContract,
-        isDocumentWorkflow,
-        confirmationId: effectiveConfirmationId,
-        contractId: canonicalContractId,
-        shipmentInstructionId: effectiveShipmentInstructionId,
-      });
-      if (!stepEnabled && resolvedIndex !== selectedStepIndex) {
-        return;
+      if (!options?.skipEnabledCheck) {
+        const stepEnabled = isStepEnabled(step, resolvedIndex, steps, selectedStepIndex, {
+          isConfirmation,
+          isContract,
+          isDocumentWorkflow,
+          confirmationId: effectiveConfirmationId,
+          contractId: canonicalContractId,
+          shipmentInstructionId: effectiveShipmentInstructionId,
+        });
+        if (!stepEnabled && resolvedIndex !== selectedStepIndex) {
+          return;
+        }
       }
 
       setSelectedStepIndex(resolvedIndex);
@@ -4947,8 +5212,21 @@ export function DocumentDraftWorkspace({
         const matchIdx = visibleSteps.findIndex((s) => isSameWorkflowStep(s, selectedStep));
 
         if (matchIdx >= 0) {
-          setSelectedStepIndex(matchIdx);
-          setSelectedStep(visibleSteps[matchIdx]);
+          const matched = visibleSteps[matchIdx];
+          if (selectedStepIndex !== matchIdx) {
+            setSelectedStepIndex(matchIdx);
+          }
+          const hasStepChanged =
+            selectedStep.status !== matched.status ||
+            selectedStep.document_status !== matched.document_status ||
+            selectedStep.step_status !== matched.step_status ||
+            selectedStep.redirect_id !== matched.redirect_id ||
+            (selectedStep as any).redirectId !== (matched as any).redirectId ||
+            selectedStep.is_locked !== matched.is_locked ||
+            selectedStep.locked !== matched.locked;
+          if (hasStepChanged) {
+            setSelectedStep(matched);
+          }
         } else {
           // Currently open document was removed/hidden from workflow!
           // Gracefully switch to nearest valid visible step (or first step):
@@ -5276,9 +5554,10 @@ export function DocumentDraftWorkspace({
     }
   }, [isConfirmation, confirmationData, initialData, effectiveConfirmationId, steps, lang]);
 
-  // Fetch contract data dynamically if not yet loaded
+  // Fetch fresh contract data whenever Contract step becomes active
   useEffect(() => {
-    if (isCompleteContractData(contractData) || isCompleteContractData(initialContractData)) {
+    if (!isContract) {
+      attemptedContractFetchRef.current = null;
       return;
     }
 
@@ -5336,11 +5615,12 @@ export function DocumentDraftWorkspace({
     } else if (!effectiveContractId) {
       setIsLoadingContract(false);
     }
-  }, [canonicalContractId, contractIdFromStepper, steps, contractData, initialContractData, pinnedWorkflowContractNumber, lang]);
+  }, [isContract, selectedStep, canonicalContractId, contractIdFromStepper, steps, contractData, initialContractData, pinnedWorkflowContractNumber, lang]);
 
-  // Fetch proforma data dynamically if a REAL proforma ID exists and not yet loaded
+  // Fetch fresh proforma data whenever Proforma step becomes active
   useEffect(() => {
-    if (isCompleteProformaData(proformaData) || isCompleteProformaData(initialProformaData)) {
+    if (!isProforma) {
+      attemptedProformaFetchRef.current = null;
       return;
     }
 
@@ -5379,11 +5659,12 @@ export function DocumentDraftWorkspace({
     } else if (!effectiveProformaId) {
       setIsLoadingProforma(false);
     }
-  }, [canonicalProformaId, proformaData, initialProformaData, pinnedWorkflowContractNumber, lang]);
+  }, [isProforma, selectedStep, canonicalProformaId, proformaData, initialProformaData, pinnedWorkflowContractNumber, lang]);
 
-  // Fetch shipment instruction data dynamically if a REAL shipment instruction ID exists and not yet loaded
+  // Fetch fresh shipment instruction data whenever Shipment Instruction step becomes active
   useEffect(() => {
-    if (isCompleteShipmentInstructionData(shipmentInstructionData) || isCompleteShipmentInstructionData(initialShipmentInstructionData)) {
+    if (!isShipmentInstruction) {
+      attemptedShipmentFetchRef.current = null;
       return;
     }
 
@@ -5413,7 +5694,7 @@ export function DocumentDraftWorkspace({
           setIsLoadingShipmentInstruction(false);
         });
     }
-  }, [canonicalShipmentInstructionId, shipmentInstructionData, initialShipmentInstructionData, lang]);
+  }, [isShipmentInstruction, selectedStep, canonicalShipmentInstructionId, shipmentInstructionData, initialShipmentInstructionData, lang]);
 
   // Fetch fresh bill of lading data whenever Bill of Lading step becomes active
   useEffect(() => {
@@ -7059,6 +7340,16 @@ export function DocumentDraftWorkspace({
           title={pageTitle}
           backText={dict?.common?.back || 'Back'}
           backHref={`/${lang}/smart-docs`}
+          onBackClick={() => {
+            if (hasUnsavedChangesRef.current && !isBypassingGuardRef.current) {
+              pendingNavigationRef.current = { type: 'href', href: `/${lang}/smart-docs` };
+              setShowUnsavedModal(true);
+              return;
+            }
+            hasPushedGuardRef.current = false;
+            isBypassingGuardRef.current = true;
+            router.push(`/${lang}/smart-docs`);
+          }}
           size="sm"
           className="!top-0"
         />
@@ -7139,12 +7430,15 @@ export function DocumentDraftWorkspace({
       */}
       <div 
         id="draft-form-card"
+        ref={formCardRef}
+        onInputCapture={handleMarkDirty}
+        onChangeCapture={handleMarkDirty}
         className="w-full flex-1 min-w-0 min-h-fit lg:min-h-0 lg:h-full bg-card border border-border rounded-xl shadow-xs overflow-visible lg:overflow-hidden flex flex-col relative z-10"
       >
         {/* Confirmation Document Form: Visible when Confirmation Step is active */}
         <div className={`w-full h-full ${isConfirmation ? 'flex flex-col' : 'hidden'}`}>
           <ConfirmationDocumentForm
-            key="draft-form-confirmation"
+            key={`draft-form-confirmation-${confirmationVersion}`}
             dataVersion={confirmationVersion}
             initialData={
               confirmationData || initialData
@@ -7162,6 +7456,7 @@ export function DocumentDraftWorkspace({
             countries={initialCountries}
             onUpdateSteps={handleUpdateSteps}
             onSaveSuccess={(savedId, savedData) => {
+              markFormSaved();
               if (savedId) {
                 setDraftId(savedId);
                 const confNum =
@@ -7191,6 +7486,7 @@ export function DocumentDraftWorkspace({
             }}
             onSaveDraft={async (formData) => {
               const res = await saveConfirmationDraftAction(formData, lang);
+              if (finalizeLeaveIfPending(res)) return res;
               if (res?.success) {
                 const confNum =
                   res.data?.confirmation_number ||
@@ -7218,6 +7514,7 @@ export function DocumentDraftWorkspace({
             onSelectStep={handleSelectStep}
             onSubmitContract={async (formData, passedNextStep) => {
               const res = await submitConfirmationAction(formData, lang);
+              if (finalizeLeaveIfPending(res)) return res;
               if (res?.success) {
                 const confId =
                   res.confirmation_id ||
@@ -7336,7 +7633,7 @@ export function DocumentDraftWorkspace({
         {/* Contract Document Form: Visible when Contract Step is active */}
         <div className={`w-full h-full ${isContract ? 'flex flex-col' : 'hidden'}`}>
           <ContractDocumentForm
-            key="draft-form-contract"
+            key={`draft-form-contract-${contractVersion}`}
             dataVersion={contractVersion}
             initialData={effectiveContractInitialData}
             contractId={contractIdFromStepper && contractIdFromStepper !== effectiveConfirmationId ? contractIdFromStepper : (canonicalContractId && canonicalContractId !== effectiveConfirmationId ? canonicalContractId : '')}
@@ -7354,6 +7651,7 @@ export function DocumentDraftWorkspace({
             shippingTerms={shippingTerms}
             documentsList={initialDocumentList}
             onSaveSuccess={(savedId: string, savedData?: any) => {
+              markFormSaved();
               if (savedId) {
                 if (!effectiveConfirmationId) {
                   setDraftId(savedId);
@@ -7457,6 +7755,7 @@ export function DocumentDraftWorkspace({
                 }
 
                 const res = await saveContractDraftAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const returnedContractId =
                     res.contract_id ||
@@ -7644,6 +7943,7 @@ export function DocumentDraftWorkspace({
 
                 const contractDocId = validEffectiveId || (canonicalContractId && canonicalContractId !== confId ? canonicalContractId : undefined);
                 const res = await submitContractAction(formData, lang, contractDocId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const returnedContractId =
                     res.contract_id ||
@@ -7815,7 +8115,7 @@ export function DocumentDraftWorkspace({
                     }
                   }
                   if (nextStepToSelect && targetIdx >= 0) {
-                    handleSelectStep(nextStepToSelect, targetIdx);
+                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
                   }
                 }
                 return res;
@@ -7826,7 +8126,7 @@ export function DocumentDraftWorkspace({
         {/* Proforma Invoice Document Form: Visible when Proforma Step is active */}
         <div className={`w-full h-full ${isProforma ? 'flex flex-col' : 'hidden'}`}>
           <ProformaDocumentForm
-            key="draft-form-proforma"
+            key={`draft-form-proforma-${proformaVersion}`}
             dataVersion={proformaVersion}
             initialData={effectiveProformaInitialData}
             proformaId={canonicalProformaId}
@@ -7845,6 +8145,7 @@ export function DocumentDraftWorkspace({
             currencies={initialCurrencies}
             shippingTerms={shippingTerms}
             onSaveSuccess={(savedId: string, savedData?: any) => {
+              markFormSaved();
               if (savedId) {
                 setProformaData((prev: any) => ({
                   ...(prev || {}),
@@ -7903,6 +8204,7 @@ export function DocumentDraftWorkspace({
                 }
 
                 const res = await saveProformaDraftAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.proforma_id || res.data?.proforma_invoice_id;
                   if (newId) {
@@ -8036,6 +8338,7 @@ export function DocumentDraftWorkspace({
                 }
 
                 const res = await submitProformaAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.proforma_id || res.data?.proforma_invoice_id;
                   if (newId) {
@@ -8125,11 +8428,28 @@ export function DocumentDraftWorkspace({
                   const nextDoc = (res as any)?.next_doc || res?.data?.next_doc || res?.data?.data?.next_doc;
                   const nextDocId = nextDoc?.id ? String(nextDoc.id) : '';
                   if (nextDocId) {
-                    setShipmentInstructionData((prev: any) => ({
-                      ...(prev || {}),
-                      id: nextDocId,
-                      shipment_instruction_id: nextDocId,
-                    }));
+                    try {
+                      const nextRes = await getShipmentInstructionAction(nextDocId, lang);
+                      const nextExtracted = nextRes?.success && nextRes.data
+                        ? (extractShipmentInstructionData(nextRes.data) || { ...nextRes.data, _is_shipment_instruction_loaded: true })
+                        : null;
+                      if (nextExtracted) {
+                        setShipmentInstructionData(nextExtracted);
+                        setShipmentVersion((v) => v + 1);
+                      } else {
+                        setShipmentInstructionData((prev: any) => ({
+                          ...(prev || {}),
+                          id: nextDocId,
+                          shipment_instruction_id: nextDocId,
+                        }));
+                      }
+                    } catch {
+                      setShipmentInstructionData((prev: any) => ({
+                        ...(prev || {}),
+                        id: nextDocId,
+                        shipment_instruction_id: nextDocId,
+                      }));
+                    }
                   }
 
                   let targetList = steps;
@@ -8173,7 +8493,7 @@ export function DocumentDraftWorkspace({
                     }
                   }
                   if (nextStepToSelect && targetIdx >= 0) {
-                    handleSelectStep(nextStepToSelect, targetIdx);
+                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
                   }
                 }
                 return res;
@@ -8184,7 +8504,7 @@ export function DocumentDraftWorkspace({
         {/* Shipment Instruction Document Form: Visible when Shipment Instruction Step is active */}
         <div className={`w-full h-full ${isShipmentInstruction ? 'flex flex-col' : 'hidden'}`}>
           <ShipmentInstructionDocumentForm
-            key="draft-form-shipment-instruction"
+            key={`draft-form-shipment-instruction-${shipmentVersion}`}
             dataVersion={shipmentVersion}
             initialData={shipmentInstructionData || initialShipmentInstructionData || mergedShipmentInstructionData || null}
               buyerInstructionId={buyerInstructionIdForShipment}
@@ -8221,6 +8541,7 @@ export function DocumentDraftWorkspace({
               shippingTerms={shippingTerms}
               countries={initialCountries}
               onSaveSuccess={async (savedId: string, savedData?: any) => {
+              markFormSaved();
                 if (savedId) {
                   const cleanSavedId = sanitizeDocId(savedId);
                   let freshData = savedData;
@@ -8323,6 +8644,7 @@ export function DocumentDraftWorkspace({
                 }
 
                 const res = await saveShipmentInstructionDraftAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.shipment_instruction_id || validEffectiveId;
                   if (newId) {
@@ -8439,6 +8761,7 @@ export function DocumentDraftWorkspace({
                 }
 
                 const res = await submitShipmentInstructionAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.shipment_instruction_id;
                   if (newId) {
@@ -8522,7 +8845,7 @@ export function DocumentDraftWorkspace({
                     }
                   }
                   if (nextStepToSelect && targetIdx >= 0) {
-                    handleSelectStep(nextStepToSelect, targetIdx);
+                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
                   }
                 }
                 return res;
@@ -8536,7 +8859,7 @@ export function DocumentDraftWorkspace({
             <DocumentDraftSkeleton mode="contract" isFormCardOnly={true} />
           ) : (
           <BillOfLadingDocumentForm
-            key="draft-form-bill-of-lading"
+            key={`draft-form-bill-of-lading-${billOfLadingVersion}`}
             dataVersion={billOfLadingVersion}
             initialData={billOfLadingData || initialBillOfLadingData || null}
             billOfLadingId={canonicalBillOfLadingId || ''}
@@ -8558,6 +8881,7 @@ export function DocumentDraftWorkspace({
             dict={dict}
             readOnly={false}
             onSaveSuccess={(savedId, savedData) => {
+              markFormSaved();
               if (savedId) {
                 const rawServerData =
                   savedData?.data && typeof savedData.data === 'object'
@@ -8667,6 +8991,7 @@ export function DocumentDraftWorkspace({
               }
 
               const res = await saveBillOfLadingDraftAction(formData, lang, validEffectiveId);
+              if (finalizeLeaveIfPending(res)) return res;
               if (res?.success) {
                 const newId = res.id || res.data?.id || res.data?.bill_of_lading_id || res.data?.lading_id || validEffectiveId;
                 const savedPayload =
@@ -8788,6 +9113,7 @@ export function DocumentDraftWorkspace({
               }
 
               const res = await submitBillOfLadingAction(formData, lang, submitTargetId);
+              if (finalizeLeaveIfPending(res)) return res;
               if (res?.success) {
                 const newId = res.id || res.data?.id || res.data?.bill_of_lading_id || res.data?.lading_id;
                 const cleanNewId = newId ? String(newId) : validEffectiveId || '';
@@ -8811,13 +9137,22 @@ export function DocumentDraftWorkspace({
                 } catch (e) {
                   console.warn('[DocumentDraftWorkspace] Re-fetch bill of lading after submit warning:', e);
                 }
-                setBillOfLadingData((prev: any) => ({
-                  ...(prev || {}),
-                  ...(freshData || {}),
+                const extractedLading =
+                  (freshData && typeof freshData === 'object' ? extractBillOfLadingData(freshData) : null) ||
+                  (freshData && typeof freshData === 'object' ? { ...freshData, _is_lading_loaded: true } : {});
+                setBillOfLadingData({
+                  ...extractedLading,
+                  _is_lading_loaded: true,
                   status: 'COMPLETED',
                   bill_of_lading_status: 'COMPLETED',
                   ...(cleanNewId ? { id: cleanNewId, bill_of_lading_id: cleanNewId } : {}),
-                }));
+                });
+                setBillOfLadingVersion((v) => v + 1);
+                attemptedBillOfLadingFetchRef.current = null;
+                attemptedCustomInvoiceFetchRef.current = null;
+                attemptedCommercialInvoiceFetchRef.current = null;
+                attemptedPackingListFetchRef.current = null;
+                attemptedPhytoCertificateFetchRef.current = null;
 
                 const nextDoc =
                   (res as any)?.next_doc ||
@@ -8854,6 +9189,30 @@ export function DocumentDraftWorkspace({
                   if (ladingIndex >= 0 && ladingIndex + 1 < preVisibleList.length) {
                     targetIdx = ladingIndex + 1;
                     nextStepToSelect = preVisibleList[targetIdx];
+                  }
+                }
+
+                // Refresh Shipment Instruction data after BL submit so SI reflects latest API values without needing a page refresh
+                const siIdToRefresh = sanitizeDocId(
+                  canonicalShipmentInstructionId ||
+                  (nextStepToSelect && isShipmentInstructionStep(nextStepToSelect) ? nextDocId : '') ||
+                  getShipmentInstructionIdFromStepper(targetList, nextStepToSelect)
+                );
+                if (siIdToRefresh) {
+                  attemptedShipmentFetchRef.current = null;
+                  try {
+                    const siRes = await getShipmentInstructionAction(siIdToRefresh, lang);
+                    if (siRes?.success && siRes.data) {
+                      const extractedSi =
+                        extractShipmentInstructionData(siRes.data) ||
+                        { ...siRes.data, _is_shipment_loaded: true };
+                      if (extractedSi) {
+                        setShipmentInstructionData(extractedSi);
+                        setShipmentVersion((v) => v + 1);
+                      }
+                    }
+                  } catch (siErr) {
+                    console.warn('[DocumentDraftWorkspace] Post-BL submit SI refresh warning:', siErr);
                   }
                 }
 
@@ -8916,7 +9275,7 @@ export function DocumentDraftWorkspace({
         {/* Custom Invoice Document Form: Visible when Custom Invoice Step is active */}
         <div className={`w-full h-full ${isCustomInvoice ? 'flex flex-col' : 'hidden'}`}>
           <CustomInvoiceDocumentForm
-            key="draft-form-custom-invoice"
+            key={`draft-form-custom-invoice-${customInvoiceVersion}`}
             dataVersion={customInvoiceVersion}
             initialData={customInvoiceData || initialCustomInvoiceData || mergedCustomInvoiceData || null}
             customInvoiceId={canonicalCustomInvoiceId || ''}
@@ -8937,6 +9296,7 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+              markFormSaved();
                 if (savedId) {
                   setCustomInvoiceData((prev: any) => ({
                     ...(prev || {}),
@@ -9082,6 +9442,7 @@ export function DocumentDraftWorkspace({
                 }
 
                 const res = await saveCustomInvoiceDraftAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.custom_invoice_id || res.data?.invoice_id;
                   if (newId) {
@@ -9235,6 +9596,7 @@ export function DocumentDraftWorkspace({
                 }
 
                 const res = await submitCustomInvoiceAction(formData, lang, submitTargetId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.custom_invoice_id || res.data?.invoice_id || validEffectiveId;
                   if (newId) {
@@ -9317,7 +9679,7 @@ export function DocumentDraftWorkspace({
                     }
                   }
                   if (nextStepToSelect && targetIdx >= 0) {
-                    handleSelectStep(nextStepToSelect, targetIdx);
+                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
                   }
                 }
                 return res;
@@ -9331,7 +9693,7 @@ export function DocumentDraftWorkspace({
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <CommercialInvoiceDocumentForm
-              key="draft-form-commercial-invoice"
+              key={`draft-form-commercial-invoice-${commercialInvoiceVersion}`}
               dataVersion={commercialInvoiceVersion}
               initialData={commercialInvoiceData || initialCommercialInvoiceData || mergedCommercialInvoiceData || null}
               commercialInvoiceId={canonicalCommercialInvoiceId || ''}
@@ -9354,6 +9716,7 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+              markFormSaved();
                 if (savedId) {
                   setCommercialInvoiceData((prev: any) => ({
                     ...(prev || {}),
@@ -9412,6 +9775,7 @@ export function DocumentDraftWorkspace({
                     : undefined;
 
                 const res = await saveCommercialInvoiceDraftAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.commercial_invoice_id;
                   if (newId) {
@@ -9478,6 +9842,7 @@ export function DocumentDraftWorkspace({
                   undefined;
 
                 const res = await submitCommercialInvoiceAction(formData, lang, submitTargetId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.commercial_invoice_id || validEffectiveId;
                   if (newId) {
@@ -9559,7 +9924,7 @@ export function DocumentDraftWorkspace({
                     }
                   }
                   if (nextStepToSelect && targetIdx >= 0) {
-                    handleSelectStep(nextStepToSelect, targetIdx);
+                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
                   }
                 }
                 return res;
@@ -9574,7 +9939,7 @@ export function DocumentDraftWorkspace({
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <PackingListDocumentForm
-              key="draft-form-packing-list"
+              key={`draft-form-packing-list-${packingListVersion}`}
               dataVersion={packingListVersion}
               initialData={
                 packingListData && Object.keys(packingListData).length > 2
@@ -9604,6 +9969,7 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+              markFormSaved();
                 if (savedId) {
                   setPackingListData((prev: any) => ({
                     ...(prev || {}),
@@ -9657,6 +10023,7 @@ export function DocumentDraftWorkspace({
                     : undefined;
 
                 const res = await savePackingListDraftAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const isFd = typeof FormData !== 'undefined' && formData instanceof FormData;
                   const submittedFields: Record<string, any> = isFd
@@ -9736,6 +10103,7 @@ export function DocumentDraftWorkspace({
                   undefined;
 
                 const res = await submitPackingListAction(formData, lang, submitTargetId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.packing_list_id || validEffectiveId;
                   if (newId) {
@@ -9770,11 +10138,28 @@ export function DocumentDraftWorkspace({
                   const nextDoc = (res as any)?.next_doc || res?.data?.next_doc || res?.data?.data?.next_doc;
                   const nextDocId = nextDoc?.id ? String(nextDoc.id) : '';
                   if (nextDocId) {
-                    setPhytoCertificateData((prev: any) => ({
-                      ...(prev || {}),
-                      id: nextDocId,
-                      phyto_certificate_id: nextDocId,
-                    }));
+                    try {
+                      const nextRes = await getPhytoCertificateAction(nextDocId, lang);
+                      const nextExtracted = nextRes?.success && nextRes.data
+                        ? (extractPhytoCertificateData(nextRes.data) || { ...nextRes.data, _is_phyto_certificate_loaded: true })
+                        : null;
+                      if (nextExtracted) {
+                        setPhytoCertificateData(nextExtracted);
+                        setPhytoCertificateVersion((v) => v + 1);
+                      } else {
+                        setPhytoCertificateData((prev: any) => ({
+                          ...(prev || {}),
+                          id: nextDocId,
+                          phyto_certificate_id: nextDocId,
+                        }));
+                      }
+                    } catch {
+                      setPhytoCertificateData((prev: any) => ({
+                        ...(prev || {}),
+                        id: nextDocId,
+                        phyto_certificate_id: nextDocId,
+                      }));
+                    }
                   }
 
                   let targetList = steps;
@@ -9817,7 +10202,7 @@ export function DocumentDraftWorkspace({
                     }
                   }
                   if (nextStepToSelect && targetIdx >= 0) {
-                    handleSelectStep(nextStepToSelect, targetIdx);
+                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
                   }
                 }
                 return res;
@@ -9832,7 +10217,7 @@ export function DocumentDraftWorkspace({
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <PhytoCertificateDocumentForm
-              key="draft-form-phyto-certificate"
+              key={`draft-form-phyto-certificate-${phytoCertificateVersion}`}
               dataVersion={phytoCertificateVersion}
               initialData={
                 phytoCertificateData && Object.keys(phytoCertificateData).length > 2
@@ -9863,6 +10248,7 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+              markFormSaved();
                 if (savedId) {
                   setPhytoCertificateData((prev: any) => ({
                     ...(prev || {}),
@@ -9916,6 +10302,7 @@ export function DocumentDraftWorkspace({
                     : undefined;
 
                 const res = await savePhytoCertificateDraftAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.phyto_certificate_id;
                   if (newId) {
@@ -9977,6 +10364,7 @@ export function DocumentDraftWorkspace({
                   undefined;
 
                 const res = await submitPhytoCertificateAction(formData, lang, submitTargetId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.phyto_certificate_id || validEffectiveId;
                   if (newId) {
@@ -10044,7 +10432,7 @@ export function DocumentDraftWorkspace({
                     }
                   }
                   if (nextStepToSelect && targetIdx >= 0) {
-                    handleSelectStep(nextStepToSelect, targetIdx);
+                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
                   }
                 }
                 return res;
@@ -10059,7 +10447,7 @@ export function DocumentDraftWorkspace({
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <FumigationCertificateDocumentForm
-              key="draft-form-fumigation-certificate"
+              key={`draft-form-fumigation-certificate-${fumigationCertificateVersion}`}
               dataVersion={fumigationCertificateVersion}
               initialData={
                 fumigationCertificateData && Object.keys(fumigationCertificateData).length > 2
@@ -10091,6 +10479,7 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+              markFormSaved();
                 if (savedId) {
                   setFumigationCertificateData((prev: any) => ({
                     ...(prev || {}),
@@ -10144,6 +10533,7 @@ export function DocumentDraftWorkspace({
                     : undefined;
 
                 const res = await saveFumigationCertificateDraftAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.fumigation_certificate_id;
                   if (newId) {
@@ -10202,6 +10592,7 @@ export function DocumentDraftWorkspace({
                 const submitTargetId = validEffectiveId || undefined;
 
                 const res = await submitFumigationCertificateAction(formData, lang, submitTargetId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.fumigation_certificate_id || validEffectiveId;
                   if (newId) {
@@ -10269,7 +10660,7 @@ export function DocumentDraftWorkspace({
                     }
                   }
                   if (nextStepToSelect && targetIdx >= 0) {
-                    handleSelectStep(nextStepToSelect, targetIdx);
+                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
                   }
                 }
                 return res;
@@ -10284,7 +10675,7 @@ export function DocumentDraftWorkspace({
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <CertificateOfOriginDocumentForm
-              key="draft-form-certificate-of-origin"
+              key={`draft-form-certificate-of-origin-${certificateOfOriginVersion}`}
               dataVersion={certificateOfOriginVersion}
               initialData={
                 certificateOfOriginData && Object.keys(certificateOfOriginData).length > 2
@@ -10317,6 +10708,7 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+              markFormSaved();
                 if (savedId) {
                   setCertificateOfOriginData((prev: any) => ({
                     ...(prev || {}),
@@ -10376,6 +10768,7 @@ export function DocumentDraftWorkspace({
                     : undefined;
 
                 const res = await saveCertificateOfOriginDraftAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.certificate_of_origin_id;
                   if (newId) {
@@ -10447,6 +10840,7 @@ export function DocumentDraftWorkspace({
                 const submitTargetId = validEffectiveId || undefined;
 
                 const res = await submitCertificateOfOriginAction(formData, lang, submitTargetId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.certificate_of_origin_id || validEffectiveId;
                   if (newId) {
@@ -10550,7 +10944,7 @@ export function DocumentDraftWorkspace({
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <WqCertificateDocumentForm
-              key="draft-form-wq-certificate"
+              key={`draft-form-wq-certificate-${wqCertificateVersion}`}
               dataVersion={wqCertificateVersion}
               initialData={
                 wqCertificateData && Object.keys(wqCertificateData).length > 2
@@ -10584,6 +10978,7 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+              markFormSaved();
                 if (savedId) {
                   setWqCertificateData((prev: any) => ({
                     ...(prev || {}),
@@ -10643,6 +11038,7 @@ export function DocumentDraftWorkspace({
                     : undefined;
 
                 const res = await saveWqCertificateDraftAction(formData, lang, validEffectiveId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.wq_certificate_id;
                   if (newId) {
@@ -10714,6 +11110,7 @@ export function DocumentDraftWorkspace({
                 const submitTargetId = validEffectiveId || undefined;
 
                 const res = await submitWqCertificateAction(formData, lang, submitTargetId);
+                if (finalizeLeaveIfPending(res)) return res;
                 if (res?.success) {
                   const newId = res.id || res.data?.id || res.data?.wq_certificate_id || validEffectiveId;
                   if (newId) {
@@ -10846,6 +11243,82 @@ export function DocumentDraftWorkspace({
         </div>
       </aside>
     </div>
+
+    {showUnsavedModal && (
+      <div
+        className="fixed inset-0 z-[1000002] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto overscroll-contain"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="unsaved-changes-title"
+        aria-describedby="unsaved-changes-desc"
+        onClick={() => {
+          if (!isSavingBeforeLeave) {
+            pendingNavigationRef.current = null;
+            setShowUnsavedModal(false);
+          }
+        }}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="relative bg-card text-foreground rounded-3xl p-6 sm:p-7 w-[92vw] sm:w-[440px] shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200 mx-auto flex flex-col items-center text-center my-auto max-h-[90vh] overflow-y-auto"
+        >
+          <button
+            type="button"
+            disabled={isSavingBeforeLeave}
+            onClick={() => {
+              pendingNavigationRef.current = null;
+              setShowUnsavedModal(false);
+            }}
+            aria-label="Close"
+            className="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <i className="fa-solid fa-xmark text-sm" />
+          </button>
+
+          <div className="w-16 h-16 bg-yellow-500/10 dark:bg-yellow-500/20 rounded-full flex items-center justify-center shrink-0 text-yellow-500 dark:text-yellow-400 mb-4">
+            <i className="fa-solid fa-triangle-exclamation text-3xl" />
+          </div>
+
+          <h3 id="unsaved-changes-title" className="text-[19px] font-bold text-foreground mb-2 leading-none">
+            {dict?.smart_docs?.unsaved_changes_title || 'Unsaved Changes'}
+          </h3>
+
+          <p id="unsaved-changes-desc" className="text-foreground/70 text-[14.5px] leading-relaxed break-words mb-6 w-full">
+            {dict?.smart_docs?.unsaved_changes_description ||
+              'You have unsaved changes in this document. Would you like to save your draft before leaving, or discard the changes?'}
+          </p>
+
+          <div className="flex flex-col-reverse sm:flex-row w-full gap-2.5">
+            <button
+              type="button"
+              disabled={isSavingBeforeLeave}
+              onClick={handleDiscardAndLeave}
+              className="flex-1 py-2.5 px-3 rounded-xl border border-brand-red/30 bg-brand-red/10 hover:bg-brand-red/20 text-brand-red font-semibold text-[14px] shadow-sm active:scale-[0.98] transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              <i className="fa-solid fa-trash-can text-xs" />
+              <span>{dict?.smart_docs?.discard_and_leave || 'Discard & Leave'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={isSavingBeforeLeave}
+              onClick={handleSaveAndLeave}
+              className="flex-1 py-2.5 px-3 rounded-xl bg-primary hover:opacity-90 text-primary-foreground font-semibold text-[14px] shadow-sm active:scale-[0.98] transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              {isSavingBeforeLeave ? (
+                <i className="fa-solid fa-spinner fa-spin text-xs" />
+              ) : (
+                <i className="fa-solid fa-floppy-disk text-xs" />
+              )}
+              <span>
+                {isSavingBeforeLeave
+                  ? dict?.common?.saving || 'Saving...'
+                  : dict?.smart_docs?.save_and_leave || 'Save & Leave'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
     </div>
   );
 }

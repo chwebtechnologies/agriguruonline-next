@@ -1212,7 +1212,10 @@ export default function SellerManageModal({
     }
 
     formData.append('zip_code', zipcode.trim());
-    formData.append('email', email.trim());
+    const cleanEmail = email.trim();
+    if (cleanEmail) {
+      formData.append('email', cleanEmail);
+    }
     formData.append('certificate_name_number', certificateNameNumber.trim());
     formData.append('authority_name', authorityName.trim());
 

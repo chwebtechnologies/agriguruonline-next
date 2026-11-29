@@ -11706,7 +11706,21 @@ export const smartDocsService = {
       : isCertificateOfOrigin
       ? ['certificate_of_origin', 'certificate-of-origin', 'certificateOfOrigin', 'origin']
       : isWqCertificate
-      ? ['wq_certificate', 'wq-certificate', 'wqCertificate', 'wq', 'weight_and_quality', 'weight-and-quality', 'weight_quality']
+      ? [
+          'wq_certificate',
+          'wq-certificate',
+          'wqCertificate',
+          'wq_certificates',
+          'wq-certificates',
+          'wq',
+          'weight_and_quality_certificate',
+          'weight-and-quality-certificate',
+          'weight_quality_certificate',
+          'weight-quality-certificate',
+          'weight_and_quality',
+          'weight-and-quality',
+          'weight_quality',
+        ]
       : isFumigationCertificate
       ? ['fumigation_certificate', 'fumigation-certificate', 'fumigationCertificate', 'fumigation']
       : isCustomInvoice
@@ -11972,7 +11986,21 @@ export const smartDocsService = {
       : isCertificateOfOrigin
       ? ['certificate_of_origin', 'certificate-of-origin', 'certificateOfOrigin', 'origin']
       : isWqCertificate
-      ? ['wq_certificate', 'wq-certificate', 'wqCertificate', 'wq', 'weight_and_quality', 'weight-and-quality', 'weight_quality']
+      ? [
+          'wq_certificate',
+          'wq-certificate',
+          'wqCertificate',
+          'wq_certificates',
+          'wq-certificates',
+          'wq',
+          'weight_and_quality_certificate',
+          'weight-and-quality-certificate',
+          'weight_quality_certificate',
+          'weight-quality-certificate',
+          'weight_and_quality',
+          'weight-and-quality',
+          'weight_quality',
+        ]
       : isFumigationCertificate
       ? ['fumigation_certificate', 'fumigation-certificate', 'fumigationCertificate', 'fumigation']
       : isCustomInvoice
@@ -12769,10 +12797,12 @@ export function cleanConfirmationPayload(payload: Record<string, any>): Record<s
 
   if (cleaned.is_partial === false || cleaned.split_count === 0) {
     delete cleaned.splits;
-    delete cleaned.partial_breakdown;
+    cleaned.partial_breakdown = [];
     delete cleaned.partial_quantities;
     delete cleaned.split_count;
     delete cleaned.partial_count;
+  } else if (!Array.isArray(cleaned.partial_breakdown)) {
+    cleaned.partial_breakdown = [];
   }
 
   if (cleaned.any_advance === false || !cleaned.any_advance) {
@@ -14388,6 +14418,8 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
         } else {
           cleaned[key] = value;
         }
+      } else if (key === 'partial_breakdown') {
+        cleaned[key] = [];
       }
     } else if (typeof value === 'object') {
       const nested = cleanContractPayload(value);
@@ -14408,10 +14440,12 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
 
   if (cleaned.is_partial === false || cleaned.split_count === 0) {
     delete cleaned.splits;
-    delete cleaned.partial_breakdown;
+    cleaned.partial_breakdown = [];
     delete cleaned.partial_quantities;
     delete cleaned.split_count;
     delete cleaned.partial_count;
+  } else if (!Array.isArray(cleaned.partial_breakdown)) {
+    cleaned.partial_breakdown = [];
   }
 
   if (cleaned.any_advance === false || !cleaned.any_advance) {

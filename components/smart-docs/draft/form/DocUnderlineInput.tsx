@@ -116,6 +116,7 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
     const openCalendarPicker = () => {
       if (type === 'date' && !disabled && !readOnly) {
         try {
+          inputRef.current?.focus({ preventScroll: true });
           inputRef.current?.showPicker?.();
         } catch {
           inputRef.current?.focus();
@@ -176,9 +177,6 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
 
     const handleFocus = (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setIsFocused(true);
-      if (type === 'date') {
-        openCalendarPicker();
-      }
       onFocus?.(e as any);
     };
 
@@ -257,6 +255,16 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
                   ? e.target.value.slice(0, maxLength)
                   : e.target.value;
                 onChange?.(val);
+                if (type === 'date') {
+                  const el = e.currentTarget;
+                  requestAnimationFrame(() => {
+                    if (el && el.value !== val) {
+                      el.value = val;
+                    }
+                    // Force a lightweight repaint so browser date segments update immediately on first pick
+                    void el?.offsetWidth;
+                  });
+                }
               }}
               placeholder={effectivePlaceholder}
               disabled={disabled}
@@ -295,6 +303,16 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
                   ? e.target.value.slice(0, maxLength)
                   : e.target.value;
                 onChange?.(val);
+                if (type === 'date') {
+                  const el = e.currentTarget;
+                  requestAnimationFrame(() => {
+                    if (el && el.value !== val) {
+                      el.value = val;
+                    }
+                    // Force a lightweight repaint so browser date segments update immediately on first pick
+                    void el?.offsetWidth;
+                  });
+                }
               }}
               placeholder={effectivePlaceholder}
               disabled={disabled}
@@ -308,6 +326,7 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
               onBlur={handleBlur}
               onClick={(e) => {
                 if (type === 'date') {
+                  e.preventDefault();
                   openCalendarPicker();
                 }
                 onClick?.(e);

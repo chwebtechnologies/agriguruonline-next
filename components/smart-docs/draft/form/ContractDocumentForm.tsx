@@ -6327,6 +6327,7 @@ export function ContractDocumentForm({
       formData.append('partial_breakdown', JSON.stringify(cleanSplitsArr));
     } else {
       formData.append('split_count', '0');
+      formData.append('partial_breakdown', JSON.stringify([]));
     }
 
     // Transport & Advance
@@ -6640,7 +6641,7 @@ export function ContractDocumentForm({
                 quantity: qtyNum,
               };
             })
-          : undefined,
+          : [],
       partial_quantities:
         isPartialAllowed && splits.length > 0
           ? splits.slice(0, splitCount ? Math.min(Number(splitCount), 30) : splits.length).map((s) => {

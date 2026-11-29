@@ -1097,7 +1097,16 @@ export function DocumentStatusStepper({
                 const stepNumber = step.step ?? step.step_number ?? step.order ?? index + 1;
                 const pdfUrl = step.pdf_url || step.pdf || step.download_url || step.file_url;
 
-                const isStepLocked = Boolean(step.is_locked || step.locked || normalized === 'locked');
+                const isStepLocked = Boolean(
+                  step.is_locked ||
+                    step.locked ||
+                    step.is_disabled ||
+                    step.disabled ||
+                    step.is_enabled === false ||
+                    step.isEnabled === false ||
+                    step.enabled === false ||
+                    normalized === 'locked'
+                );
 
                 return (
                   <div
