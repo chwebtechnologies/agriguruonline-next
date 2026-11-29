@@ -304,6 +304,9 @@ export function DocSignatureBox({
   const currentStrokeRef = useRef<Point[]>([]);
 
   // Redraw both the base stamp image AND hand-drawn strokes onto the unified canvas
+  const onSignatureChangeRef = useRef(onSignatureChange);
+  onSignatureChangeRef.current = onSignatureChange;
+
   const redrawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -364,7 +367,7 @@ export function DocSignatureBox({
         const dataUrl = compressSignatureCanvas(canvas, 480, 0.75);
         if (dataUrl) {
           lastExportedUrlRef.current = dataUrl;
-          onSignatureChange(dataUrl);
+          onSignatureChangeRef.current(dataUrl);
           return;
         }
       } catch (err) {
@@ -375,21 +378,21 @@ export function DocSignatureBox({
     // If no strokes drawn, but user uploaded a new stamp file:
     if (uploadedStampSrc) {
       lastExportedUrlRef.current = uploadedStampSrc;
-      onSignatureChange(uploadedStampSrc);
+      onSignatureChangeRef.current(uploadedStampSrc);
       return;
     }
 
     // If no strokes drawn, but initial server image exists:
     if (serverImageUrl) {
       lastExportedUrlRef.current = serverImageUrl;
-      onSignatureChange(serverImageUrl);
+      onSignatureChangeRef.current(serverImageUrl);
       return;
     }
 
     // Completely empty
     lastExportedUrlRef.current = '';
-    onSignatureChange('');
-  }, [uploadedStampSrc, serverImageUrl, onSignatureChange]);
+    onSignatureChangeRef.current('');
+  }, [uploadedStampSrc, serverImageUrl]);
 
   // Load a base image (data URL or external URL) into baseImageObjRef
   const loadBaseImage = useCallback(

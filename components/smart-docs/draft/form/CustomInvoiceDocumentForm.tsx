@@ -2478,16 +2478,21 @@ export function CustomInvoiceDocumentForm({
   }, []);
 
   // Fetch Seller Bank Accounts
-  useEffect(() => {
-    const effectiveInstructionId =
-      sellerObj?.instruction_id ||
-      sellerObj?.seller_instruction_id ||
-      extractSellerInstructionId(initialData, sellers) ||
-      initialData?.seller_instruction_id ||
-      initialData?.seller_id ||
-      sellerObj?.id ||
-      '';
+  const effectiveInstructionId =
+    sellerObj?.instruction_id ||
+    sellerObj?.seller_instruction_id ||
+    extractSellerInstructionId(initialData, sellers) ||
+    initialData?.seller_instruction_id ||
+    initialData?.seller_id ||
+    sellerObj?.id ||
+    '';
 
+  const bankRequestRef = useRef<{
+    key: string;
+    pending: ReturnType<typeof getSellerBankDetailsAction>;
+  } | null>(null);
+
+  useEffect(() => {
     if (!effectiveInstructionId) return;
 
     if (
@@ -2530,7 +2535,15 @@ export function CustomInvoiceDocumentForm({
     let isSubscribed = true;
     setIsLoadingBankAccounts(true);
 
-    getSellerBankDetailsAction(effectiveInstructionId, { lang, source: 'web' })
+    const requestKey = JSON.stringify([lang, effectiveInstructionId]);
+    if (bankRequestRef.current?.key !== requestKey) {
+      bankRequestRef.current = {
+        key: requestKey,
+        pending: getSellerBankDetailsAction(effectiveInstructionId, { lang, source: 'web' }),
+      };
+    }
+
+    bankRequestRef.current.pending
       .then((res) => {
         if (!isSubscribed) return;
         const items = res?.data?.items || [];
@@ -2580,7 +2593,7 @@ export function CustomInvoiceDocumentForm({
     return () => {
       isSubscribed = false;
     };
-  }, [sellerObj, initialData, sellers, selectedBankId, bankAccountDetails, formatBankDetails, lang]);
+  }, [effectiveInstructionId, selectedBankId, bankAccountDetails, formatBankDetails, lang]);
 
   // Bank Options for DocUnderlineSelect
   const bankSelectOptions: DocSelectOption[] = useMemo(() => {

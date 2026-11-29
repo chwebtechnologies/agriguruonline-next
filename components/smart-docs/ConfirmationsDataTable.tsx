@@ -1744,6 +1744,7 @@ export function ConfirmationsDataTable({
               {isContract ? (
                 <Link
                   href={targetUrl}
+                  prefetch={false}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (onCreateDoc) {
@@ -1763,6 +1764,7 @@ export function ConfirmationsDataTable({
               ) : isDocument ? (
                 <Link
                   href={targetUrl}
+                  prefetch={false}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (onCreateDoc) {
@@ -1784,6 +1786,7 @@ export function ConfirmationsDataTable({
               ) : isConfirmation ? (
                 <Link
                   href={targetUrl}
+                  prefetch={false}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (onCreateDoc) {
@@ -1799,6 +1802,7 @@ export function ConfirmationsDataTable({
               ) : (
                 <Link
                   href={targetUrl}
+                  prefetch={false}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (onCreateDoc) {

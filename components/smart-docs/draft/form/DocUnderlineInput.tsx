@@ -139,6 +139,11 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (type === 'date' && !disabled && !readOnly && (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        openCalendarPicker();
+        return;
+      }
       if (type === 'date' && e.key === 'Tab') {
         // Find visible focusable elements in form / page so Tab immediately moves to next/prev input
         // instead of browser's default behavior of cycling through day -> month -> year segments
@@ -223,7 +228,7 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
             </button>
           )}
 
-          {!hasValue && effectivePlaceholder && (
+          {!hasValue && !(type === 'date' && isFocused) && effectivePlaceholder && (
             <span
               aria-hidden="true"
               className={`absolute ${multiline ? 'top-1.5' : 'top-1/2 -translate-y-1/2'} pointer-events-none select-none text-[14px] leading-normal truncate transition-opacity print:hidden ${
@@ -346,7 +351,7 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
               } border-none outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 ${alignClass} ${
                 type === 'date'
                   ? `cursor-pointer [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
-                      !hasValue
+                      !hasValue && !isFocused
                         ? 'text-transparent [&::-webkit-datetime-edit]:text-transparent [&::-webkit-datetime-edit-fields-wrapper]:text-transparent [&::-webkit-datetime-edit-text]:text-transparent [&::-webkit-datetime-edit-month-field]:text-transparent [&::-webkit-datetime-edit-day-field]:text-transparent [&::-webkit-datetime-edit-year-field]:text-transparent'
                         : ''
                     }`

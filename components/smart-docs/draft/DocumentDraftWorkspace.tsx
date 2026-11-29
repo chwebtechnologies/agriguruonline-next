@@ -735,6 +735,20 @@ export function resolveInitialStepIndex(
   return findLatestOpenStepIndex(stepList);
 }
 
+function DraftFormPane({ active, children }: { active: boolean; children: React.ReactNode }) {
+  const [hasOpened, setHasOpened] = useState(active);
+
+  useEffect(() => {
+    if (active) setHasOpened(true);
+  }, [active]);
+
+  return (
+    <div className={`w-full h-full ${active ? 'flex flex-col' : 'hidden'}`}>
+      {(active || hasOpened) && children}
+    </div>
+  );
+}
+
 export function DocumentDraftWorkspace({
   lang = 'en',
   dict,
@@ -3105,14 +3119,28 @@ export function DocumentDraftWorkspace({
         if (found) {
           const idx = targetList.indexOf(found);
           if (idx !== selectedStepIndex) setSelectedStepIndex(idx);
-          if (found !== selectedStep) setSelectedStep(found);
+          // Only update selectedStep if actual properties have changed to avoid re-triggering effects on referential changes
+          const hasChanged =
+            selectedStep.status !== found.status ||
+            selectedStep.document_status !== found.document_status ||
+            selectedStep.step_status !== found.step_status ||
+            selectedStep.redirect_id !== found.redirect_id ||
+            (selectedStep as any).redirectId !== (found as any).redirectId ||
+            selectedStep.is_locked !== found.is_locked ||
+            selectedStep.locked !== found.locked ||
+            selectedStep.is_hidden !== found.is_hidden ||
+            selectedStep.id !== found.id ||
+            (selectedStep as any)._id !== (found as any)._id;
+          if (hasChanged) {
+            setSelectedStep(found);
+          }
           return;
         }
       }
       const active = targetList[selectedStepIndex] || targetList[0];
       setSelectedStep(active);
     }
-  }, [steps, selectedStepIndex]);
+  }, [steps, selectedStepIndex, selectedStep]);
 
   // Synchronize step status and redirect IDs in stepper based on loaded/completed document data
   useEffect(() => {
@@ -3646,6 +3674,7 @@ export function DocumentDraftWorkspace({
     selectedStepIndex,
   ]);
 
+  const attemptedConfirmationFetchRef = useRef<string | null>(null);
   const attemptedContractFetchRef = useRef<string | null>(null);
   const attemptedProformaFetchRef = useRef<string | null>(null);
   const attemptedShipmentFetchRef = useRef<string | null>(null);
@@ -3690,6 +3719,42 @@ export function DocumentDraftWorkspace({
     )
   );
   const activeFetchSeqRef = useRef<number>(0);
+  const stepRequestsRef = useRef(new Map<string, Promise<unknown>>());
+
+  // Keep each read (including failures) for the current step visit. An explicit step
+  // change starts a new visit so the user can refresh documents and retry a failure.
+  const loadStepRequest = useCallback(<T,>(parts: string[], load: () => Promise<T>): Promise<T> => {
+    const key = JSON.stringify(parts);
+    const requests = stepRequestsRef.current;
+    const existing = requests.get(key) as Promise<T> | undefined;
+    if (existing) return existing;
+
+    const pending = load();
+    requests.set(key, pending);
+    return pending;
+  }, []);
+
+  const loadStepper = useCallback(
+    (action: string, step: string | undefined) => {
+      if (!step || step === 'new-confirmation') return Promise.resolve(null);
+
+      const visit = activeFetchSeqRef.current;
+      return loadStepRequest(['stepper', lang, action, step], async () => {
+        try {
+          const result = await getStepperListAction({ action, step, lang });
+          if (activeFetchSeqRef.current === visit && result.success && isRealStepperList(result.data)) {
+            const freshSteps = result.data;
+            setSteps((prevSteps) => mergeStepperWithHidden(freshSteps, prevSteps));
+            return freshSteps;
+          }
+        } catch {
+          // Stepper refresh is optional when the active document already has an ID.
+        }
+        return null;
+      });
+    },
+    [lang, loadStepRequest]
+  );
 
   // Centralized step data fetcher: fetches the latest document data and refreshes stepper metadata
   const fetchLatestStepData = useCallback(
@@ -3731,61 +3796,51 @@ export function DocumentDraftWorkspace({
         // Concurrently refresh stepper list from backend so we have the absolute latest redirect_id & status
         const stepperAction = workflowAnchorType;
         const stepperParam = workflowAnchorId;
-        getStepperListAction({
-          action: stepperAction,
-          step: String(stepperParam),
-          lang,
-        })
-          .then((sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-              const freshProformaStep = getProformaStep(sRes.data);
-              const freshProformaId = sanitizeDocId(
-                getStepSelfId(freshProformaStep) ||
-                getProformaIdFromStepper(sRes.data, freshProformaStep) ||
-                freshProformaStep?.proforma_id ||
-                (freshProformaStep as any)?.proformaId ||
-                freshProformaStep?.proforma_invoice_id ||
-                freshProformaStep?.redirect_id ||
-                (freshProformaStep as any)?.redirectId
-              );
-              if (
-                freshProformaId &&
-                !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(freshProformaId) &&
-                (!candidateId || /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(candidateId))
-              ) {
-                getProformaAction(freshProformaId, lang)
-                  .then((freshRes) => {
-                    if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
-                      const extracted = extractProformaData(freshRes.data) || freshRes.data;
-                      if (extracted) {
-                        if (pinnedWorkflowContractNumber && isPartialContractNumber(pinnedWorkflowContractNumber)) {
-                          extracted.contract_number = pinnedWorkflowContractNumber;
-                          extracted.contractNumber = pinnedWorkflowContractNumber;
-                          extracted.contract_no = pinnedWorkflowContractNumber;
-                          if (extracted.contract && typeof extracted.contract === 'object') {
-                            extracted.contract.contract_number = pinnedWorkflowContractNumber;
-                            extracted.contract.contractNumber = pinnedWorkflowContractNumber;
-                            extracted.contract.contract_no = pinnedWorkflowContractNumber;
-                          }
-                        }
-                        setProformaData(extracted);
-                        setProformaVersion((v) => v + 1);
+        void loadStepper(stepperAction, stepperParam).then((freshStepper) => {
+          if (!freshStepper || activeFetchSeqRef.current !== currentSeq) return;
+          const freshProformaStep = getProformaStep(freshStepper);
+          const freshProformaId = sanitizeDocId(
+            getStepSelfId(freshProformaStep) ||
+            getProformaIdFromStepper(freshStepper, freshProformaStep) ||
+            freshProformaStep?.proforma_id ||
+            (freshProformaStep as any)?.proformaId ||
+            freshProformaStep?.proforma_invoice_id ||
+            freshProformaStep?.redirect_id ||
+            (freshProformaStep as any)?.redirectId
+          );
+          if (
+            freshProformaId &&
+            !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(freshProformaId) &&
+            (!candidateId || /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(candidateId))
+          ) {
+            loadStepRequest(['Proforma', lang, freshProformaId], () => getProformaAction(freshProformaId, lang))
+              .then((freshRes) => {
+                if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
+                  const extracted = extractProformaData(freshRes.data) || freshRes.data;
+                  if (extracted) {
+                    if (pinnedWorkflowContractNumber && isPartialContractNumber(pinnedWorkflowContractNumber)) {
+                      extracted.contract_number = pinnedWorkflowContractNumber;
+                      extracted.contractNumber = pinnedWorkflowContractNumber;
+                      extracted.contract_no = pinnedWorkflowContractNumber;
+                      if (extracted.contract && typeof extracted.contract === 'object') {
+                        extracted.contract.contract_number = pinnedWorkflowContractNumber;
+                        extracted.contract.contractNumber = pinnedWorkflowContractNumber;
+                        extracted.contract.contract_no = pinnedWorkflowContractNumber;
                       }
-                      setIsLoadingProforma(false);
                     }
-                  })
-                  .catch(() => {});
-              }
-            }
-          })
-          .catch((err) => {
-            console.warn('[DocumentDraftWorkspace] Stepper list refresh error in proforma fetch:', err);
-          });
+                    setProformaData(extracted);
+                    setProformaVersion((v) => v + 1);
+                  }
+                  setIsLoadingProforma(false);
+                }
+              })
+              .catch(() => {});
+          }
+        });
 
         if (candidateId && !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(candidateId)) {
           try {
-            const res = await getProformaAction(candidateId, lang);
+            const res = await loadStepRequest(['Proforma', lang, candidateId], () => getProformaAction(candidateId, lang));
             if (activeFetchSeqRef.current === currentSeq) {
               if (res?.success && res.data) {
                 const extracted = extractProformaData(res.data) || res.data;
@@ -3841,21 +3896,11 @@ export function DocumentDraftWorkspace({
 
         const stepperAction = workflowAnchorType;
         const stepperParam = workflowAnchorId;
-        getStepperListAction({
-          action: stepperAction,
-          step: String(stepperParam),
-          lang,
-        })
-          .then((sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-            }
-          })
-          .catch(() => {});
+        void loadStepper(stepperAction, stepperParam);
 
         if (candidateId && !/^(contract|confirmation|new-confirmation|sales-contract|step-\d+)$/i.test(candidateId)) {
           try {
-            const res = await getContractAction(candidateId, lang);
+            const res = await loadStepRequest(['Contract', lang, candidateId], () => getContractAction(candidateId, lang));
             if (activeFetchSeqRef.current === currentSeq) {
               if (res?.success && res.data) {
                 const extracted = extractContractData(res.data) || res.data;
@@ -3944,21 +3989,11 @@ export function DocumentDraftWorkspace({
 
         const stepperAction = workflowAnchorType;
         const stepperParam = workflowAnchorId;
-        getStepperListAction({
-          action: stepperAction,
-          step: String(stepperParam),
-          lang,
-        })
-          .then((sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-            }
-          })
-          .catch(() => {});
+        void loadStepper(stepperAction, stepperParam);
 
         if (candidateId) {
           try {
-            const res = await getConfirmationAction(candidateId, lang);
+            const res = await loadStepRequest(['Confirmation', lang, candidateId], () => getConfirmationAction(candidateId, lang));
             if (activeFetchSeqRef.current === currentSeq) {
               if (res?.success && res.data) {
                 const extracted = extractConfirmationData(res.data);
@@ -4006,21 +4041,11 @@ export function DocumentDraftWorkspace({
 
         const stepperAction = workflowAnchorType;
         const stepperParam = workflowAnchorId;
-        getStepperListAction({
-          action: stepperAction,
-          step: String(stepperParam),
-          lang,
-        })
-          .then((sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-            }
-          })
-          .catch(() => {});
+        void loadStepper(stepperAction, stepperParam);
 
         if (candidateId && !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(candidateId)) {
           try {
-            const res = await getShipmentInstructionAction(candidateId, lang);
+            const res = await loadStepRequest(['ShipmentInstruction', lang, candidateId], () => getShipmentInstructionAction(candidateId, lang));
             if (activeFetchSeqRef.current === currentSeq) {
               if (res?.success && res.data) {
                 const extracted =
@@ -4115,47 +4140,39 @@ export function DocumentDraftWorkspace({
 
         const stepperAction = workflowAnchorType;
         const stepperParam = workflowAnchorId;
-        const stepperPromise = getStepperListAction({
-          action: stepperAction,
-          step: String(stepperParam),
-          lang,
-        })
-          .then(async (sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-              const freshLadingStep = getBillOfLadingStep(sRes.data);
-              const freshLadingId = sanitizeDocId(
-                freshLadingStep?.bill_of_lading_id ||
-                (freshLadingStep as any)?.billOfLadingId ||
-                freshLadingStep?.lading_id ||
-                getStepSelfId(freshLadingStep) ||
-                getBillOfLadingIdFromStepper(sRes.data, freshLadingStep) ||
-                freshLadingStep?.redirect_id ||
-                (freshLadingStep as any)?.redirectId
-              );
-              if (
-                freshLadingId &&
-                !isPlaceholderLadingId(freshLadingId) &&
-                (!candidateId || isPlaceholderLadingId(candidateId))
-              ) {
-                try {
-                  const freshRes = await getBillOfLadingAction(freshLadingId, lang);
-                  if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
-                    attemptedBillOfLadingFetchRef.current = freshLadingId;
-                    applyFreshBillOfLading(freshRes.data);
-                  }
-                } catch (freshErr) {
-                  console.warn('[DocumentDraftWorkspace] Error fetching fresh bill of lading from stepper:', freshErr);
-                }
+        const stepperPromise = loadStepper(stepperAction, stepperParam).then(async (freshData) => {
+          if (!freshData || activeFetchSeqRef.current !== currentSeq) return;
+          const freshLadingStep = getBillOfLadingStep(freshData);
+          const freshLadingId = sanitizeDocId(
+            freshLadingStep?.bill_of_lading_id ||
+            (freshLadingStep as any)?.billOfLadingId ||
+            freshLadingStep?.lading_id ||
+            getStepSelfId(freshLadingStep) ||
+            getBillOfLadingIdFromStepper(freshData, freshLadingStep) ||
+            freshLadingStep?.redirect_id ||
+            (freshLadingStep as any)?.redirectId
+          );
+          if (
+            freshLadingId &&
+            !isPlaceholderLadingId(freshLadingId) &&
+            (!candidateId || isPlaceholderLadingId(candidateId))
+          ) {
+            try {
+              const freshRes = await loadStepRequest(['BillOfLading', lang, freshLadingId], () => getBillOfLadingAction(freshLadingId, lang));
+              if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
+                attemptedBillOfLadingFetchRef.current = freshLadingId;
+                applyFreshBillOfLading(freshRes.data);
               }
+            } catch (freshErr) {
+              console.warn('[DocumentDraftWorkspace] Error fetching fresh bill of lading from stepper:', freshErr);
             }
-          })
-          .catch(() => {});
+          }
+        });
 
         if (candidateId && !isPlaceholderLadingId(candidateId)) {
           try {
             attemptedBillOfLadingFetchRef.current = candidateId;
-            const res = await getBillOfLadingAction(candidateId, lang);
+            const res = await loadStepRequest(['BillOfLading', lang, candidateId], () => getBillOfLadingAction(candidateId, lang));
             if (activeFetchSeqRef.current === currentSeq && res?.success && res.data) {
               didPrimaryFetchSucceed = applyFreshBillOfLading(res.data);
             }
@@ -4230,21 +4247,16 @@ export function DocumentDraftWorkspace({
         // Concurrently refresh stepper list so we always have the absolute latest redirect_id & status
         const stepperAction = workflowAnchorType;
         const stepperParam = workflowAnchorId;
-        const stepperPromise = getStepperListAction({
-          action: stepperAction,
-          step: String(stepperParam),
-          lang,
-        })
-          .then(async (sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-              const freshCustomStep = getCustomInvoiceStep(sRes.data);
+        const stepperPromise = loadStepper(stepperAction, stepperParam)
+          .then(async (stepperData) => {
+            if (stepperData && activeFetchSeqRef.current === currentSeq) {
+              const freshCustomStep = getCustomInvoiceStep(stepperData);
               const freshCustomId = sanitizeDocId(
                 freshCustomStep?.custom_invoice_id ||
                 (freshCustomStep as any)?.customInvoiceId ||
                 freshCustomStep?.invoice_id ||
                 getStepSelfId(freshCustomStep) ||
-                getCustomInvoiceIdFromStepper(sRes.data, freshCustomStep) ||
+                getCustomInvoiceIdFromStepper(stepperData, freshCustomStep) ||
                 freshCustomStep?.redirect_id ||
                 (freshCustomStep as any)?.redirectId
               );
@@ -4254,7 +4266,7 @@ export function DocumentDraftWorkspace({
                 (!candidateId || isPlaceholderCustomId(candidateId))
               ) {
                 try {
-                  const freshRes = await getCustomInvoiceAction(freshCustomId, lang);
+                  const freshRes = await loadStepRequest(['CustomInvoice', lang, freshCustomId], () => getCustomInvoiceAction(freshCustomId, lang));
                   if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
                     attemptedCustomInvoiceFetchRef.current = freshCustomId;
                     applyFreshCustomInvoice(freshRes.data);
@@ -4270,7 +4282,7 @@ export function DocumentDraftWorkspace({
         if (candidateId && !isPlaceholderCustomId(candidateId)) {
           try {
             attemptedCustomInvoiceFetchRef.current = candidateId;
-            const res = await getCustomInvoiceAction(candidateId, lang);
+            const res = await loadStepRequest(['CustomInvoice', lang, candidateId], () => getCustomInvoiceAction(candidateId, lang));
             if (activeFetchSeqRef.current === currentSeq && res?.success && res.data) {
               didPrimaryFetchSucceed = applyFreshCustomInvoice(res.data);
             }
@@ -4343,18 +4355,13 @@ export function DocumentDraftWorkspace({
 
         let didPrimaryFetchSucceed = false;
 
-        const stepperPromise = getStepperListAction({
-          action: workflowAnchorType,
-          step: String(workflowAnchorId),
-          lang,
-        })
-          .then(async (sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-              const freshCommercialStep = getCommercialInvoiceStep(sRes.data);
+        const stepperPromise = loadStepper(workflowAnchorType, workflowAnchorId)
+          .then(async (stepperData) => {
+            if (stepperData && activeFetchSeqRef.current === currentSeq) {
+              const freshCommercialStep = getCommercialInvoiceStep(stepperData);
               const freshCommercialId = sanitizeDocId(
                 getStepSelfId(freshCommercialStep) ||
-                getCommercialInvoiceIdFromStepper(sRes.data, freshCommercialStep) ||
+                getCommercialInvoiceIdFromStepper(stepperData, freshCommercialStep) ||
                 freshCommercialStep?.commercial_invoice_id ||
                 (freshCommercialStep as any)?.commercialInvoiceId ||
                 freshCommercialStep?.redirect_id ||
@@ -4366,7 +4373,7 @@ export function DocumentDraftWorkspace({
                 (!candidateId || isPlaceholderCommercialId(candidateId))
               ) {
                 try {
-                  const freshRes = await getCommercialInvoiceAction(freshCommercialId, lang);
+                  const freshRes = await loadStepRequest(['CommercialInvoice', lang, freshCommercialId], () => getCommercialInvoiceAction(freshCommercialId, lang));
                   if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
                     attemptedCommercialInvoiceFetchRef.current = freshCommercialId;
                     applyFreshCommercialInvoice(freshRes.data);
@@ -4382,7 +4389,7 @@ export function DocumentDraftWorkspace({
         if (candidateId && !isPlaceholderCommercialId(candidateId)) {
           try {
             attemptedCommercialInvoiceFetchRef.current = candidateId;
-            const res = await getCommercialInvoiceAction(candidateId, lang);
+            const res = await loadStepRequest(['CommercialInvoice', lang, candidateId], () => getCommercialInvoiceAction(candidateId, lang));
             if (activeFetchSeqRef.current === currentSeq && res?.success && res.data) {
               didPrimaryFetchSucceed = applyFreshCommercialInvoice(res.data);
             }
@@ -4454,18 +4461,13 @@ export function DocumentDraftWorkspace({
 
         let didPrimaryFetchSucceed = false;
 
-        const stepperPromise = getStepperListAction({
-          action: workflowAnchorType,
-          step: String(workflowAnchorId),
-          lang,
-        })
-          .then(async (sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-              const freshPackingStep = getPackingListStep(sRes.data);
+        const stepperPromise = loadStepper(workflowAnchorType, workflowAnchorId)
+          .then(async (stepperData) => {
+            if (stepperData && activeFetchSeqRef.current === currentSeq) {
+              const freshPackingStep = getPackingListStep(stepperData);
               const freshPackingId = sanitizeDocId(
                 getStepSelfId(freshPackingStep) ||
-                getPackingListIdFromStepper(sRes.data, freshPackingStep) ||
+                getPackingListIdFromStepper(stepperData, freshPackingStep) ||
                 freshPackingStep?.packing_list_id ||
                 (freshPackingStep as any)?.packingListId ||
                 freshPackingStep?.redirect_id ||
@@ -4477,7 +4479,7 @@ export function DocumentDraftWorkspace({
                 (!candidateId || isPlaceholderPackingId(candidateId))
               ) {
                 try {
-                  const freshRes = await getPackingListAction(freshPackingId, lang);
+                  const freshRes = await loadStepRequest(['PackingList', lang, freshPackingId], () => getPackingListAction(freshPackingId, lang));
                   if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
                     attemptedPackingListFetchRef.current = freshPackingId;
                     applyFreshPackingList(freshRes.data);
@@ -4493,7 +4495,7 @@ export function DocumentDraftWorkspace({
         if (candidateId && !isPlaceholderPackingId(candidateId)) {
           try {
             attemptedPackingListFetchRef.current = candidateId;
-            const res = await getPackingListAction(candidateId, lang);
+            const res = await loadStepRequest(['PackingList', lang, candidateId], () => getPackingListAction(candidateId, lang));
             if (activeFetchSeqRef.current === currentSeq && res?.success && res.data) {
               didPrimaryFetchSucceed = applyFreshPackingList(res.data);
             }
@@ -4565,18 +4567,13 @@ export function DocumentDraftWorkspace({
 
         let didPrimaryFetchSucceed = false;
 
-        const stepperPromise = getStepperListAction({
-          action: workflowAnchorType,
-          step: String(workflowAnchorId),
-          lang,
-        })
-          .then(async (sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-              const freshPhytoStep = getPhytoCertificateStep(sRes.data);
+        const stepperPromise = loadStepper(workflowAnchorType, workflowAnchorId)
+          .then(async (stepperData) => {
+            if (stepperData && activeFetchSeqRef.current === currentSeq) {
+              const freshPhytoStep = getPhytoCertificateStep(stepperData);
               const freshPhytoId = sanitizeDocId(
                 getStepSelfId(freshPhytoStep) ||
-                getPhytoCertificateIdFromStepper(sRes.data, freshPhytoStep) ||
+                getPhytoCertificateIdFromStepper(stepperData, freshPhytoStep) ||
                 freshPhytoStep?.phyto_certificate_id ||
                 (freshPhytoStep as any)?.phytoCertificateId ||
                 freshPhytoStep?.redirect_id ||
@@ -4588,7 +4585,7 @@ export function DocumentDraftWorkspace({
                 (!candidateId || isPlaceholderPhytoId(candidateId))
               ) {
                 try {
-                  const freshRes = await getPhytoCertificateAction(freshPhytoId, lang);
+                  const freshRes = await loadStepRequest(['PhytoCertificate', lang, freshPhytoId], () => getPhytoCertificateAction(freshPhytoId, lang));
                   if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
                     attemptedPhytoCertificateFetchRef.current = freshPhytoId;
                     applyFreshPhytoCertificate(freshRes.data);
@@ -4604,7 +4601,7 @@ export function DocumentDraftWorkspace({
         if (candidateId && !isPlaceholderPhytoId(candidateId)) {
           try {
             attemptedPhytoCertificateFetchRef.current = candidateId;
-            const res = await getPhytoCertificateAction(candidateId, lang);
+            const res = await loadStepRequest(['PhytoCertificate', lang, candidateId], () => getPhytoCertificateAction(candidateId, lang));
             if (activeFetchSeqRef.current === currentSeq && res?.success && res.data) {
               didPrimaryFetchSucceed = applyFreshPhytoCertificate(res.data);
             }
@@ -4677,18 +4674,13 @@ export function DocumentDraftWorkspace({
 
         let didPrimaryFetchSucceed = false;
 
-        const stepperPromise = getStepperListAction({
-          action: workflowAnchorType,
-          step: String(workflowAnchorId),
-          lang,
-        })
-          .then(async (sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-              const freshFumigationStep = getFumigationCertificateStep(sRes.data);
+        const stepperPromise = loadStepper(workflowAnchorType, workflowAnchorId)
+          .then(async (stepperData) => {
+            if (stepperData && activeFetchSeqRef.current === currentSeq) {
+              const freshFumigationStep = getFumigationCertificateStep(stepperData);
               const freshFumigationId = sanitizeDocId(
                 getStepSelfId(freshFumigationStep) ||
-                getFumigationCertificateIdFromStepper(sRes.data, freshFumigationStep) ||
+                getFumigationCertificateIdFromStepper(stepperData, freshFumigationStep) ||
                 freshFumigationStep?.fumigation_certificate_id ||
                 (freshFumigationStep as any)?.fumigationCertificateId ||
                 freshFumigationStep?.redirect_id ||
@@ -4700,7 +4692,7 @@ export function DocumentDraftWorkspace({
                 (!candidateId || isPlaceholderFumigationId(candidateId))
               ) {
                 try {
-                  const freshRes = await getFumigationCertificateAction(freshFumigationId, lang);
+                  const freshRes = await loadStepRequest(['FumigationCertificate', lang, freshFumigationId], () => getFumigationCertificateAction(freshFumigationId, lang));
                   if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
                     applyFreshFumigationCertificate(freshRes.data);
                   }
@@ -4714,7 +4706,7 @@ export function DocumentDraftWorkspace({
 
         if (candidateId && !isPlaceholderFumigationId(candidateId)) {
           try {
-            const res = await getFumigationCertificateAction(candidateId, lang);
+            const res = await loadStepRequest(['FumigationCertificate', lang, candidateId], () => getFumigationCertificateAction(candidateId, lang));
             if (activeFetchSeqRef.current === currentSeq && res?.success && res.data) {
               didPrimaryFetchSucceed = applyFreshFumigationCertificate(res.data);
             }
@@ -4791,18 +4783,13 @@ export function DocumentDraftWorkspace({
 
         let didPrimaryFetchSucceed = false;
 
-        const stepperPromise = getStepperListAction({
-          action: workflowAnchorType,
-          step: String(workflowAnchorId),
-          lang,
-        })
-          .then(async (sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-              const freshOriginStep = getCertificateOfOriginStep(sRes.data);
+        const stepperPromise = loadStepper(workflowAnchorType, workflowAnchorId)
+          .then(async (stepperData) => {
+            if (stepperData && activeFetchSeqRef.current === currentSeq) {
+              const freshOriginStep = getCertificateOfOriginStep(stepperData);
               const freshOriginId = sanitizeDocId(
                 getStepSelfId(freshOriginStep) ||
-                getCertificateOfOriginIdFromStepper(sRes.data, freshOriginStep) ||
+                getCertificateOfOriginIdFromStepper(stepperData, freshOriginStep) ||
                 freshOriginStep?.certificate_of_origin_id ||
                 (freshOriginStep as any)?.certificateOfOriginId ||
                 freshOriginStep?.redirect_id ||
@@ -4814,7 +4801,7 @@ export function DocumentDraftWorkspace({
                 (!explicitCandidateId || isPlaceholderOriginId(explicitCandidateId))
               ) {
                 try {
-                  const freshRes = await getCertificateOfOriginAction(freshOriginId, lang);
+                  const freshRes = await loadStepRequest(['CertificateOfOrigin', lang, freshOriginId], () => getCertificateOfOriginAction(freshOriginId, lang));
                   if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
                     applyFreshCertificateOfOrigin(freshRes.data);
                   }
@@ -4828,7 +4815,7 @@ export function DocumentDraftWorkspace({
 
         if (fetchTargetId && !isPlaceholderOriginId(fetchTargetId)) {
           try {
-            const res = await getCertificateOfOriginAction(fetchTargetId, lang);
+            const res = await loadStepRequest(['CertificateOfOrigin', lang, fetchTargetId], () => getCertificateOfOriginAction(fetchTargetId, lang));
             if (activeFetchSeqRef.current === currentSeq && res?.success && res.data) {
               didPrimaryFetchSucceed = applyFreshCertificateOfOrigin(res.data);
             }
@@ -4903,18 +4890,13 @@ export function DocumentDraftWorkspace({
 
         let didPrimaryFetchSucceed = false;
 
-        const stepperPromise = getStepperListAction({
-          action: workflowAnchorType,
-          step: String(workflowAnchorId),
-          lang,
-        })
-          .then(async (sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-              const freshWqStep = getWqCertificateStep(sRes.data);
+        const stepperPromise = loadStepper(workflowAnchorType, workflowAnchorId)
+          .then(async (stepperData) => {
+            if (stepperData && activeFetchSeqRef.current === currentSeq) {
+              const freshWqStep = getWqCertificateStep(stepperData);
               const freshWqId = sanitizeDocId(
                 getStepSelfId(freshWqStep) ||
-                getWqCertificateIdFromStepper(sRes.data, freshWqStep) ||
+                getWqCertificateIdFromStepper(stepperData, freshWqStep) ||
                 freshWqStep?.wq_certificate_id ||
                 (freshWqStep as any)?.wqCertificateId ||
                 freshWqStep?.redirect_id ||
@@ -4926,7 +4908,7 @@ export function DocumentDraftWorkspace({
                 (!explicitCandidateId || isPlaceholderWqId(explicitCandidateId))
               ) {
                 try {
-                  const freshRes = await getWqCertificateAction(freshWqId, lang);
+                  const freshRes = await loadStepRequest(['WqCertificate', lang, freshWqId], () => getWqCertificateAction(freshWqId, lang));
                   if (activeFetchSeqRef.current === currentSeq && freshRes?.success && freshRes.data) {
                     applyFreshWqCertificate(freshRes.data);
                   }
@@ -4940,7 +4922,7 @@ export function DocumentDraftWorkspace({
 
         if (fetchTargetId && !isPlaceholderWqId(fetchTargetId)) {
           try {
-            const res = await getWqCertificateAction(fetchTargetId, lang);
+            const res = await loadStepRequest(['WqCertificate', lang, fetchTargetId], () => getWqCertificateAction(fetchTargetId, lang));
             if (activeFetchSeqRef.current === currentSeq && res?.success && res.data) {
               didPrimaryFetchSucceed = applyFreshWqCertificate(res.data);
             }
@@ -4988,6 +4970,8 @@ export function DocumentDraftWorkspace({
       workflowAnchorId,
       workflowAnchorType,
       pinnedWorkflowContractNumber,
+      loadStepper,
+      loadStepRequest,
       initialId,
       draftId,
       lang,
@@ -5030,19 +5014,11 @@ export function DocumentDraftWorkspace({
         }
       }
 
+      const currentSeq = ++activeFetchSeqRef.current;
+      stepRequestsRef.current.clear();
       setSelectedStepIndex(resolvedIndex);
       setSelectedStep(step);
       setIsMobileStepperOpen(false);
-
-      // Reset attempted fetch refs so future or re-clicked fetches are never blocked
-      attemptedContractFetchRef.current = null;
-      attemptedProformaFetchRef.current = null;
-      attemptedShipmentFetchRef.current = null;
-      attemptedBillOfLadingFetchRef.current = null;
-      attemptedCustomInvoiceFetchRef.current = null;
-      attemptedCommercialInvoiceFetchRef.current = null;
-      attemptedPackingListFetchRef.current = null;
-      attemptedPhytoCertificateFetchRef.current = null;
 
       const isSelectingConfirmation = isConfirmationStep(step);
       const isSelectingContract = !isSelectingConfirmation && isContractStep(step);
@@ -5056,6 +5032,16 @@ export function DocumentDraftWorkspace({
       const isSelectingFumigationCertificate = !isSelectingConfirmation && !isSelectingContract && !isSelectingProforma && !isSelectingShipment && !isSelectingBillOfLading && !isSelectingCustomInvoice && !isSelectingCommercialInvoice && !isSelectingPackingList && !isSelectingPhytoCertificate && isFumigationCertificateStep(step);
       const isSelectingCertificateOfOrigin = !isSelectingConfirmation && !isSelectingContract && !isSelectingProforma && !isSelectingShipment && !isSelectingBillOfLading && !isSelectingCustomInvoice && !isSelectingCommercialInvoice && !isSelectingPackingList && !isSelectingPhytoCertificate && !isSelectingFumigationCertificate && isCertificateOfOriginStep(step);
       const isSelectingWqCertificate = !isSelectingConfirmation && !isSelectingContract && !isSelectingProforma && !isSelectingShipment && !isSelectingBillOfLading && !isSelectingCustomInvoice && !isSelectingCommercialInvoice && !isSelectingPackingList && !isSelectingPhytoCertificate && !isSelectingFumigationCertificate && !isSelectingCertificateOfOrigin && isWqCertificateStep(step);
+
+      // Reset attempted fetch refs only for non-selected steps so re-clicked fetches work, while preventing immediate loop on current step
+      if (!isSelectingContract) attemptedContractFetchRef.current = null;
+      if (!isSelectingProforma) attemptedProformaFetchRef.current = null;
+      if (!isSelectingShipment) attemptedShipmentFetchRef.current = null;
+      if (!isSelectingBillOfLading) attemptedBillOfLadingFetchRef.current = null;
+      if (!isSelectingCustomInvoice) attemptedCustomInvoiceFetchRef.current = null;
+      if (!isSelectingCommercialInvoice) attemptedCommercialInvoiceFetchRef.current = null;
+      if (!isSelectingPackingList) attemptedPackingListFetchRef.current = null;
+      if (!isSelectingPhytoCertificate) attemptedPhytoCertificateFetchRef.current = null;
 
       if (isSelectingConfirmation) {
         setConfirmationVersion((v) => v + 1);
@@ -5138,17 +5124,7 @@ export function DocumentDraftWorkspace({
       // Concurrently refresh the stepper list so step statuses are updated without changing stepper ID
       const targetStepperId = workflowAnchorId || initialId;
       if (targetStepperId && targetStepperId !== 'new-confirmation') {
-        getStepperListAction({
-          action: workflowAnchorType,
-          step: String(targetStepperId),
-          lang,
-        })
-          .then((sRes) => {
-            if (sRes?.success && sRes.data && sRes.data.length > 0 && isRealStepperList(sRes.data)) {
-              setSteps((prevSteps) => mergeStepperWithHidden(sRes.data, prevSteps));
-            }
-          })
-          .catch(() => {});
+        void loadStepper(workflowAnchorType, targetStepperId);
       }
 
       // Seamlessly reset scroll position to top of document on step transition
@@ -5162,7 +5138,6 @@ export function DocumentDraftWorkspace({
         });
       }
 
-      const currentSeq = ++activeFetchSeqRef.current;
       fetchLatestStepData(step, resolvedIndex, currentSeq);
     },
     [
@@ -5193,50 +5168,24 @@ export function DocumentDraftWorkspace({
       workflowAnchorType,
       initialId,
       fetchLatestStepData,
+      loadStepper,
+      selectedStep,
+      selectedStepIndex,
     ]
   );
 
   const handleUpdateSteps = useCallback(
     (newSteps: StepperDocumentItem[]) => {
       if (!newSteps || newSteps.length === 0) return;
-      setSteps((prevSteps) => {
-        const merged = mergeStepperWithHidden(newSteps, prevSteps);
-        const visibleSteps = merged.filter(isVisibleWorkflowStep);
-        if (visibleSteps.length === 0) return merged;
+      const merged = mergeStepperWithHidden(newSteps, steps);
+      const visibleSteps = merged.filter(isVisibleWorkflowStep);
+      setSteps((prevSteps) => mergeStepperWithHidden(newSteps, prevSteps));
 
-        if (!selectedStep) {
-          handleSelectStep(visibleSteps[0], 0);
-          return merged;
-        }
-
-        const matchIdx = visibleSteps.findIndex((s) => isSameWorkflowStep(s, selectedStep));
-
-        if (matchIdx >= 0) {
-          const matched = visibleSteps[matchIdx];
-          if (selectedStepIndex !== matchIdx) {
-            setSelectedStepIndex(matchIdx);
-          }
-          const hasStepChanged =
-            selectedStep.status !== matched.status ||
-            selectedStep.document_status !== matched.document_status ||
-            selectedStep.step_status !== matched.step_status ||
-            selectedStep.redirect_id !== matched.redirect_id ||
-            (selectedStep as any).redirectId !== (matched as any).redirectId ||
-            selectedStep.is_locked !== matched.is_locked ||
-            selectedStep.locked !== matched.locked;
-          if (hasStepChanged) {
-            setSelectedStep(matched);
-          }
-        } else {
-          // Currently open document was removed/hidden from workflow!
-          // Gracefully switch to nearest valid visible step (or first step):
-          const fallbackStep = visibleSteps[0];
-          handleSelectStep(fallbackStep, 0);
-        }
-        return merged;
-      });
+      if (visibleSteps.length > 0 && !visibleSteps.some((step) => isSameWorkflowStep(step, selectedStep))) {
+        handleSelectStep(visibleSteps[0], 0);
+      }
     },
-    [selectedStep, handleSelectStep]
+    [steps, selectedStep, handleSelectStep]
   );
 
   const pageTitle = isContract || (!selectedStep && (initialStepParam === 'contract' || initialStepParam === '2'))
@@ -5463,8 +5412,34 @@ export function DocumentDraftWorkspace({
 
   // On initial mount / refresh, if the currently selected step does NOT have its data loaded, fetch it immediately!
   const hasInitialFetchedStepRef = useRef<boolean>(false);
+  // Use refs to capture the latest data for the initial fetch check without adding them as deps
+  const latestContractDataRef = useRef(contractData);
+  const latestProformaDataRef = useRef(proformaData);
+  const latestShipmentDataRef = useRef(shipmentInstructionData);
+  const latestBillOfLadingDataRef = useRef(billOfLadingData);
+  const latestCustomInvoiceDataRef = useRef(customInvoiceData);
+  const latestCommercialInvoiceDataRef = useRef(commercialInvoiceData);
+  const latestPackingListDataRef = useRef(packingListData);
+  const latestPhytoCertificateDataRef = useRef(phytoCertificateData);
+  const latestFumigationCertificateDataRef = useRef(fumigationCertificateData);
+  const latestCertificateOfOriginDataRef = useRef(certificateOfOriginData);
+  const latestWqCertificateDataRef = useRef(wqCertificateData);
+  // Keep refs in sync with latest state (no effect needed, runs every render)
+  latestContractDataRef.current = contractData;
+  latestProformaDataRef.current = proformaData;
+  latestShipmentDataRef.current = shipmentInstructionData;
+  latestBillOfLadingDataRef.current = billOfLadingData;
+  latestCustomInvoiceDataRef.current = customInvoiceData;
+  latestCommercialInvoiceDataRef.current = commercialInvoiceData;
+  latestPackingListDataRef.current = packingListData;
+  latestPhytoCertificateDataRef.current = phytoCertificateData;
+  latestFumigationCertificateDataRef.current = fumigationCertificateData;
+  latestCertificateOfOriginDataRef.current = certificateOfOriginData;
+  latestWqCertificateDataRef.current = wqCertificateData;
+
   useEffect(() => {
-    if (hasInitialFetchedStepRef.current) return;
+    if (hasInitialFetchedStepRef.current || !selectedStep) return;
+    hasInitialFetchedStepRef.current = true;
 
     const isTargetConfirmation = isConfirmationStep(selectedStep);
     const isTargetContract = !isTargetConfirmation && isContractStep(selectedStep);
@@ -5479,65 +5454,51 @@ export function DocumentDraftWorkspace({
     const isTargetCertificateOfOrigin = !isTargetConfirmation && !isTargetContract && !isTargetProforma && !isTargetShipment && !isTargetBillOfLading && !isTargetCustomInvoice && !isTargetCommercialInvoice && !isTargetPackingList && !isTargetPhytoCertificate && !isTargetFumigationCertificate && isCertificateOfOriginStep(selectedStep);
     const isTargetWqCertificate = !isTargetConfirmation && !isTargetContract && !isTargetProforma && !isTargetShipment && !isTargetBillOfLading && !isTargetCustomInvoice && !isTargetCommercialInvoice && !isTargetPackingList && !isTargetPhytoCertificate && !isTargetFumigationCertificate && !isTargetCertificateOfOrigin && isWqCertificateStep(selectedStep);
 
+    // Read from refs so we don't add data objects to the dep array (which would cause re-runs on every fetch)
     let needsFetch = false;
-    if (isTargetContract && !isCompleteContractData(contractData) && !isCompleteContractData(initialContractData)) needsFetch = true;
-    if (isTargetProforma && !isCompleteProformaData(proformaData) && !isCompleteProformaData(initialProformaData)) needsFetch = true;
-    if (isTargetShipment && !isCompleteShipmentInstructionData(shipmentInstructionData) && !isCompleteShipmentInstructionData(initialShipmentInstructionData)) needsFetch = true;
-    if (isTargetBillOfLading && !isCompleteBillOfLadingData(billOfLadingData) && !isCompleteBillOfLadingData(initialBillOfLadingData)) needsFetch = true;
-    if (isTargetCustomInvoice && !isCompleteCustomInvoiceData(customInvoiceData) && !isCompleteCustomInvoiceData(initialCustomInvoiceData)) needsFetch = true;
-    if (isTargetCommercialInvoice && !isCompleteCommercialInvoiceData(commercialInvoiceData) && !isCompleteCommercialInvoiceData(initialCommercialInvoiceData)) needsFetch = true;
-    if (isTargetPackingList && !isCompletePackingListData(packingListData) && !isCompletePackingListData(initialPackingListData)) needsFetch = true;
-    if (isTargetPhytoCertificate && !isCompletePhytoCertificateData(phytoCertificateData) && !isCompletePhytoCertificateData(initialPhytoCertificateData)) needsFetch = true;
-    if (isTargetFumigationCertificate && !isCompleteFumigationCertificateData(fumigationCertificateData) && !isCompleteFumigationCertificateData(initialFumigationCertificateData)) needsFetch = true;
-    if (isTargetCertificateOfOrigin && !isCompleteCertificateOfOriginData(certificateOfOriginData) && !isCompleteCertificateOfOriginData(initialCertificateOfOriginData)) needsFetch = true;
-    if (isTargetWqCertificate && !isCompleteWqCertificateData(wqCertificateData) && !isCompleteWqCertificateData(initialWqCertificateData)) needsFetch = true;
+    if (isTargetContract && !isCompleteContractData(latestContractDataRef.current) && !isCompleteContractData(initialContractData)) needsFetch = true;
+    if (isTargetProforma && !isCompleteProformaData(latestProformaDataRef.current) && !isCompleteProformaData(initialProformaData)) needsFetch = true;
+    if (isTargetShipment && !isCompleteShipmentInstructionData(latestShipmentDataRef.current) && !isCompleteShipmentInstructionData(initialShipmentInstructionData)) needsFetch = true;
+    if (isTargetBillOfLading && !isCompleteBillOfLadingData(latestBillOfLadingDataRef.current) && !isCompleteBillOfLadingData(initialBillOfLadingData)) needsFetch = true;
+    if (isTargetCustomInvoice && !isCompleteCustomInvoiceData(latestCustomInvoiceDataRef.current) && !isCompleteCustomInvoiceData(initialCustomInvoiceData)) needsFetch = true;
+    if (isTargetCommercialInvoice && !isCompleteCommercialInvoiceData(latestCommercialInvoiceDataRef.current) && !isCompleteCommercialInvoiceData(initialCommercialInvoiceData)) needsFetch = true;
+    if (isTargetPackingList && !isCompletePackingListData(latestPackingListDataRef.current) && !isCompletePackingListData(initialPackingListData)) needsFetch = true;
+    if (isTargetPhytoCertificate && !isCompletePhytoCertificateData(latestPhytoCertificateDataRef.current) && !isCompletePhytoCertificateData(initialPhytoCertificateData)) needsFetch = true;
+    if (isTargetFumigationCertificate && !isCompleteFumigationCertificateData(latestFumigationCertificateDataRef.current) && !isCompleteFumigationCertificateData(initialFumigationCertificateData)) needsFetch = true;
+    if (isTargetCertificateOfOrigin && !isCompleteCertificateOfOriginData(latestCertificateOfOriginDataRef.current) && !isCompleteCertificateOfOriginData(initialCertificateOfOriginData)) needsFetch = true;
+    if (isTargetWqCertificate && !isCompleteWqCertificateData(latestWqCertificateDataRef.current) && !isCompleteWqCertificateData(initialWqCertificateData)) needsFetch = true;
 
     if (needsFetch) {
-      hasInitialFetchedStepRef.current = true;
-      const currentSeq = ++activeFetchSeqRef.current;
+      const currentSeq = activeFetchSeqRef.current;
       fetchLatestStepData(selectedStep, selectedStepIndex, currentSeq);
     }
-  }, [
-    selectedStep,
-    selectedStepIndex,
-    fetchLatestStepData,
-    contractData,
-    initialContractData,
-    proformaData,
-    initialProformaData,
-    shipmentInstructionData,
-    initialShipmentInstructionData,
-    billOfLadingData,
-    initialBillOfLadingData,
-    customInvoiceData,
-    initialCustomInvoiceData,
-    commercialInvoiceData,
-    initialCommercialInvoiceData,
-    packingListData,
-    initialPackingListData,
-    phytoCertificateData,
-    initialPhytoCertificateData,
-    fumigationCertificateData,
-    initialFumigationCertificateData,
-    certificateOfOriginData,
-    initialCertificateOfOriginData,
-    wqCertificateData,
-    initialWqCertificateData,
-  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedStep, selectedStepIndex]);
 
   // Fetch confirmation data dynamically if confirmation step is active and data not yet loaded
   useEffect(() => {
-    if (!isConfirmation || isCompleteConfirmationData(confirmationData) || isCompleteConfirmationData(initialData)) return;
+    if (!isConfirmation) {
+      attemptedConfirmationFetchRef.current = null;
+      return;
+    }
+    if (isCompleteConfirmationData(confirmationData) || isCompleteConfirmationData(initialData)) return;
     const cleanConfId = sanitizeDocId(
       effectiveConfirmationId ||
       getConfirmationIdFromStepper(steps) ||
       getStepSelfId(steps[0]) ||
       steps[0]?.redirect_id
     );
-    if (cleanConfId && !/^(contract|confirmation|new-confirmation|sales-contract|step-\d+)$/i.test(cleanConfId)) {
+    if (
+      cleanConfId &&
+      !/^(contract|confirmation|new-confirmation|sales-contract|step-\d+)$/i.test(cleanConfId) &&
+      attemptedConfirmationFetchRef.current !== cleanConfId
+    ) {
+      attemptedConfirmationFetchRef.current = cleanConfId;
+      const visit = activeFetchSeqRef.current;
       setIsLoadingConfirmation(true);
-      getConfirmationAction(cleanConfId, lang)
+      loadStepRequest(['Confirmation', lang, cleanConfId], () => getConfirmationAction(cleanConfId, lang))
         .then((res) => {
+          if (activeFetchSeqRef.current !== visit || attemptedConfirmationFetchRef.current !== cleanConfId) return;
           if (res?.success && res.data) {
             setConfirmationData(extractConfirmationData(res.data) || res.data);
             setConfirmationVersion((v) => v + 1);
@@ -5547,12 +5508,13 @@ export function DocumentDraftWorkspace({
           console.error('[DocumentDraftWorkspace] Error fetching confirmation dynamically:', err);
         })
         .finally(() => {
-          setIsLoadingConfirmation(false);
+          if (activeFetchSeqRef.current === visit && attemptedConfirmationFetchRef.current === cleanConfId) setIsLoadingConfirmation(false);
         });
     } else {
       setIsLoadingConfirmation(false);
     }
-  }, [isConfirmation, confirmationData, initialData, effectiveConfirmationId, steps, lang]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConfirmation, effectiveConfirmationId, lang]);
 
   // Fetch fresh contract data whenever Contract step becomes active
   useEffect(() => {
@@ -5574,9 +5536,11 @@ export function DocumentDraftWorkspace({
       attemptedContractFetchRef.current !== effectiveContractId
     ) {
       attemptedContractFetchRef.current = effectiveContractId;
+      const visit = activeFetchSeqRef.current;
       setIsLoadingContract(true);
-      getContractAction(effectiveContractId, lang)
+      loadStepRequest(['Contract', lang, effectiveContractId], () => getContractAction(effectiveContractId, lang))
         .then((res) => {
+          if (activeFetchSeqRef.current !== visit || attemptedContractFetchRef.current !== effectiveContractId) return;
           if (res?.success && res.data) {
             const extracted = extractContractData(res.data) || res.data;
             if (extracted) {
@@ -5610,12 +5574,13 @@ export function DocumentDraftWorkspace({
           console.error('[DocumentDraftWorkspace] Error fetching contract dynamically:', err);
         })
         .finally(() => {
-          setIsLoadingContract(false);
+          if (activeFetchSeqRef.current === visit && attemptedContractFetchRef.current === effectiveContractId) setIsLoadingContract(false);
         });
     } else if (!effectiveContractId) {
       setIsLoadingContract(false);
     }
-  }, [isContract, selectedStep, canonicalContractId, contractIdFromStepper, steps, contractData, initialContractData, pinnedWorkflowContractNumber, lang]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isContract, canonicalContractId, contractIdFromStepper, lang]);
 
   // Fetch fresh proforma data whenever Proforma step becomes active
   useEffect(() => {
@@ -5629,9 +5594,11 @@ export function DocumentDraftWorkspace({
     // Only fetch if there is a distinct, genuine proforma ID and we haven't already attempted it
     if (effectiveProformaId && attemptedProformaFetchRef.current !== effectiveProformaId) {
       attemptedProformaFetchRef.current = effectiveProformaId;
+      const visit = activeFetchSeqRef.current;
       setIsLoadingProforma(true);
-      getProformaAction(effectiveProformaId, lang)
+      loadStepRequest(['Proforma', lang, effectiveProformaId], () => getProformaAction(effectiveProformaId, lang))
         .then((res) => {
+          if (activeFetchSeqRef.current !== visit || attemptedProformaFetchRef.current !== effectiveProformaId) return;
           if (res?.success && res.data) {
             const extracted = extractProformaData(res.data) || res.data;
             if (extracted) {
@@ -5654,12 +5621,13 @@ export function DocumentDraftWorkspace({
           console.warn('[DocumentDraftWorkspace] Error fetching proforma dynamically:', err);
         })
         .finally(() => {
-          setIsLoadingProforma(false);
+          if (activeFetchSeqRef.current === visit && attemptedProformaFetchRef.current === effectiveProformaId) setIsLoadingProforma(false);
         });
     } else if (!effectiveProformaId) {
       setIsLoadingProforma(false);
     }
-  }, [isProforma, selectedStep, canonicalProformaId, proformaData, initialProformaData, pinnedWorkflowContractNumber, lang]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isProforma, canonicalProformaId, lang]);
 
   // Fetch fresh shipment instruction data whenever Shipment Instruction step becomes active
   useEffect(() => {
@@ -5676,9 +5644,11 @@ export function DocumentDraftWorkspace({
 
     if (attemptedShipmentFetchRef.current !== effectiveId) {
       attemptedShipmentFetchRef.current = effectiveId;
+      const visit = activeFetchSeqRef.current;
       setIsLoadingShipmentInstruction(true);
-      getShipmentInstructionAction(effectiveId, lang)
+      loadStepRequest(['ShipmentInstruction', lang, effectiveId], () => getShipmentInstructionAction(effectiveId, lang))
         .then((res) => {
+          if (activeFetchSeqRef.current !== visit || attemptedShipmentFetchRef.current !== effectiveId) return;
           if (res?.success && res.data) {
             const extracted = extractShipmentInstructionData(res.data) || res.data;
             if (extracted) {
@@ -5691,10 +5661,11 @@ export function DocumentDraftWorkspace({
           console.warn('[DocumentDraftWorkspace] Error fetching shipment instruction dynamically:', err);
         })
         .finally(() => {
-          setIsLoadingShipmentInstruction(false);
+          if (activeFetchSeqRef.current === visit && attemptedShipmentFetchRef.current === effectiveId) setIsLoadingShipmentInstruction(false);
         });
     }
-  }, [isShipmentInstruction, selectedStep, canonicalShipmentInstructionId, shipmentInstructionData, initialShipmentInstructionData, lang]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isShipmentInstruction, canonicalShipmentInstructionId, lang]);
 
   // Fetch fresh bill of lading data whenever Bill of Lading step becomes active
   useEffect(() => {
@@ -5751,11 +5722,11 @@ export function DocumentDraftWorkspace({
 
     if (attemptedBillOfLadingFetchRef.current !== effectiveId) {
       attemptedBillOfLadingFetchRef.current = effectiveId;
-      let cancelled = false;
+      const visit = activeFetchSeqRef.current;
       setIsLoadingBillOfLading(true);
-      getBillOfLadingAction(effectiveId, lang)
+      loadStepRequest(['BillOfLading', lang, effectiveId], () => getBillOfLadingAction(effectiveId, lang))
         .then((res) => {
-          if (cancelled) return;
+          if (activeFetchSeqRef.current !== visit || attemptedBillOfLadingFetchRef.current !== effectiveId) return;
           if (res?.success && res.data && typeof res.data === 'object') {
             const extracted =
               extractBillOfLadingData(res.data) ||
@@ -5770,24 +5741,11 @@ export function DocumentDraftWorkspace({
           console.warn('[DocumentDraftWorkspace] Error fetching bill of lading dynamically:', err);
         })
         .finally(() => {
-          if (!cancelled) {
-            setIsLoadingBillOfLading(false);
-          }
+          if (activeFetchSeqRef.current === visit && attemptedBillOfLadingFetchRef.current === effectiveId) setIsLoadingBillOfLading(false);
         });
-      return () => {
-        cancelled = true;
-      };
     }
-  }, [
-    isBillOfLading,
-    canonicalBillOfLadingId,
-    steps,
-    selectedStep,
-    shipmentInstructionData,
-    proformaData,
-    contractData,
-    lang,
-  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isBillOfLading, canonicalBillOfLadingId, lang]);
 
   // Fetch fresh custom invoice data whenever Custom Invoice step becomes active
   useEffect(() => {
@@ -5845,11 +5803,11 @@ export function DocumentDraftWorkspace({
 
     if (attemptedCustomInvoiceFetchRef.current !== effectiveId) {
       attemptedCustomInvoiceFetchRef.current = effectiveId;
-      let cancelled = false;
+      const visit = activeFetchSeqRef.current;
       setIsLoadingCustomInvoice(true);
-      getCustomInvoiceAction(effectiveId, lang)
+      loadStepRequest(['CustomInvoice', lang, effectiveId], () => getCustomInvoiceAction(effectiveId, lang))
         .then((res) => {
-          if (cancelled) return;
+          if (activeFetchSeqRef.current !== visit || attemptedCustomInvoiceFetchRef.current !== effectiveId) return;
           if (res?.success && res.data && typeof res.data === 'object') {
             const extracted =
               extractCustomInvoiceData(res.data) ||
@@ -5864,25 +5822,11 @@ export function DocumentDraftWorkspace({
           console.warn('[DocumentDraftWorkspace] Error fetching custom invoice dynamically:', err);
         })
         .finally(() => {
-          if (!cancelled) {
-            setIsLoadingCustomInvoice(false);
-          }
+          if (activeFetchSeqRef.current === visit && attemptedCustomInvoiceFetchRef.current === effectiveId) setIsLoadingCustomInvoice(false);
         });
-      return () => {
-        cancelled = true;
-      };
     }
-  }, [
-    isCustomInvoice,
-    canonicalCustomInvoiceId,
-    steps,
-    selectedStep,
-    billOfLadingData,
-    shipmentInstructionData,
-    proformaData,
-    contractData,
-    lang,
-  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCustomInvoice, canonicalCustomInvoiceId, lang]);
 
   // Fetch fresh commercial invoice data whenever Commercial Invoice step becomes active
   useEffect(() => {
@@ -5905,9 +5849,9 @@ export function DocumentDraftWorkspace({
       extractLinkedCommercialInvoiceId(billOfLadingData) ||
       extractLinkedCommercialInvoiceId(shipmentInstructionData) ||
       extractLinkedCommercialInvoiceId(proformaData) ||
-      extractLinkedCommercialInvoiceId(contractData) ||
-      effectiveConfirmationId ||
-      rootWorkflowId
+      extractLinkedCommercialInvoiceId(contractData)
+      // NOTE: Do NOT fall back to effectiveConfirmationId or rootWorkflowId here — that would fetch
+      // the confirmation/SI ID as if it were a commercial invoice, causing an infinite loop.
     );
 
     const parentIds = new Set(
@@ -5917,6 +5861,9 @@ export function DocumentDraftWorkspace({
         canonicalShipmentInstructionId,
         canonicalProformaId,
         canonicalContractId,
+        // Also guard against confirmation ID and rootWorkflowId being mistakenly used as commercial invoice ID
+        effectiveConfirmationId,
+        rootWorkflowId,
       ]
         .map((x) => sanitizeDocId(x))
         .filter(Boolean)
@@ -5940,11 +5887,11 @@ export function DocumentDraftWorkspace({
 
     if (attemptedCommercialInvoiceFetchRef.current !== effectiveId) {
       attemptedCommercialInvoiceFetchRef.current = effectiveId;
-      let cancelled = false;
+      const visit = activeFetchSeqRef.current;
       setIsLoadingCommercialInvoice(true);
-      getCommercialInvoiceAction(effectiveId, lang)
+      loadStepRequest(['CommercialInvoice', lang, effectiveId], () => getCommercialInvoiceAction(effectiveId, lang))
         .then((res) => {
-          if (cancelled) return;
+          if (activeFetchSeqRef.current !== visit || attemptedCommercialInvoiceFetchRef.current !== effectiveId) return;
           if (res?.success && res.data && typeof res.data === 'object') {
             const extracted =
               extractCommercialInvoiceData(res.data) ||
@@ -5959,26 +5906,11 @@ export function DocumentDraftWorkspace({
           console.warn('[DocumentDraftWorkspace] Error fetching commercial invoice dynamically:', err);
         })
         .finally(() => {
-          if (!cancelled) {
-            setIsLoadingCommercialInvoice(false);
-          }
+          if (activeFetchSeqRef.current === visit && attemptedCommercialInvoiceFetchRef.current === effectiveId) setIsLoadingCommercialInvoice(false);
         });
-      return () => {
-        cancelled = true;
-      };
     }
-  }, [
-    isCommercialInvoice,
-    canonicalCommercialInvoiceId,
-    steps,
-    selectedStep,
-    customInvoiceData,
-    billOfLadingData,
-    shipmentInstructionData,
-    proformaData,
-    contractData,
-    lang,
-  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCommercialInvoice, canonicalCommercialInvoiceId, lang]);
 
   // Fetch fresh packing list data whenever Packing List step becomes active
   useEffect(() => {
@@ -6038,11 +5970,11 @@ export function DocumentDraftWorkspace({
 
     if (attemptedPackingListFetchRef.current !== effectiveId) {
       attemptedPackingListFetchRef.current = effectiveId;
-      let cancelled = false;
+      const visit = activeFetchSeqRef.current;
       setIsLoadingPackingList(true);
-      getPackingListAction(effectiveId, lang)
+      loadStepRequest(['PackingList', lang, effectiveId], () => getPackingListAction(effectiveId, lang))
         .then((res) => {
-          if (cancelled) return;
+          if (activeFetchSeqRef.current !== visit || attemptedPackingListFetchRef.current !== effectiveId) return;
           if (res?.success && res.data && typeof res.data === 'object') {
             const extracted =
               extractPackingListData(res.data) ||
@@ -6057,27 +5989,11 @@ export function DocumentDraftWorkspace({
           console.warn('[DocumentDraftWorkspace] Error fetching packing list dynamically:', err);
         })
         .finally(() => {
-          if (!cancelled) {
-            setIsLoadingPackingList(false);
-          }
+          if (activeFetchSeqRef.current === visit && attemptedPackingListFetchRef.current === effectiveId) setIsLoadingPackingList(false);
         });
-      return () => {
-        cancelled = true;
-      };
     }
-  }, [
-    isPackingList,
-    canonicalPackingListId,
-    steps,
-    selectedStep,
-    commercialInvoiceData,
-    customInvoiceData,
-    billOfLadingData,
-    shipmentInstructionData,
-    proformaData,
-    contractData,
-    lang,
-  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPackingList, canonicalPackingListId, lang]);
 
   // Fetch fresh phyto certificate data whenever Phyto Certificate step becomes active
   useEffect(() => {
@@ -6139,11 +6055,11 @@ export function DocumentDraftWorkspace({
 
     if (attemptedPhytoCertificateFetchRef.current !== effectiveId) {
       attemptedPhytoCertificateFetchRef.current = effectiveId;
-      let cancelled = false;
+      const visit = activeFetchSeqRef.current;
       setIsLoadingPhytoCertificate(true);
-      getPhytoCertificateAction(effectiveId, lang)
+      loadStepRequest(['PhytoCertificate', lang, effectiveId], () => getPhytoCertificateAction(effectiveId, lang))
         .then((res) => {
-          if (cancelled) return;
+          if (activeFetchSeqRef.current !== visit || attemptedPhytoCertificateFetchRef.current !== effectiveId) return;
           if (res?.success && res.data && typeof res.data === 'object') {
             const extracted =
               extractPhytoCertificateData(res.data) ||
@@ -6158,28 +6074,11 @@ export function DocumentDraftWorkspace({
           console.warn('[DocumentDraftWorkspace] Error fetching phyto certificate dynamically:', err);
         })
         .finally(() => {
-          if (!cancelled) {
-            setIsLoadingPhytoCertificate(false);
-          }
+          if (activeFetchSeqRef.current === visit && attemptedPhytoCertificateFetchRef.current === effectiveId) setIsLoadingPhytoCertificate(false);
         });
-      return () => {
-        cancelled = true;
-      };
     }
-  }, [
-    isPhytoCertificate,
-    canonicalPhytoCertificateId,
-    steps,
-    selectedStep,
-    packingListData,
-    commercialInvoiceData,
-    customInvoiceData,
-    billOfLadingData,
-    shipmentInstructionData,
-    proformaData,
-    contractData,
-    lang,
-  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPhytoCertificate, canonicalPhytoCertificateId, lang]);
 
   const activeDocName = safeString(
     selectedStep?.document_name ||
@@ -7425,8 +7324,7 @@ export function DocumentDraftWorkspace({
         Left Side: A4-like Form Card
         - On desktop: fills left column with locked internal scrolling
         - On mobile: visible at full width, scrolling naturally with sticky bottom bar
-        - Both Confirmation and Contract forms stay mounted in DOM to guarantee
-          that filled confirmation data is NEVER lost when switching between steps!
+        - Opened forms stay mounted so their local state survives step changes.
       */}
       <div 
         id="draft-form-card"
@@ -7436,9 +7334,9 @@ export function DocumentDraftWorkspace({
         className="w-full flex-1 min-w-0 min-h-fit lg:min-h-0 lg:h-full bg-card border border-border rounded-xl shadow-xs overflow-visible lg:overflow-hidden flex flex-col relative z-10"
       >
         {/* Confirmation Document Form: Visible when Confirmation Step is active */}
-        <div className={`w-full h-full ${isConfirmation ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isConfirmation}>
           <ConfirmationDocumentForm
-            key={`draft-form-confirmation-${confirmationVersion}`}
+            key="draft-form-confirmation"
             dataVersion={confirmationVersion}
             initialData={
               confirmationData || initialData
@@ -7628,12 +7526,12 @@ export function DocumentDraftWorkspace({
               return res;
             }}
           />
-        </div>
+        </DraftFormPane>
 
         {/* Contract Document Form: Visible when Contract Step is active */}
-        <div className={`w-full h-full ${isContract ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isContract}>
           <ContractDocumentForm
-            key={`draft-form-contract-${contractVersion}`}
+            key="draft-form-contract"
             dataVersion={contractVersion}
             initialData={effectiveContractInitialData}
             contractId={contractIdFromStepper && contractIdFromStepper !== effectiveConfirmationId ? contractIdFromStepper : (canonicalContractId && canonicalContractId !== effectiveConfirmationId ? canonicalContractId : '')}
@@ -8121,12 +8019,12 @@ export function DocumentDraftWorkspace({
                 return res;
               }}
             />
-        </div>
+        </DraftFormPane>
 
         {/* Proforma Invoice Document Form: Visible when Proforma Step is active */}
-        <div className={`w-full h-full ${isProforma ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isProforma}>
           <ProformaDocumentForm
-            key={`draft-form-proforma-${proformaVersion}`}
+            key="draft-form-proforma"
             dataVersion={proformaVersion}
             initialData={effectiveProformaInitialData}
             proformaId={canonicalProformaId}
@@ -8499,12 +8397,12 @@ export function DocumentDraftWorkspace({
                 return res;
               }}
             />
-        </div>
+        </DraftFormPane>
 
         {/* Shipment Instruction Document Form: Visible when Shipment Instruction Step is active */}
-        <div className={`w-full h-full ${isShipmentInstruction ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isShipmentInstruction}>
           <ShipmentInstructionDocumentForm
-            key={`draft-form-shipment-instruction-${shipmentVersion}`}
+            key="draft-form-shipment-instruction"
             dataVersion={shipmentVersion}
             initialData={shipmentInstructionData || initialShipmentInstructionData || mergedShipmentInstructionData || null}
               buyerInstructionId={buyerInstructionIdForShipment}
@@ -8851,15 +8749,15 @@ export function DocumentDraftWorkspace({
                 return res;
               }}
             />
-        </div>
+        </DraftFormPane>
 
         {/* Bill of Lading Document Form: Visible when Bill of Lading Step is active */}
-        <div className={`w-full h-full ${isBillOfLading ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isBillOfLading}>
           {isBillOfLading && isLoadingBillOfLading && !billOfLadingData && !initialBillOfLadingData ? (
             <DocumentDraftSkeleton mode="contract" isFormCardOnly={true} />
           ) : (
           <BillOfLadingDocumentForm
-            key={`draft-form-bill-of-lading-${billOfLadingVersion}`}
+            key="draft-form-bill-of-lading"
             dataVersion={billOfLadingVersion}
             initialData={billOfLadingData || initialBillOfLadingData || null}
             billOfLadingId={canonicalBillOfLadingId || ''}
@@ -9270,12 +9168,12 @@ export function DocumentDraftWorkspace({
             }}
           />
           )}
-        </div>
+        </DraftFormPane>
 
         {/* Custom Invoice Document Form: Visible when Custom Invoice Step is active */}
-        <div className={`w-full h-full ${isCustomInvoice ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isCustomInvoice}>
           <CustomInvoiceDocumentForm
-            key={`draft-form-custom-invoice-${customInvoiceVersion}`}
+            key="draft-form-custom-invoice"
             dataVersion={customInvoiceVersion}
             initialData={customInvoiceData || initialCustomInvoiceData || mergedCustomInvoiceData || null}
             customInvoiceId={canonicalCustomInvoiceId || ''}
@@ -9685,15 +9583,15 @@ export function DocumentDraftWorkspace({
                 return res;
               }}
             />
-        </div>
+        </DraftFormPane>
 
         {/* Commercial Invoice Document Form: Visible when Commercial Invoice Step is active */}
-        <div className={`w-full h-full ${isCommercialInvoice ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isCommercialInvoice}>
           {isLoadingCommercialInvoice && !commercialInvoiceData && !initialCommercialInvoiceData ? (
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <CommercialInvoiceDocumentForm
-              key={`draft-form-commercial-invoice-${commercialInvoiceVersion}`}
+              key="draft-form-commercial-invoice"
               dataVersion={commercialInvoiceVersion}
               initialData={commercialInvoiceData || initialCommercialInvoiceData || mergedCommercialInvoiceData || null}
               commercialInvoiceId={canonicalCommercialInvoiceId || ''}
@@ -9931,15 +9829,15 @@ export function DocumentDraftWorkspace({
               }}
             />
           )}
-        </div>
+        </DraftFormPane>
 
         {/* Packing List Document Form: Visible when Packing List Step is active */}
-        <div className={`w-full h-full ${isPackingList ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isPackingList}>
           {isLoadingPackingList && !packingListData && !initialPackingListData ? (
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <PackingListDocumentForm
-              key={`draft-form-packing-list-${packingListVersion}`}
+              key="draft-form-packing-list"
               dataVersion={packingListVersion}
               initialData={
                 packingListData && Object.keys(packingListData).length > 2
@@ -10209,15 +10107,15 @@ export function DocumentDraftWorkspace({
               }}
             />
           )}
-        </div>
+        </DraftFormPane>
 
         {/* Phyto Certificate Document Form: Visible when Phyto Certificate Step is active */}
-        <div className={`w-full h-full ${isPhytoCertificate ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isPhytoCertificate}>
           {isLoadingPhytoCertificate && !phytoCertificateData && !initialPhytoCertificateData ? (
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <PhytoCertificateDocumentForm
-              key={`draft-form-phyto-certificate-${phytoCertificateVersion}`}
+              key="draft-form-phyto-certificate"
               dataVersion={phytoCertificateVersion}
               initialData={
                 phytoCertificateData && Object.keys(phytoCertificateData).length > 2
@@ -10439,15 +10337,15 @@ export function DocumentDraftWorkspace({
               }}
             />
           )}
-        </div>
+        </DraftFormPane>
 
         {/* Fumigation Certificate Document Form: Visible when Fumigation Certificate Step is active */}
-        <div className={`w-full h-full ${isFumigationCertificate ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isFumigationCertificate}>
           {isLoadingFumigationCertificate && !fumigationCertificateData && !initialFumigationCertificateData ? (
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <FumigationCertificateDocumentForm
-              key={`draft-form-fumigation-certificate-${fumigationCertificateVersion}`}
+              key="draft-form-fumigation-certificate"
               dataVersion={fumigationCertificateVersion}
               initialData={
                 fumigationCertificateData && Object.keys(fumigationCertificateData).length > 2
@@ -10667,15 +10565,15 @@ export function DocumentDraftWorkspace({
               }}
             />
           )}
-        </div>
+        </DraftFormPane>
 
         {/* Certificate of Origin Document Form: Visible when Certificate of Origin Step is active */}
-        <div className={`w-full h-full ${isCertificateOfOrigin ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isCertificateOfOrigin}>
           {isLoadingCertificateOfOrigin && !certificateOfOriginData && !initialCertificateOfOriginData ? (
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <CertificateOfOriginDocumentForm
-              key={`draft-form-certificate-of-origin-${certificateOfOriginVersion}`}
+              key="draft-form-certificate-of-origin"
               dataVersion={certificateOfOriginVersion}
               initialData={
                 certificateOfOriginData && Object.keys(certificateOfOriginData).length > 2
@@ -10936,15 +10834,15 @@ export function DocumentDraftWorkspace({
               }}
             />
           )}
-        </div>
+        </DraftFormPane>
 
         {/* W & Q Certificate Document Form: Visible when W & Q Certificate Step is active */}
-        <div className={`w-full h-full ${isWqCertificate ? 'flex flex-col' : 'hidden'}`}>
+        <DraftFormPane active={isWqCertificate}>
           {isLoadingWqCertificate && !wqCertificateData && !initialWqCertificateData ? (
             <DocumentDraftSkeleton mode="contract" />
           ) : (
             <WqCertificateDocumentForm
-              key={`draft-form-wq-certificate-${wqCertificateVersion}`}
+              key="draft-form-wq-certificate"
               dataVersion={wqCertificateVersion}
               initialData={
                 wqCertificateData && Object.keys(wqCertificateData).length > 2
@@ -11206,7 +11104,7 @@ export function DocumentDraftWorkspace({
               }}
             />
           )}
-        </div>
+        </DraftFormPane>
 
         {/* Subsequent Workflow Steps View (Post-W & Q Certificate): Clean placeholder */}
         <div className={`w-full h-full flex-col ${!isConfirmation && !isContract && !isProforma && !isShipmentInstruction && !isBillOfLading && !isCustomInvoice && !isCommercialInvoice && !isPackingList && !isPhytoCertificate && !isFumigationCertificate && !isCertificateOfOrigin && !isWqCertificate ? 'flex' : 'hidden'}`} />

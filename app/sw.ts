@@ -43,47 +43,14 @@ const serwist = new Serwist({
     ],
   },
   runtimeCaching: [
-    // 1. Next.js RSC requests (header RSC: 1, Next-Router-Prefetch: 1, ?_rsc=...) MUST ALWAYS be NetworkOnly!
-    // Next.js App Router relies on chunked streaming flight payloads.
-    // Caching RSC in ServiceWorker breaks streaming, causes skeletons to freeze indefinitely,
-    // and produces 404 chunk mismatches across deployments.
-    {
-      matcher: ({ request, url }) => {
-        return (
-          request.headers.get("RSC") === "1" ||
-          request.headers.get("Next-Router-Prefetch") === "1" ||
-          request.headers.get("Next-Router-State-Tree") !== null ||
-          url.searchParams.has("_rsc")
-        );
-      },
-      handler: new NetworkOnly(),
-    },
-    // 2. All Page Navigations (request.mode === 'navigate') MUST be NetworkOnly!
-    // Live pages must always stream fresh HTML from the server.
-    // If the network is offline or fails, Serwist's `fallbacks` automatically serves /~offline.
+    // 1. All Page Navigations (request.mode === 'navigate') use NetworkOnly so offline fallback (/~offline) works.
+    // RSC prefetches (?_rsc=...), /api/*, and cross-origin requests are intentionally NOT matched
+    // so the browser handles them natively without Service Worker interception or `no-response` errors.
     {
       matcher: ({ request }) => request.mode === "navigate",
       handler: new NetworkOnly(),
     },
-    // 3. All API routes and dynamic backend microservices MUST be NetworkOnly!
-    {
-      matcher: ({ url }) => {
-        return (
-          url.pathname.startsWith("/api/") ||
-          url.hostname.includes("agriguruonline.cloud") ||
-          url.hostname.includes("api")
-        );
-      },
-      handler: new NetworkOnly(),
-    },
-    // 4. Cross-origin requests (CDNs, YouTube, external images, third parties) MUST be NetworkOnly!
-    // Never intercept cross-origin CDN images (assets.agriguruonline.com, images.unsplash.com, etc.).
-    // The browser's native HTTP cache handles cross-origin images far more reliably without ERR_FAILED or opaque aborts.
-    {
-      matcher: ({ sameOrigin }) => !sameOrigin,
-      handler: new NetworkOnly(),
-    },
-    // 5. Next.js static content-hashed CSS and JS bundles, and static webfonts:
+    // 2. Next.js static content-hashed CSS and JS bundles, and static webfonts:
     // Safe to cache with CacheFirst because they have immutable content hashes.
     // Only cache status 200 OK responses.
     {
@@ -108,7 +75,7 @@ const serwist = new Serwist({
         ],
       }),
     },
-    // 6. Local same-origin static icons/images (/logo.png, /favicon.ico, /manifest.json)
+    // 3. Local same-origin static icons/images (/logo.png, /favicon.ico, /manifest.json)
     {
       matcher: ({ url, sameOrigin }) =>
         sameOrigin &&
@@ -126,11 +93,6 @@ const serwist = new Serwist({
           }),
         ],
       }),
-    },
-    // 7. Everything else: fallback to NetworkOnly (safe, no poisoned caches)
-    {
-      matcher: /.*/i,
-      handler: new NetworkOnly(),
     },
   ],
 });

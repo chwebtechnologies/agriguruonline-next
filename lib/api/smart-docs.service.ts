@@ -769,25 +769,7 @@ export function formDataToContractJson(fd: any): Record<string, any> {
         try {
           const parsed = JSON.parse(value);
           if (Array.isArray(parsed)) {
-            json[key] = parsed.map((item, i) => {
-              if (typeof item === 'object' && item !== null) {
-                const qNum =
-                  parseFloat(String(item.fcl_quantity ?? item.mt_quantity ?? item.quantity ?? '').replace(/[^\d.]/g, '')) || 0;
-                return {
-                  split_number: item.split_number || formatSplitLabel(undefined, i),
-                  fcl_quantity: qNum,
-                  mt_quantity: qNum,
-                  quantity: qNum,
-                };
-              }
-              const qNum = parseFloat(String(item).replace(/[^\d.]/g, '')) || 0;
-              return {
-                split_number: formatSplitLabel(undefined, i),
-                fcl_quantity: qNum,
-                mt_quantity: qNum,
-                quantity: qNum,
-              };
-            });
+            json[key] = parsed;
             continue;
           }
         } catch {
@@ -839,17 +821,6 @@ export function formDataToContractJson(fd: any): Record<string, any> {
     json.broker_signature = json.broker_signature_url;
   }
 
-  // Ensure splits and partial_breakdown are aligned
-  if (Array.isArray(json.splits) && json.splits.length > 0) {
-    if (!json.partial_breakdown || !Array.isArray(json.partial_breakdown) || json.partial_breakdown.length === 0) {
-      json.partial_breakdown = json.splits;
-    }
-  } else if (Array.isArray(json.partial_breakdown) && json.partial_breakdown.length > 0) {
-    if (!json.splits || !Array.isArray(json.splits) || json.splits.length === 0) {
-      json.splits = json.partial_breakdown;
-    }
-  }
-
   return cleanContractPayload(json);
 }
 
@@ -881,6 +852,63 @@ export function convertDataUrlToBlob(dataUrl: string): Blob | null {
     console.warn('[convertDataUrlToBlob] conversion failed:', e);
     return null;
   }
+}
+
+const CONTRACT_SIGNATURE_FIELDS = {
+  seller_signature: ['seller_signature', 'seller_signature_url', 'exporter_signature', 'exporter_signature_url'],
+  buyer_signature: ['buyer_signature', 'buyer_signature_url', 'importer_signature', 'importer_signature_url'],
+  broker_signature: ['broker_signature', 'broker_signature_url', 'sales_broker_signature', 'sales_broker_signature_url'],
+};
+
+function getContractSignatureDataUrls(payload: any, isFormData: boolean): Record<string, string> {
+  const signatures: Record<string, string> = {};
+  for (const [field, aliases] of Object.entries(CONTRACT_SIGNATURE_FIELDS)) {
+    for (const alias of aliases) {
+      const value = isFormData ? payload.get(alias) : payload?.[alias];
+      if (typeof value === 'string' && value.trim().startsWith('data:')) {
+        signatures[field] = value.trim();
+        break;
+      }
+    }
+  }
+  return signatures;
+}
+
+function buildContractRequest(payload: Record<string, any>, signatures: Record<string, string>) {
+  const signatureEntries = Object.entries(signatures);
+  // Multipart field names can describe populated rows. JSON carries an actual empty array.
+  if (signatureEntries.length === 0 || payload.partial_breakdown.length === 0) {
+    return {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, ...signatures }),
+    };
+  }
+
+  const body = new FormData();
+  for (const [key, value] of Object.entries(payload)) {
+    if (value === undefined || value === null) continue;
+    if (key === 'splits' || key === 'partial_breakdown') {
+      for (const [index, row] of value.entries()) {
+        for (const [field, fieldValue] of Object.entries(row)) {
+          body.append(`${key}[${index}][${field}]`, String(fieldValue));
+        }
+      }
+    } else if (Array.isArray(value) && ['documents_required', 'required_documents', 'documents'].includes(key)) {
+      for (const item of value) {
+        if (item != null && String(item).trim()) body.append(`${key}[]`, String(item).trim());
+      }
+    } else {
+      body.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
+    }
+  }
+  for (const [field, dataUrl] of signatureEntries) {
+    const blob = convertDataUrlToBlob(dataUrl);
+    if (blob) {
+      body.set(field, blob, `${field}.png`);
+      if (!body.has(`remove_${field}`)) body.append(`remove_${field}`, 'false');
+    }
+  }
+  return { headers: undefined, body };
 }
 
 /**
@@ -5277,48 +5305,8 @@ export const smartDocsService = {
 
     const directContractId = !isPlaceholder(cleanCandidate) && cleanCandidate !== cleanConfId ? cleanCandidate : '';
 
-    // ── Signature data: URL extraction ─────────────────────────────────────────
-    // Detect base64 data: URL signatures BEFORE converting to JSON.
-    // Sending large base64 strings inside JSON causes HTTP 413 "Request Entity Too Large".
-    // We will re-attach them as binary blobs via multipart/form-data instead.
-    const CONTRACT_SIG_FIELD_MAP: Record<string, string> = {
-      seller_signature: 'seller_signature',
-      seller_signature_url: 'seller_signature',
-      exporter_signature: 'seller_signature',
-      exporter_signature_url: 'seller_signature',
-      buyer_signature: 'buyer_signature',
-      buyer_signature_url: 'buyer_signature',
-      importer_signature: 'buyer_signature',
-      importer_signature_url: 'buyer_signature',
-      broker_signature: 'broker_signature',
-      broker_signature_url: 'broker_signature',
-      sales_broker_signature: 'broker_signature',
-      sales_broker_signature_url: 'broker_signature',
-    };
-    const sigDataUrlMap: Record<string, string> = {}; // formKey -> dataUrl
-
-    if (isFormData) {
-      for (const [key, formKey] of Object.entries(CONTRACT_SIG_FIELD_MAP)) {
-        const rawVal = payload.get(key);
-        if (rawVal && typeof rawVal === 'string' && rawVal.trim().startsWith('data:')) {
-          if (!sigDataUrlMap[formKey]) sigDataUrlMap[formKey] = rawVal.trim();
-        }
-      }
-    } else if (payload && typeof payload === 'object') {
-      for (const [key, formKey] of Object.entries(CONTRACT_SIG_FIELD_MAP)) {
-        const rawVal = payload[key];
-        if (rawVal && typeof rawVal === 'string' && rawVal.trim().startsWith('data:')) {
-          if (!sigDataUrlMap[formKey]) sigDataUrlMap[formKey] = rawVal.trim();
-        }
-      }
-    }
-    const hasContractSigDataUrls = Object.keys(sigDataUrlMap).length > 0;
-
-    // Convert any FormData payload to structured clean contract JSON
-    // (cleanContractPayload now safely strips data: signature URLs to prevent 413)
-    const baseJsonPayload: Record<string, any> = isFormData
-      ? formDataToContractJson(payload)
-      : cleanContractPayload(payload);
+    const signatures = getContractSignatureDataUrls(payload, isFormData);
+    const baseJsonPayload = isFormData ? formDataToContractJson(payload) : cleanContractPayload(payload);
 
     const saveCandidates: Array<{ url: string; method: 'POST' | 'PATCH'; id?: string; isConf?: boolean }> = [];
 
@@ -5361,12 +5349,6 @@ export const smartDocsService = {
 
       for (let i = 0; i < saveCandidates.length; i++) {
         const candidate = saveCandidates[i];
-        const headers: Record<string, string> = {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json, text/plain, */*',
-          'Content-Type': 'application/json',
-        };
-
         const jsonToSend: Record<string, any> = { ...baseJsonPayload };
         if (candidate.id && !candidate.isConf && candidate.id !== cleanConfId) {
           jsonToSend.contract_id = candidate.id;
@@ -5381,58 +5363,20 @@ export const smartDocsService = {
           jsonToSend.confirmation_id = cleanConfId;
         }
 
-        // Build request body — use multipart/form-data when signatures are data: URLs
-        // to avoid HTTP 413 "Request Entity Too Large" on large base64 strings in JSON.
-        let contractBody: string | FormData;
-        const contractHeaders: Record<string, string> = {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json, text/plain, */*',
-          'Content-Type': 'application/json',
-        };
-
-        if (hasContractSigDataUrls) {
-          const fd = new FormData();
-          for (const [k, v] of Object.entries(jsonToSend)) {
-            if (v === undefined || v === null) continue;
-            if (Array.isArray(v)) {
-              if (k === 'documents_required' || k === 'required_documents' || k === 'documents') {
-                for (const item of v) {
-                  if (item !== undefined && item !== null && String(item).trim() !== '') {
-                    fd.append(`${k}[]`, String(item).trim());
-                  }
-                }
-              } else {
-                fd.append(k, JSON.stringify(v));
-              }
-            } else if (typeof v === 'object' && !(typeof Blob !== 'undefined' && v instanceof Blob)) {
-              fd.append(k, JSON.stringify(v));
-            } else {
-              fd.append(k, String(v));
-            }
-          }
-          for (const [formKey, dataUrl] of Object.entries(sigDataUrlMap)) {
-            const blob = convertDataUrlToBlob(dataUrl);
-            if (blob) {
-              fd.append(formKey, blob, `${formKey}.png`);
-              if (!fd.has(`remove_${formKey}`)) fd.append(`remove_${formKey}`, 'false');
-            }
-          }
-          contractBody = fd;
-          delete contractHeaders['Content-Type']; // Let browser set multipart boundary
-        } else {
-          contractBody = JSON.stringify(jsonToSend);
-        }
-
+        const request = buildContractRequest(jsonToSend, signatures);
         try {
           const response = await customFetch(candidate.url, {
+            ...request,
             method: candidate.method,
             token,
-            headers: contractHeaders,
+            headers: {
+              Accept: 'application/json, text/plain, */*',
+              ...request.headers,
+            },
             params: {
               lang_code: safeLang,
               source: params.source || 'web',
             },
-            body: contractBody,
             cache: 'no-store',
           });
 
@@ -5574,43 +5518,8 @@ export const smartDocsService = {
 
     const directContractId = !isPlaceholder(cleanCandidate) && cleanCandidate !== cleanConfId ? cleanCandidate : '';
 
-    // ── Signature data: URL extraction ─────────────────────────────────────────
-    // Detect base64 data: URL signatures before converting to JSON.
-    // Sending large base64 strings inside JSON causes HTTP 413 "Request Entity Too Large".
-    const SUBMIT_SIG_FIELD_MAP: Record<string, string> = {
-      seller_signature: 'seller_signature',
-      seller_signature_url: 'seller_signature',
-      exporter_signature: 'seller_signature',
-      buyer_signature: 'buyer_signature',
-      buyer_signature_url: 'buyer_signature',
-      importer_signature: 'buyer_signature',
-      broker_signature: 'broker_signature',
-      broker_signature_url: 'broker_signature',
-      sales_broker_signature: 'broker_signature',
-    };
-    const submitSigDataUrlMap: Record<string, string> = {};
-    if (isFormData) {
-      for (const [key, formKey] of Object.entries(SUBMIT_SIG_FIELD_MAP)) {
-        const rawVal = payload.get(key);
-        if (rawVal && typeof rawVal === 'string' && rawVal.trim().startsWith('data:')) {
-          if (!submitSigDataUrlMap[formKey]) submitSigDataUrlMap[formKey] = rawVal.trim();
-        }
-      }
-    } else if (payload && typeof payload === 'object') {
-      for (const [key, formKey] of Object.entries(SUBMIT_SIG_FIELD_MAP)) {
-        const rawVal = payload[key];
-        if (rawVal && typeof rawVal === 'string' && rawVal.trim().startsWith('data:')) {
-          if (!submitSigDataUrlMap[formKey]) submitSigDataUrlMap[formKey] = rawVal.trim();
-        }
-      }
-    }
-    const hasSubmitSigDataUrls = Object.keys(submitSigDataUrlMap).length > 0;
-
-    // Convert any FormData or plain object payload to structured clean contract JSON
-    // (cleanContractPayload now safely strips data: URLs to prevent 413)
-    const baseJsonPayload: Record<string, any> = isFormData
-      ? formDataToContractJson(payload)
-      : cleanContractPayload(payload);
+    const signatures = getContractSignatureDataUrls(payload, isFormData);
+    const baseJsonPayload = isFormData ? formDataToContractJson(payload) : cleanContractPayload(payload);
 
     const candidates: Array<{ url: string; method: 'POST' | 'PATCH'; id?: string; isConf?: boolean }> = [];
 
@@ -5659,12 +5568,6 @@ export const smartDocsService = {
 
       for (let i = 0; i < candidates.length; i++) {
         const candidate = candidates[i];
-        const headers: Record<string, string> = {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json, text/plain, */*',
-          'Content-Type': 'application/json',
-        };
-
         const jsonToSend: Record<string, any> = { ...baseJsonPayload };
         if (candidate.id && !candidate.isConf && candidate.id !== cleanConfId) {
           jsonToSend.contract_id = candidate.id;
@@ -5682,56 +5585,20 @@ export const smartDocsService = {
           jsonToSend.confirmation_id = cleanConfId;
         }
 
-        // Build request body — use multipart/form-data when signatures are data: URLs
-        let submitBody: string | FormData;
-        const submitHeaders: Record<string, string> = {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json, text/plain, */*',
-          'Content-Type': 'application/json',
-        };
-        if (hasSubmitSigDataUrls) {
-          const fd = new FormData();
-          for (const [k, v] of Object.entries(jsonToSend)) {
-            if (v === undefined || v === null) continue;
-            if (Array.isArray(v)) {
-              if (k === 'documents_required' || k === 'required_documents' || k === 'documents') {
-                for (const item of v) {
-                  if (item !== undefined && item !== null && String(item).trim() !== '') {
-                    fd.append(`${k}[]`, String(item).trim());
-                  }
-                }
-              } else {
-                fd.append(k, JSON.stringify(v));
-              }
-            } else if (typeof v === 'object' && !(typeof Blob !== 'undefined' && v instanceof Blob)) {
-              fd.append(k, JSON.stringify(v));
-            } else {
-              fd.append(k, String(v));
-            }
-          }
-          for (const [formKey, dataUrl] of Object.entries(submitSigDataUrlMap)) {
-            const blob = convertDataUrlToBlob(dataUrl);
-            if (blob) {
-              fd.append(formKey, blob, `${formKey}.png`);
-              if (!fd.has(`remove_${formKey}`)) fd.append(`remove_${formKey}`, 'false');
-            }
-          }
-          submitBody = fd;
-          delete submitHeaders['Content-Type'];
-        } else {
-          submitBody = JSON.stringify(jsonToSend);
-        }
-
+        const request = buildContractRequest(jsonToSend, signatures);
         try {
           const response = await customFetch(candidate.url, {
+            ...request,
             method: candidate.method,
             token,
-            headers: submitHeaders,
+            headers: {
+              Accept: 'application/json, text/plain, */*',
+              ...request.headers,
+            },
             params: {
               lang_code: safeLang,
               source: params.source || 'web',
             },
-            body: submitBody,
             cache: 'no-store',
           });
 
@@ -12796,7 +12663,7 @@ export function cleanConfirmationPayload(payload: Record<string, any>): Record<s
   }
 
   if (cleaned.is_partial === false || cleaned.split_count === 0) {
-    delete cleaned.splits;
+    cleaned.splits = [];
     cleaned.partial_breakdown = [];
     delete cleaned.partial_quantities;
     delete cleaned.split_count;
@@ -14293,7 +14160,7 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
   const cleaned: Record<string, any> = {};
 
   for (const [key, value] of Object.entries(payload)) {
-    if (value === undefined) continue;
+    if (value === undefined || key === 'splits' || key === 'partial_breakdown' || key === 'partial_quantities') continue;
     if (value === null) {
       if (
         key === 'seller_signature' ||
@@ -14336,10 +14203,7 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
         }
         continue;
       }
-      // Strip base64 data: URLs from signature fields in JSON payload to prevent HTTP 413
-      // "Request Entity Too Large". Signatures must be sent as multipart binary blobs,
-      // not embedded as large base64 strings in JSON. The saveContractDraft service
-      // handles re-attaching them as FormData blobs before the HTTP request is made.
+      // The request builder attaches each new signature once under its canonical field.
       if (
         trimmed.startsWith('data:') &&
         (key === 'seller_signature' ||
@@ -14357,7 +14221,6 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
           key === 'authorised_signature' ||
           key === 'authority_signature')
       ) {
-        // Skip: data: URL will be attached as binary blob via FormData in the caller
         continue;
       }
       if (
@@ -14379,73 +14242,42 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
     } else if (typeof value === 'boolean') {
       cleaned[key] = value;
     } else if (Array.isArray(value)) {
-      if (value.length > 0) {
-        if (key === 'splits' || key === 'partial_breakdown') {
-          const sCount = cleaned.split_count ? Math.min(Number(cleaned.split_count), 30) : value.length;
-          const targetSlice = value.slice(0, sCount > 0 ? sCount : value.length);
-          const mappedObjects = targetSlice.map((item: any, idx: number) => {
-            if (typeof item === 'object' && item !== null) {
-              const fclNum = parseFloat(String(item.fcl_quantity ?? item.fclQuantity ?? item.quantity ?? '').replace(/[^\d.]/g, '')) || 0;
-              const mtNum = parseFloat(String(item.mt_quantity ?? item.mtQuantity ?? item.quantity ?? '').replace(/[^\d.]/g, '')) || 0;
-              const qtyNum = parseFloat(String(item.quantity ?? '').replace(/[^\d.]/g, '')) || 0;
-              const effNum = fclNum > 0 ? fclNum : (mtNum > 0 ? mtNum : (qtyNum > 0 ? qtyNum : 0));
-              return {
-                split_number: item.split_number ? String(item.split_number).trim() : formatSplitLabel(undefined, idx),
-                fcl_quantity: effNum,
-                mt_quantity: effNum,
-                quantity: effNum,
-              };
-            }
-            const num = parseFloat(String(item).replace(/[^\d.]/g, '')) || 0;
-            return {
-              split_number: formatSplitLabel(undefined, idx),
-              fcl_quantity: num,
-              mt_quantity: num,
-              quantity: num,
-            };
-          });
-          cleaned[key] = mappedObjects;
-        } else if (key === 'partial_quantities') {
-          const sCount = cleaned.split_count ? Math.min(Number(cleaned.split_count), 30) : value.length;
-          const targetSlice = value.slice(0, sCount > 0 ? sCount : value.length);
-          cleaned[key] = targetSlice.map((item: any) => {
-            if (typeof item === 'object' && item !== null) {
-              const raw = item.fcl_quantity ?? item.mt_quantity ?? item.quantity ?? 0;
-              return parseFloat(String(raw).replace(/[^\d.]/g, '')) || 0;
-            }
-            return parseFloat(String(item).replace(/[^\d.]/g, '')) || 0;
-          });
-        } else {
-          cleaned[key] = value;
-        }
-      } else if (key === 'partial_breakdown') {
-        cleaned[key] = [];
-      }
+      if (value.length > 0) cleaned[key] = value;
     } else if (typeof value === 'object') {
       const nested = cleanContractPayload(value);
       if (Object.keys(nested).length > 0) cleaned[key] = nested;
     }
   }
 
-  // Ensure splits and partial_breakdown are in sync as object arrays
-  if (Array.isArray(cleaned.splits) && cleaned.splits.length > 0) {
-    if (!cleaned.partial_breakdown || !Array.isArray(cleaned.partial_breakdown) || cleaned.partial_breakdown.length === 0) {
-      cleaned.partial_breakdown = cleaned.splits;
-    }
-  } else if (Array.isArray(cleaned.partial_breakdown) && cleaned.partial_breakdown.length > 0) {
-    if (!cleaned.splits || !Array.isArray(cleaned.splits) || cleaned.splits.length === 0) {
-      cleaned.splits = cleaned.partial_breakdown;
-    }
-  }
-
-  if (cleaned.is_partial === false || cleaned.split_count === 0) {
-    delete cleaned.splits;
+  const splitCount = Number(cleaned.split_count ?? cleaned.partial_count);
+  const partialAllowed = cleaned.is_partial ?? cleaned.partial_shipment_allowed ?? cleaned.is_partial_allowed;
+  if (partialAllowed === false || partialAllowed === 'false' || splitCount === 0) {
+    cleaned.splits = [];
     cleaned.partial_breakdown = [];
-    delete cleaned.partial_quantities;
     delete cleaned.split_count;
     delete cleaned.partial_count;
-  } else if (!Array.isArray(cleaned.partial_breakdown)) {
-    cleaned.partial_breakdown = [];
+  } else {
+    const source = [payload.splits, payload.partial_breakdown, payload.partial_quantities]
+      .find((rows) => Array.isArray(rows) && rows.length > 0);
+    const limit = splitCount > 0 ? Math.min(splitCount, 30) : 30;
+    const isVessel = /^VESSEL$/i.test(cleaned.ship_by || cleaned.fcl_type || '');
+    const quantityField = isVessel ? 'mt_quantity' : 'fcl_quantity';
+    const breakdown = (source || []).slice(0, limit).filter((item: any) => item != null).map((item: any, index: number) => {
+      const rawQuantity = typeof item === 'object'
+        ? (isVessel
+          ? item.mt_quantity || item.mtQuantity || item.fcl_quantity || item.fclQuantity
+          : item.fcl_quantity || item.fclQuantity || item.mt_quantity || item.mtQuantity) ?? item.quantity
+        : item;
+      return {
+        split_number: item?.split_number ? String(item.split_number).trim() : formatSplitLabel(undefined, index),
+        [quantityField]: parseFloat(String(rawQuantity ?? '').replace(/[^\d.]/g, '')) || 0,
+      };
+    });
+    cleaned.partial_breakdown = breakdown;
+    if (source || Array.isArray(payload.splits)) cleaned.splits = breakdown;
+    if (Array.isArray(payload.partial_quantities) && payload.partial_quantities.length > 0) {
+      cleaned.partial_quantities = breakdown.map((row: Record<string, string | number>) => row[quantityField]);
+    }
   }
 
   if (cleaned.any_advance === false || !cleaned.any_advance) {

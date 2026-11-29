@@ -1667,8 +1667,16 @@ export function ConfirmationDocumentForm({
     }
   }, [countries]);
 
+  // Guard refs to prevent duplicate / infinite fetches
+  const hasFetchedCountriesRef = useRef<boolean>(false);
+  const hasFetchedInstructionsRef = useRef<boolean>(false);
+  const hasFetchedProductsRef = useRef<boolean>(false);
+  const hasFetchedPaymentTermsRef = useRef<boolean>(false);
+  const hasFetchedCurrenciesRef = useRef<boolean>(false);
+
   useEffect(() => {
-    if (!countries || countries.length === 0) {
+    if ((!countries || countries.length === 0) && !hasFetchedCountriesRef.current) {
+      hasFetchedCountriesRef.current = true;
       getSmartDocsCountriesAction({ lang })
         .then((res) => {
           if (res.success && res.countries && res.countries.length > 0) {
@@ -2208,7 +2216,8 @@ export function ConfirmationDocumentForm({
 
   // Client-side self-heal: if both sellers and buyers are empty on mount, fetch via server action
   useEffect(() => {
-    if ((!sellers || sellers.length === 0) && (!buyers || buyers.length === 0)) {
+    if ((!sellers || sellers.length === 0) && (!buyers || buyers.length === 0) && !hasFetchedInstructionsRef.current) {
+      hasFetchedInstructionsRef.current = true;
       setIsLoadingInstructions(true);
       getSmartDocsInstructionsAction({ lang })
         .then((res) => {
@@ -2228,7 +2237,8 @@ export function ConfirmationDocumentForm({
 
   // Client-side self-heal: if products is empty on mount, fetch via server action
   useEffect(() => {
-    if (!products || products.length === 0) {
+    if ((!products || products.length === 0) && !hasFetchedProductsRef.current) {
+      hasFetchedProductsRef.current = true;
       setIsLoadingProducts(true);
       getSmartDocsProductsAction({ lang })
         .then((res) => {
@@ -2635,24 +2645,28 @@ export function ConfirmationDocumentForm({
 
   // Client-side self-heal: fetch payment terms on mount from server API, exactly like ConfirmationForm in old project
   useEffect(() => {
-    setIsLoadingPaymentTerms(true);
-    getSmartDocsPaymentTermsAction({ lang })
-      .then((res) => {
-        if (res.success && Array.isArray(res.paymentTerms) && res.paymentTerms.length > 0) {
-          setInternalPaymentTerms(res.paymentTerms);
-        }
-      })
-      .catch((err) => {
-        console.error('[ConfirmationDocumentForm] Error fetching payment terms:', err);
-      })
-      .finally(() => {
-        setIsLoadingPaymentTerms(false);
-      });
-  }, [lang]);
+    if ((!paymentTerms || paymentTerms.length === 0) && !hasFetchedPaymentTermsRef.current) {
+      hasFetchedPaymentTermsRef.current = true;
+      setIsLoadingPaymentTerms(true);
+      getSmartDocsPaymentTermsAction({ lang })
+        .then((res) => {
+          if (res.success && Array.isArray(res.paymentTerms) && res.paymentTerms.length > 0) {
+            setInternalPaymentTerms(res.paymentTerms);
+          }
+        })
+        .catch((err) => {
+          console.error('[ConfirmationDocumentForm] Error fetching payment terms:', err);
+        })
+        .finally(() => {
+          setIsLoadingPaymentTerms(false);
+        });
+    }
+  }, [paymentTerms, lang]);
 
   // Client-side self-heal: if currencies is empty on mount, fetch via server action
   useEffect(() => {
-    if (!currencies || currencies.length === 0) {
+    if ((!currencies || currencies.length === 0) && !hasFetchedCurrenciesRef.current) {
+      hasFetchedCurrenciesRef.current = true;
       setIsLoadingCurrencies(true);
       getSmartDocsCurrenciesAction({ lang })
         .then((res) => {
@@ -2951,6 +2965,8 @@ export function ConfirmationDocumentForm({
   const specificationRef = useRef(specification);
   specificationRef.current = specification;
 
+  const attemptedProductLookupsRef = useRef(new Set<string>());
+
   const fetchAndApplyProductDetails = useCallback(
     async (targetProdId: string, forceOverwrite = false, forceRefresh = false) => {
       if (!targetProdId || !targetProdId.trim()) return;
@@ -3041,6 +3057,10 @@ export function ConfirmationDocumentForm({
         }
         return;
       }
+
+      const requestKey = JSON.stringify([lang, cleanId]);
+      if (!forceOverwrite && !forceRefresh && attemptedProductLookupsRef.current.has(requestKey)) return;
+      attemptedProductLookupsRef.current.add(requestKey);
 
       if (forceOverwrite) {
         setInternalPackingOptions([]);

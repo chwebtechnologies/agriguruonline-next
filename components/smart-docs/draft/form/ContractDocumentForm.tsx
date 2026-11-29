@@ -1482,7 +1482,7 @@ export function parseInitialIsPartial(data: any): boolean | null {
     data.partial_shipment_allowed ??
     data.is_partial_allowed ??
     data.partial_shipment;
-  return parseNullableBoolean(raw);
+  return parseNullableBoolean(raw) ?? (getInitialSplitRows(data).length > 0 ? true : null);
 }
 
 export function parseInitialIsBroker(data: any): boolean | null {
@@ -1568,6 +1568,11 @@ export function parseInitialAdvanceType(data: any): 'PERCENTAGE' | 'AMOUNT' | nu
   return null;
 }
 
+function getInitialSplitRows(data: any): any[] {
+  return [data.splits, data.contract?.splits, data.split_list, data.partial_breakdown, data.partial_quantities]
+    .find((rows) => Array.isArray(rows) && rows.length > 0) || [];
+}
+
 export function parseInitialSplitCount(data: any): string | number {
   if (!data) return '';
   const countRaw =
@@ -1581,13 +1586,8 @@ export function parseInitialSplitCount(data: any): string | number {
       return Math.min(count, 30);
     }
   }
-  const rawSplits =
-    data.splits ||
-    data.contract?.splits ||
-    data.split_list ||
-    data.partial_breakdown ||
-    data.partial_quantities;
-  if (Array.isArray(rawSplits) && rawSplits.length > 0) {
+  const rawSplits = getInitialSplitRows(data);
+  if (rawSplits.length > 0) {
     return Math.min(rawSplits.length, 30);
   }
   return '';
@@ -1595,14 +1595,9 @@ export function parseInitialSplitCount(data: any): string | number {
 
 export function parseInitialSplits(data: any): ContractSplitItem[] {
   if (!data) return [];
-  const rawSplits =
-    data.splits ||
-    data.contract?.splits ||
-    data.split_list ||
-    data.partial_breakdown ||
-    data.partial_quantities;
+  const rawSplits = getInitialSplitRows(data);
 
-  if (Array.isArray(rawSplits) && rawSplits.length > 0) {
+  if (rawSplits.length > 0) {
     return rawSplits.slice(0, 30).map((item, idx) => {
       if (typeof item === 'object' && item !== null) {
         const qty =
@@ -3754,9 +3749,19 @@ export function ContractDocumentForm({
   // Instructions loading indicator
   const [isLoadingInstructions, setIsLoadingInstructions] = useState<boolean>(false);
 
+  // Guard refs to prevent repeated / infinite fetching of master data
+  const hasFetchedCountriesRef = useRef<boolean>(false);
+  const hasFetchedInstructionsRef = useRef<boolean>(false);
+  const hasFetchedProductsRef = useRef<boolean>(false);
+  const hasFetchedPaymentTermsRef = useRef<boolean>(false);
+  const hasFetchedCurrenciesRef = useRef<boolean>(false);
+  const hasFetchedDocumentListRef = useRef<boolean>(false);
+
   // Countries for product management & port resolution
   const [internalCountries, setInternalCountries] = useState<any[]>([]);
   useEffect(() => {
+    if (hasFetchedCountriesRef.current) return;
+    hasFetchedCountriesRef.current = true;
     getSmartDocsCountriesAction({ lang })
       .then((res) => {
         if (res?.success && Array.isArray(res.countries) && res.countries.length > 0) {
@@ -3837,7 +3842,8 @@ export function ContractDocumentForm({
 
   // Client-side self-heal for options if not passed from parent
   useEffect(() => {
-    if (!sellers || sellers.length === 0 || !buyers || buyers.length === 0) {
+    if ((!sellers || sellers.length === 0 || !buyers || buyers.length === 0) && !hasFetchedInstructionsRef.current) {
+      hasFetchedInstructionsRef.current = true;
       setIsLoadingInstructions(true);
       getSmartDocsInstructionsAction({ lang })
         .then((res) => {
@@ -3852,7 +3858,8 @@ export function ContractDocumentForm({
   }, [sellers, buyers, lang]);
 
   useEffect(() => {
-    if (!products || products.length === 0) {
+    if ((!products || products.length === 0) && !hasFetchedProductsRef.current) {
+      hasFetchedProductsRef.current = true;
       setIsLoadingProducts(true);
       getSmartDocsProductsAction({ lang })
         .then((res) => {
@@ -3866,19 +3873,23 @@ export function ContractDocumentForm({
   }, [products, lang]);
 
   useEffect(() => {
-    setIsLoadingPaymentTerms(true);
-    getSmartDocsPaymentTermsAction({ lang })
-      .then((res) => {
-        if (res?.success && Array.isArray(res.paymentTerms) && res.paymentTerms.length > 0) {
-          setInternalPaymentTerms(res.paymentTerms);
-        }
-      })
-      .catch((err) => console.error('[ContractDocumentForm] Error fetching payment terms:', err))
-      .finally(() => setIsLoadingPaymentTerms(false));
-  }, [lang]);
+    if ((!paymentTerms || paymentTerms.length === 0) && !hasFetchedPaymentTermsRef.current) {
+      hasFetchedPaymentTermsRef.current = true;
+      setIsLoadingPaymentTerms(true);
+      getSmartDocsPaymentTermsAction({ lang })
+        .then((res) => {
+          if (res?.success && Array.isArray(res.paymentTerms) && res.paymentTerms.length > 0) {
+            setInternalPaymentTerms(res.paymentTerms);
+          }
+        })
+        .catch((err) => console.error('[ContractDocumentForm] Error fetching payment terms:', err))
+        .finally(() => setIsLoadingPaymentTerms(false));
+    }
+  }, [paymentTerms, lang]);
 
   useEffect(() => {
-    if (!currencies || currencies.length === 0 || currencies === DEFAULT_CURRENCIES) {
+    if ((!currencies || currencies.length === 0) && !hasFetchedCurrenciesRef.current) {
+      hasFetchedCurrenciesRef.current = true;
       setIsLoadingCurrencies(true);
       getSmartDocsCurrenciesAction({ lang })
         .then((res) => {
@@ -3917,7 +3928,8 @@ export function ContractDocumentForm({
   }, [documentsList, initialData]);
 
   useEffect(() => {
-    if (!documentsList || documentsList.length === 0) {
+    if ((!documentsList || documentsList.length === 0) && !hasFetchedDocumentListRef.current) {
+      hasFetchedDocumentListRef.current = true;
       getSmartDocsDocumentListAction({ lang })
         .then((res) => {
           if (res?.success && res.documents && res.documents.length > 0) {
@@ -4912,6 +4924,8 @@ export function ContractDocumentForm({
   const specificationRef = useRef(specification);
   specificationRef.current = specification;
 
+  const attemptedProductLookupsRef = useRef(new Set<string>());
+
   const fetchAndApplyProductDetails = useCallback(
     async (targetProdId: string, forceOverwrite = false, forceRefresh = false) => {
       if (!targetProdId || !targetProdId.trim()) return;
@@ -4947,6 +4961,10 @@ export function ContractDocumentForm({
         }
         return;
       }
+
+      const requestKey = JSON.stringify([lang, cleanId]);
+      if (!forceOverwrite && !forceRefresh && attemptedProductLookupsRef.current.has(requestKey)) return;
+      attemptedProductLookupsRef.current.add(requestKey);
 
       if (currentProductIdRef.current && currentProductIdRef.current !== cleanId) {
         setInternalPackingOptions([]);
@@ -6295,7 +6313,8 @@ export function ContractDocumentForm({
       const sCount = splitCount ? Math.min(Number(splitCount), 30) : splits.length;
       formData.append('split_count', String(sCount || 0));
 
-      const cleanSplitsArr: any[] = [];
+      const isVessel = !isFcl;
+      const quantityField = isVessel ? 'mt_quantity' : 'fcl_quantity';
       const safeSplits = splits.slice(0, sCount > 0 ? sCount : splits.length);
       safeSplits.forEach((s, idx) => {
         const splitLetter = formatSplitNumber(s.split_number, idx);
@@ -6304,30 +6323,11 @@ export function ContractDocumentForm({
             ? s.fcl_quantity
             : (s.mt_quantity !== undefined && s.mt_quantity !== null && s.mt_quantity !== '' ? s.mt_quantity : '');
         const numVal = parseFloat(String(rawQty).replace(/[^\d.]/g, '')) || 0;
-        const qtyVal = numVal > 0 ? String(numVal) : (String(rawQty).trim() || '0');
+        const qtyVal = String(numVal);
 
         formData.append(`splits[${idx}][split_number]`, splitLetter);
-        formData.append(`splits[${idx}][fcl_quantity]`, qtyVal);
-        formData.append(`splits[${idx}][mt_quantity]`, qtyVal);
-        formData.append(`splits[${idx}][quantity]`, qtyVal);
-
-        formData.append(`partial_breakdown[${idx}][split_number]`, splitLetter);
-        formData.append(`partial_breakdown[${idx}][fcl_quantity]`, qtyVal);
-        formData.append(`partial_breakdown[${idx}][mt_quantity]`, qtyVal);
-        formData.append(`partial_breakdown[${idx}][quantity]`, qtyVal);
-
-        cleanSplitsArr.push({
-          split_number: splitLetter,
-          fcl_quantity: numVal > 0 ? numVal : (Number(qtyVal) || 0),
-          mt_quantity: numVal > 0 ? numVal : (Number(qtyVal) || 0),
-          quantity: numVal > 0 ? numVal : (Number(qtyVal) || 0),
-        });
+        formData.append(`splits[${idx}][${quantityField}]`, qtyVal);
       });
-      formData.append('splits', JSON.stringify(cleanSplitsArr));
-      formData.append('partial_breakdown', JSON.stringify(cleanSplitsArr));
-    } else {
-      formData.append('split_count', '0');
-      formData.append('partial_breakdown', JSON.stringify([]));
     }
 
     // Transport & Advance
@@ -6556,6 +6556,15 @@ export function ContractDocumentForm({
     else if (/^cnf\b/i.test(cleanInco) || /^c&f\b/i.test(cleanInco)) cleanInco = 'CNF';
     else if (/^cif\b/i.test(cleanInco)) cleanInco = 'CIF';
 
+    const partialRows = isPartialAllowed
+      ? splits.slice(0, splitCount ? Math.min(Number(splitCount), 30) : 30)
+      : [];
+    const quantityField = isFcl ? 'fcl_quantity' : 'mt_quantity';
+    const breakdown = partialRows.map((row, index) => ({
+      split_number: formatSplitNumber(row.split_number, index),
+      [quantityField]: parseFloat(String(row.fcl_quantity || row.mt_quantity || '').replace(/[^\d.]/g, '')) || 0,
+    }));
+
     return {
       id: effectiveContractId,
       contract_id: effectiveContractId,
@@ -6608,50 +6617,11 @@ export function ContractDocumentForm({
       is_partial: isPartialAllowed,
       partial_shipment_allowed: isPartialAllowed,
       is_partial_allowed: isPartialAllowed,
-      split_count: isPartialAllowed && splitCount ? Math.min(Number(splitCount), 30) : (isPartialAllowed === false ? 0 : null),
+      split_count: isPartialAllowed && splitCount ? Math.min(Number(splitCount), 30) : undefined,
       partial_count: isPartialAllowed && splitCount ? Math.min(Number(splitCount), 30) : undefined,
-      splits:
-        isPartialAllowed && splits.length > 0
-          ? splits.slice(0, splitCount ? Math.min(Number(splitCount), 30) : splits.length).map((s, idx) => {
-              const rawQty =
-                s.fcl_quantity !== '' && s.fcl_quantity !== null && s.fcl_quantity !== undefined
-                  ? s.fcl_quantity
-                  : (s.mt_quantity || '');
-              const qtyNum = parseFloat(String(rawQty).replace(/[^\d.]/g, '')) || 0;
-              return {
-                split_number: formatSplitNumber(s.split_number, idx),
-                fcl_quantity: qtyNum,
-                mt_quantity: qtyNum,
-                quantity: qtyNum,
-              };
-            })
-          : [],
-      partial_breakdown:
-        isPartialAllowed && splits.length > 0
-          ? splits.slice(0, splitCount ? Math.min(Number(splitCount), 30) : splits.length).map((s, idx) => {
-              const rawQty =
-                s.fcl_quantity !== '' && s.fcl_quantity !== null && s.fcl_quantity !== undefined
-                  ? s.fcl_quantity
-                  : (s.mt_quantity || '');
-              const qtyNum = parseFloat(String(rawQty).replace(/[^\d.]/g, '')) || 0;
-              return {
-                split_number: formatSplitNumber(s.split_number, idx),
-                fcl_quantity: qtyNum,
-                mt_quantity: qtyNum,
-                quantity: qtyNum,
-              };
-            })
-          : [],
-      partial_quantities:
-        isPartialAllowed && splits.length > 0
-          ? splits.slice(0, splitCount ? Math.min(Number(splitCount), 30) : splits.length).map((s) => {
-              const rawQty =
-                s.fcl_quantity !== '' && s.fcl_quantity !== null && s.fcl_quantity !== undefined
-                  ? s.fcl_quantity
-                  : (s.mt_quantity || '');
-              return parseFloat(String(rawQty).replace(/[^\d.]/g, '')) || 0;
-            })
-          : undefined,
+      splits: breakdown,
+      partial_breakdown: breakdown,
+      partial_quantities: breakdown.length ? breakdown.map((row) => row[quantityField]) : undefined,
       transhipment: Boolean(isTranshipmentAllowed),
       transhipment_allowed: isTranshipmentAllowed !== null ? isTranshipmentAllowed : undefined,
       transit_clause: Boolean(isTransitClauseAllowed),

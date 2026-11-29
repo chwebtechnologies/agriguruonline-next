@@ -2744,6 +2744,11 @@ export function ProformaDocumentForm({
 
   // Fetch seller bank accounts from /dms-fields/bank-details/:sellerId
   // User Requirement: "is me seller_details ki instruction_id pass karni hai make sure properly karna isko.."
+  const bankRequestRef = useRef<{
+    key: string;
+    pending: ReturnType<typeof getSellerBankDetailsAction>;
+  } | null>(null);
+
   useEffect(() => {
     const effectiveInstructionId =
       sellerInstructionId ||
@@ -2793,7 +2798,15 @@ export function ProformaDocumentForm({
     let isSubscribed = true;
     setIsLoadingBankAccounts(true);
 
-    getSellerBankDetailsAction(effectiveInstructionId, { lang, source: 'web' })
+    const requestKey = JSON.stringify([lang, effectiveInstructionId]);
+    if (bankRequestRef.current?.key !== requestKey) {
+      bankRequestRef.current = {
+        key: requestKey,
+        pending: getSellerBankDetailsAction(effectiveInstructionId, { lang, source: 'web' }),
+      };
+    }
+
+    bankRequestRef.current.pending
       .then((res) => {
         if (!isSubscribed) return;
         const items = res?.data?.items || [];
