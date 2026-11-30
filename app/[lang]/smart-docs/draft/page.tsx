@@ -936,8 +936,8 @@ async function DraftPageDataLoader({
       !initialBillOfLadingData && (billOfLadingId || (isBillOfLadingRequested ? draftId : ''))
         ? smartDocsService.getBillOfLading(billOfLadingId || draftId, { lang, source: 'web' }, token).catch(() => null)
         : Promise.resolve(null),
-      !initialCustomInvoiceData && (customInvoiceId || (isCustomInvoiceRequested ? draftId : ''))
-        ? smartDocsService.getCustomInvoice(customInvoiceId || draftId, { lang, source: 'web' }, token).catch(() => null)
+      !initialCustomInvoiceData && (customInvoiceId || (isCustomInvoiceRequested && (confId || draftId)))
+        ? smartDocsService.getCustomInvoice(customInvoiceId || draftId, { lang, source: 'web', confirmationId: confId }, token).catch(() => null)
         : Promise.resolve(null),
       !initialCommercialInvoiceData && (commercialInvoiceId || (isCommercialInvoiceRequested ? draftId : ''))
         ? smartDocsService.getCommercialInvoice(commercialInvoiceId || draftId, { lang, source: 'web' }, token).catch(() => null)

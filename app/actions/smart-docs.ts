@@ -3911,7 +3911,8 @@ export interface GetCustomInvoiceActionResult {
 
 export async function getCustomInvoiceAction(
   id: string,
-  lang: string = "en"
+  lang: string = "en",
+  confirmationId?: string
 ): Promise<GetCustomInvoiceActionResult> {
   try {
     if (!id || !String(id).trim()) {
@@ -3938,6 +3939,7 @@ export async function getCustomInvoiceAction(
       {
         lang: safeLang,
         source: "web",
+        confirmationId,
       },
       token
     );

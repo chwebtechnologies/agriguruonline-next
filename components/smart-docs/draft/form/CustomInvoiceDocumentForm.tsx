@@ -34,6 +34,7 @@ import {
   getStepSelfId,
   extractStepRedirectId,
   extractLinkedCustomInvoiceId,
+  getSavedCustomInvoiceData,
   getWorkflowSubmitButtonInfo,
   getWorkflowSubmitToastMessage,
   isPlaceholder,
@@ -1982,6 +1983,13 @@ export function CustomInvoiceDocumentForm({
     return calculatedFobAmount + calculatedFreightAmount + calculatedInsuranceAmount + calculatedCommissionAmount;
   }, [calculatedFobAmount, calculatedFreightAmount, calculatedInsuranceAmount, calculatedCommissionAmount]);
 
+  const hasBreakdownRates = Boolean(
+    fobRate.trim() || commissionRate.trim() ||
+    (includesFreight && freightRate.trim()) || (isCifTerm && insuranceRate.trim())
+  );
+  const breakdownDifferenceInCents = Math.round(calculatedRateTotal * 100) - Math.round(totalAmount * 100);
+  const showBreakdownDifference = hasBreakdownRates && breakdownWeight > 0 && totalAmount > 0 && breakdownDifferenceInCents !== 0;
+
   // Bag Quantity, Rate Per Bag, and Accounting Match Calculations
   const bagQuantityNum = useMemo(() => {
     const candidates = [
@@ -2165,11 +2173,11 @@ export function CustomInvoiceDocumentForm({
       seller_signature_label: authoritySignatureTitle.trim(),
       bank_details_id: selectedBankId,
       gross_weight: grossWeight.trim(),
-      fob_rate: fobRate.trim(),
-      freight_rate: includesFreight ? freightRate.trim() : undefined,
-      insurance_rate: isCifTerm ? insuranceRate.trim() : undefined,
-      commission_rate: commissionRate.trim(),
-      price_per_bag: ratePerBag.trim(),
+      fob_rate: fobRate.trim() || undefined,
+      freight_rate: includesFreight ? freightRate.trim() || undefined : undefined,
+      insurance_rate: isCifTerm ? insuranceRate.trim() || undefined : undefined,
+      commission_rate: commissionRate.trim() || undefined,
+      price_per_bag: ratePerBag.trim() || undefined,
       disclaimer: disclaimer.trim(),
       comment_label: notesTitle.trim(),
       comment_value: notesComment.trim(),
@@ -2236,24 +2244,18 @@ export function CustomInvoiceDocumentForm({
         return null;
       }
 
-      const id = sanitizeDocId(result.id) || cleanSelfId;
+      const id = sanitizeDocId(result.id);
       if (id) {
         setDraftId(id);
         lastLoadedDocIdRef.current = id;
       }
-      const savedFields = Object.fromEntries([...payload].filter(([key, value]) =>
-        key !== 'seller_signature' && typeof value === 'string'
-      ));
-      const data = result.data?.custom_invoice ?? result.data?.customInvoice ?? result.data ?? {};
-      const signature = data.seller_signature ?? data.seller_signature_url ??
-        (normalizeSignaturePayload(stampImageUrl) || stampImageUrl);
+      const data = getSavedCustomInvoiceData(payload, result.data);
+      const signature = data.seller_signature ?? (normalizeSignaturePayload(stampImageUrl) || stampImageUrl);
       if (signature !== stampImageUrl) setStampImageUrl(signature ? formatSignatureUrl(signature) : '');
       onSaveSuccess?.(id, {
-        ...savedFields,
-        bank_details: bankAccountDetails,
         ...data,
+        bank_details: bankAccountDetails,
         seller_signature: signature,
-        _is_custom_invoice_loaded: true,
       });
       if (!onSaveSuccess && id && onUpdateSteps && steps) {
         onUpdateSteps(steps.map((step) => isCustomInvoiceStep(step)
@@ -2276,7 +2278,7 @@ export function CustomInvoiceDocumentForm({
     if (result) toast.success(result.message || 'Custom invoice saved as draft!');
   };
 
-  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(cleanSelfId));
+  const canSubmit = docStatus !== 'COMPLETED' || hasDraftChanges;
 
   const handleSubmit = async () => {
     if (!canSubmit || busy || readOnly || !validateInvoice(true)) return;
@@ -2306,7 +2308,7 @@ export function CustomInvoiceDocumentForm({
       setDocStatus('COMPLETED');
       markDraftSaved();
       if (!onSubmitInvoice) {
-        onSaveSuccess?.(result.id || cleanSelfId, result.data);
+        onSaveSuccess?.(result.id || cleanSelfId, getSavedCustomInvoiceData(payload, result.data));
         if (nextStep) onSelectStep?.(nextStep);
       }
       toast.success(getWorkflowSubmitToastMessage({
@@ -2322,7 +2324,7 @@ export function CustomInvoiceDocumentForm({
 
   const [previewId, setPreviewId] = useState('');
   const linkedPreviewId = isPlaceholder(confirmationId) ? '' : confirmationId || '';
-  const pdfCandidateIds = useMemo(() => linkedPreviewId ? [linkedPreviewId] : [], [linkedPreviewId]);
+  const previewCandidateIds = useMemo(() => previewId ? [previewId] : [], [previewId]);
 
   const ensureInvoiceForPdf = async () => {
     const id = cleanSelfId || linkedPreviewId;
@@ -2350,8 +2352,8 @@ export function CustomInvoiceDocumentForm({
       if (!id) return;
       const result = await downloadDocPdfAction({
         prefix: 'custom_invoice',
-        id,
-        candidateIds: pdfCandidateIds,
+        id: linkedPreviewId || id,
+        candidateIds: [id],
         lang,
       });
       if (result.success) {
@@ -3188,7 +3190,14 @@ export function CustomInvoiceDocumentForm({
                             <td className="py-2.5 px-3 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
                               Total
                             </td>
-                            <td className="py-2.5 px-3"></td>
+                            <td className="py-2.5 px-3">
+                              {showBreakdownDifference && (
+                                <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                                  {currencySymbol} {formatCurrencyAmount(Math.abs(breakdownDifferenceInCents) / 100, 2, currency)}{' '}
+                                  {breakdownDifferenceInCents < 0 ? 'below' : 'above'} the invoice total
+                                </span>
+                              )}
+                            </td>
                             <td className="py-2.5 px-3 font-semibold text-[13px] sm:text-[14px] text-foreground text-right tabular-nums">
                               {currencySymbol} {formatCurrencyAmount(calculatedRateTotal, 2, currency)}
                             </td>
@@ -3486,6 +3495,7 @@ export function CustomInvoiceDocumentForm({
             <button
               type="button"
               disabled={busy || readOnly || !hasDraftChanges}
+              data-draft-action="draft"
               onClick={handleSaveDraft}
               title={!hasDraftChanges ? 'No changes to save as draft' : undefined}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-md text-xs font-semibold border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary active:scale-[0.98] transition-all duration-150 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20 animate-in fade-in"
@@ -3507,6 +3517,7 @@ export function CustomInvoiceDocumentForm({
           <button
             type="button"
             disabled={busy || readOnly || !canSubmit}
+            data-draft-action="submit"
             onClick={handleSubmit}
             title={
               !canSubmit ? (docStatus === 'COMPLETED' ? 'Custom Invoice already submitted' : 'No changes to submit') : undefined
@@ -3566,8 +3577,8 @@ export function CustomInvoiceDocumentForm({
         isOpen={isPrintPreviewOpen}
         onClose={() => setIsPrintPreviewOpen(false)}
         prefix="custom_invoice"
-        docId={previewId}
-        candidateIds={pdfCandidateIds}
+        docId={linkedPreviewId || previewId}
+        candidateIds={previewCandidateIds}
         docNumber={invoiceNumber || draftId || cleanSelfId || ''}
         lang={lang}
         dict={dict}

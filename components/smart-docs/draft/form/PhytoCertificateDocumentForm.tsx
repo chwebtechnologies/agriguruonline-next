@@ -200,6 +200,31 @@ function resolveString(val: any, fallback = ''): string {
 }
 
 /**
+ * Format date to DD/MM/YYYY matching screenshot (e.g. 18/11/2026).
+ */
+export function formatDisplayDate(raw: any): string {
+  if (!raw) return '-';
+  const str = String(raw).trim();
+  if (!str) return '-';
+  const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    return `${d}/${m}/${y}`;
+  }
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(str)) {
+    return str;
+  }
+  const d = new Date(str);
+  if (!isNaN(d.getTime())) {
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = d.getFullYear();
+    return `${day}/${month}/${year}`;
+  }
+  return str;
+}
+
+/**
  * Formats FCL type to display without underscores (e.g. FCL_20_FT -> FCL 20 FT).
  */
 function formatFclType(val: any): string {
@@ -227,6 +252,17 @@ function resolveTransitClause(val: any): string {
     if (cand) return resolveTransitClause(cand);
   }
   return '-';
+}
+
+function formatTransitClause(transitClause: string, data: any): string {
+  if (!/^(yes|true|1)$/i.test(transitClause)) return transitClause;
+
+  const value = resolveString(data?.transit_clause_value ?? data?.transitClauseValue);
+  if (!value) return '-';
+
+  const country = data?.transit_clause_country ?? data?.transitClauseCountry;
+  const countryName = resolveString(country?.name);
+  return countryName ? `${value} (${countryName})` : value;
 }
 
 export function PhytoCertificateDocumentForm({
@@ -986,7 +1022,7 @@ export function PhytoCertificateDocumentForm({
   const docStatus = ownDocumentId && ownDocumentId === submittedDocumentId
     ? 'COMPLETED'
     : loadedDocStatus;
-  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(ownDocumentId));
+  const canSubmit = docStatus !== 'COMPLETED' || hasDraftChanges;
 
   const handleSubmit = async () => {
     if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
@@ -1528,7 +1564,8 @@ export function PhytoCertificateDocumentForm({
             </div>
             <div className="flex-1 p-2.5 sm:p-3 flex items-center min-w-0">
               <span className="font-normal text-[14px] text-foreground tracking-wide select-all">
-                {resolveString(preCarriageBy, '-')}
+                {/* {resolveString(preCarriageBy, '-')} */}
+                BY SEA
               </span>
             </div>
           </div>
@@ -1556,7 +1593,7 @@ export function PhytoCertificateDocumentForm({
             </div>
             <div className="flex-1 p-2.5 sm:p-3 flex items-center min-w-0">
               <span className="font-normal text-[14px] text-foreground tracking-wide select-all">
-                {resolveString(invoiceDate, '-')}
+                {formatDisplayDate(invoiceDate)}
               </span>
             </div>
           </div>
@@ -1626,7 +1663,7 @@ export function PhytoCertificateDocumentForm({
             </div>
             <div className="flex-1 p-2.5 sm:p-3 flex items-center min-w-0">
               <span className="font-normal text-[14px] text-foreground tracking-wide select-all">
-                {resolveTransitClause(transitClause)}
+                {formatTransitClause(transitClause, initialData)}
               </span>
             </div>
           </div>
@@ -1754,6 +1791,7 @@ export function PhytoCertificateDocumentForm({
             <button
               type="button"
               disabled={isSavingDraft || isSubmitting || readOnly || !hasDraftChanges}
+              data-draft-action="draft"
               onClick={handleSaveDraft}
               title={!hasDraftChanges ? 'No changes to save as draft' : undefined}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-md text-xs font-semibold border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary active:scale-[0.98] transition-all duration-150 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20 animate-in fade-in"
@@ -1777,6 +1815,7 @@ export function PhytoCertificateDocumentForm({
               readOnly ||
               !canSubmit
             }
+            data-draft-action="submit"
             onClick={handleSubmit}
             title={
               !canSubmit ? (docStatus === 'COMPLETED' ? 'Phyto Certificate already submitted' : 'No changes to submit') : undefined

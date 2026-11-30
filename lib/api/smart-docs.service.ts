@@ -1274,6 +1274,18 @@ const customInvoiceFields = {
   gross_weight: [],
 };
 
+const customInvoiceOptionalRateFields = new Set([
+  'fob_rate',
+  'freight_rate',
+  'insurance_rate',
+  'commission_rate',
+  'price_per_bag',
+]);
+
+function isCustomInvoiceMissing(message: unknown): boolean {
+  return /^(?:resource not found|(?:custom )?invoice (?:not found|does not exist))[.!]?$/i.test(String(message ?? '').trim());
+}
+
 async function mutateCustomInvoice(
   operation: 'save' | 'submit',
   payload: CustomInvoicePayload,
@@ -1302,25 +1314,37 @@ async function mutateCustomInvoice(
         if (!signature) return { success: false, message: 'Invalid seller signature image' };
         fields.set(key, signature, 'seller_signature.png');
       } else {
-        fields.set(key, String(value).trim());
+        const trimmed = String(value).trim();
+        if (trimmed === '' && customInvoiceOptionalRateFields.has(key)) continue;
+        fields.set(key, trimmed);
       }
     }
   }
 
   const base = getSmartDocsApiUrl();
   const endpoint = `${base}/custom-invoice/${operation}`;
-  const scopedIds = [...new Set([ownId, confirmationId].filter((id): id is string => Boolean(id) && !isPlaceholder(id)))];
-  const candidates = scopedIds.map((id) => ({ method: 'PATCH', url: `${endpoint}/${encodeURIComponent(id)}`, id }));
-  const linkedFields = new FormData();
-  fields.forEach((value, key) => linkedFields.set(key, value));
+  const linkedIds = [...new Set(parentIds.filter((id) => !isPlaceholder(id)))];
+  const scopedCandidates = (id: string, methods: Array<'PATCH' | 'POST'>) =>
+    methods.map((method) => ({ method, url: `${endpoint}/${encodeURIComponent(id)}`, id }));
+  const unscopedCandidates = [
+    { method: 'POST', url: endpoint, id: '' },
+    { method: 'PATCH', url: endpoint, id: '' },
+  ];
+  const candidates = [
+    ...(ownId ? scopedCandidates(ownId, ['PATCH', 'POST']) : []),
+    ...(!ownId && linkedIds.length ? unscopedCandidates : []),
+    ...linkedIds.flatMap((id) => scopedCandidates(id, ['PATCH', 'POST'])),
+    ...(ownId ? unscopedCandidates : []),
+  ];
   parentKeys.forEach((key, index) => {
     const id = parentIds[index];
-    if (!isPlaceholder(id)) linkedFields.set(key, id);
+    if (!isPlaceholder(id)) fields.set(key, id);
   });
-  if (ownId) linkedFields.set('custom_invoice_id', ownId);
-
-  if (ownId || parentIds.some((id) => !isPlaceholder(id))) {
-    candidates.push({ method: 'POST', url: endpoint, id: '' }, { method: 'PATCH', url: endpoint, id: '' });
+  const invoiceFields = new FormData();
+  fields.forEach((value, key) => invoiceFields.set(key, value));
+  if (ownId) {
+    invoiceFields.set('custom_invoice_id', ownId);
+    invoiceFields.set('id', ownId);
   }
 
   let result: {
@@ -1332,12 +1356,16 @@ async function mutateCustomInvoice(
     error_fields?: unknown;
     raw?: unknown;
   } = { success: false, message: fallback };
+  let missingResult: typeof result | undefined;
+  let ownIdMissing = false;
   for (const candidate of candidates) {
+    if (ownIdMissing && (candidate.id === ownId || linkedIds.length === 0)) continue;
+    const useOwnId = ownId && !ownIdMissing && (!candidate.id || candidate.id === ownId);
     const response = await customFetch(candidate.url, {
       method: candidate.method,
       token,
       params: { lang_code: getSafeLang(params.lang || 'en'), source: params.source || 'web' },
-      body: candidate.id ? fields : linkedFields,
+      body: useOwnId ? invoiceFields : fields,
       retryTransientErrors: false,
       cache: 'no-store',
     });
@@ -1354,27 +1382,37 @@ async function mutateCustomInvoice(
     const errorFields = json?.error_fields ?? data?.error_fields;
     const status = Number(json?.statusCode ?? json?.status);
     const nextDoc = data?.next_doc ?? json?.next_doc;
-    const returnedId = sanitizeDocId(
-      data?.custom_invoice_id ?? data?.custom_invoice?.id ?? data?.customInvoice?.id ??
-      data?.invoice_id ?? data?.id ?? data?._id ?? json?.custom_invoice_id ?? json?.id
-    );
+    const returnedId = [
+      extractCustomInvoiceData(json)?.id,
+      data?.custom_invoice_id,
+      data?.invoice_id,
+      json?.custom_invoice_id,
+      json?.invoice_id,
+      json?.id,
+    ]
+      .map(sanitizeDocId)
+      .find((id) => !isPlaceholder(id) && !parentIds.includes(id));
     const hasErrors = Boolean(errors && Object.keys(errors).length) ||
       Boolean(errorFields && Object.keys(errorFields).length);
+    const reason = json?.message || json?.error?.message || json?.error || data?.message || data?.error || raw;
+    const invoiceMissing = isCustomInvoiceMissing(reason);
     const failed = [false, 0, '0', 'false'].includes(json?.success) ||
       [false, 0, '0', 'false', 'error', 'failed'].includes(json?.status) ||
-      status >= 400 || json?.error || hasErrors;
+      status >= 400 || json?.error || hasErrors || invoiceMissing;
     const confirmed = [true, 1, '1', 'true', 'success'].includes(json?.success) ||
-      [true, 'true', 'success'].includes(json?.status) || (status >= 200 && status < 300) ||
+      [true, 1, '1', 'true', 'success'].includes(json?.status) || (status >= 200 && status < 300) ||
       Boolean(returnedId || nextDoc) || response.status === 204;
 
     if (response.ok && !failed && confirmed) {
-      const id = !isPlaceholder(returnedId) && !parentIds.includes(returnedId)
-        ? returnedId
-        : ownId;
+      let id = returnedId || (useOwnId ? ownId : undefined);
+      if (!id && !isPlaceholder(confirmationId)) {
+        const invoice = extractCustomInvoiceData(await smartDocsService.getCustomInvoice(confirmationId, params, token));
+        const loadedId = sanitizeDocId(invoice?.id);
+        if (!isPlaceholder(loadedId) && !parentIds.includes(loadedId)) id = loadedId;
+      }
       return { success: true as const, id, data, message: json?.message, next_doc: nextDoc, raw: json };
     }
 
-    const reason = json?.message ?? json?.error ?? raw;
     result = {
       success: false,
       status: response.ok && status >= 400 ? status : response.status,
@@ -1386,12 +1424,14 @@ async function mutateCustomInvoice(
     };
     const routeMissing = response.status === 405 ||
       (response.status === 404 && /\bCannot (POST|PATCH)\b/i.test(String(reason)));
-    const invoiceMissing = candidate.id === ownId && Boolean(confirmationId && candidate.id !== confirmationId) &&
-      (response.status === 404 || (response.ok && failed)) &&
-      /^(resource not found|custom invoice not found|custom invoice does not exist)[.!]?$/i.test(String(reason).trim());
-    if (hasErrors || (!routeMissing && !invoiceMissing)) return result;
+    const recordMissing = invoiceMissing && (response.ok || [400, 404].includes(response.status));
+    if (hasErrors || (!routeMissing && !recordMissing)) return result;
+    if (recordMissing) {
+      missingResult = result;
+      if (useOwnId && candidate.id === ownId) ownIdMissing = true;
+    }
   }
-  return result;
+  return missingResult ?? result;
 }
 
 export const smartDocsService = {
@@ -6844,20 +6884,25 @@ export const smartDocsService = {
    */
   getCustomInvoice: async (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: { lang?: string; source?: string; confirmationId?: string } = {},
     token: string
   ): Promise<any | null> => {
-    const cleanId = sanitizeDocId(id);
-    if (!token || isPlaceholder(cleanId)) return null;
+    if (!token) return null;
     const base = getSmartDocsApiUrl();
     const options = {
       token,
       params: { lang_code: getSafeLang(params.lang || 'en'), source: params.source || 'web' },
       cache: 'no-store' as const,
     };
-    const encodedId = encodeURIComponent(cleanId);
-    return await customFetchJSON<any>(`${base}/custom-invoice/${encodedId}`, options) ??
-      await customFetchJSON<any>(`${base}/custom-invoices/${encodedId}`, options);
+    const ids = new Set([id, params.confirmationId].map(sanitizeDocId).filter((value) => !isPlaceholder(value)));
+    for (const candidate of ids) {
+      const encodedId = encodeURIComponent(candidate);
+      for (const route of ['custom-invoice', 'custom-invoices']) {
+        const invoice = await customFetchJSON<any>(`${base}/${route}/${encodedId}`, options);
+        if (extractCustomInvoiceData(invoice)) return invoice;
+      }
+    }
+    return null;
   },
 
   saveCustomInvoiceDraft: (
@@ -15052,12 +15097,13 @@ export function extractLinkedCustomInvoiceId(data: any): string {
   return '';
 }
 
-export function extractCustomInvoiceData(data: any): any {
+export function extractCustomInvoiceData(data: any, allowPartial = false): any {
   if (!data || typeof data !== 'object') return null;
   if (
     [false, 0, '0', 'false'].includes(data.success) ||
     [false, 0, '0', 'false', 'error', 'failed'].includes(data.status) ||
-    Number(data.statusCode ?? data.status) >= 400 || data.error
+    Number(data.statusCode ?? data.status) >= 400 || data.error ||
+    isCustomInvoiceMissing(data.message) || isCustomInvoiceMissing(data.data?.message)
   ) {
     return null;
   }
@@ -15155,12 +15201,28 @@ export function extractCustomInvoiceData(data: any): any {
     ((merged.id || merged._id) && (merged.invoice_number || merged.goods_description || merged.total_value || merged.contract_number || merged.contract_no)) ||
     (d && (d.invoice_number || d.goods_description || d.id || d._id || d.contract_number || d.contract_no))
   );
-  if (!hasCustomMarkers) {
+  if (!hasCustomMarkers && !(allowPartial && Object.keys(customInvoiceFields).some((key) => Object.hasOwn(merged, key)))) {
     return null;
   }
 
   merged._is_custom_invoice_loaded = true;
   return merged;
+}
+
+export function getSavedCustomInvoiceData(payload: FormData, responseData: unknown) {
+  const data = extractCustomInvoiceData(responseData, true) || {};
+  if (!data.id) delete data.id;
+  const savedFields: Record<string, string> = {};
+  // A successful mutation can still return a partial or older invoice record.
+  // Keep the submitted values for fields sent by the form, including explicit clears.
+  for (const key of Object.keys(customInvoiceFields)) {
+    if (key === 'remove_seller_signature') continue;
+    const value = payload.get(key);
+    if (typeof value === 'string') savedFields[key] = value;
+  }
+  if (payload.get('remove_seller_signature') === 'true') savedFields.seller_signature = '';
+
+  return { ...data, ...savedFields, _is_custom_invoice_loaded: true };
 }
 
 export function isCompleteCustomInvoiceData(data: any): boolean {

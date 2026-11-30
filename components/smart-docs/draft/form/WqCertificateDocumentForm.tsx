@@ -1054,7 +1054,7 @@ export function WqCertificateDocumentForm({
   const docStatus = ownDocumentId && ownDocumentId === submittedDocumentId
     ? 'COMPLETED'
     : loadedDocStatus;
-  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(ownDocumentId));
+  const canSubmit = docStatus !== 'COMPLETED' || hasDraftChanges;
 
   const handleSubmit = async () => {
     if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
@@ -1932,6 +1932,7 @@ export function WqCertificateDocumentForm({
             <button
               type="button"
               disabled={isSavingDraft || isSubmitting || readOnly || !hasDraftChanges}
+              data-draft-action="draft"
               onClick={handleSaveDraft}
               title={!hasDraftChanges ? 'No changes to save as draft' : undefined}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-md text-xs font-semibold border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary active:scale-[0.98] transition-all duration-150 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20 animate-in fade-in"
@@ -1955,6 +1956,7 @@ export function WqCertificateDocumentForm({
               readOnly ||
               !canSubmit
             }
+            data-draft-action="submit"
             onClick={handleSubmit}
             title={
               !canSubmit ? (docStatus === 'COMPLETED' ? 'W & Q Certificate already submitted' : 'No changes to submit') : undefined

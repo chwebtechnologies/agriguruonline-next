@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   type StepperDocumentItem,
   type InstructionPartyOption,
@@ -57,6 +57,7 @@ import {
   isCompleteBillOfLadingData,
   extractLinkedBillOfLadingId,
   extractCustomInvoiceData,
+  getSavedCustomInvoiceData,
   isCompleteCustomInvoiceData,
   extractLinkedCustomInvoiceId,
   extractCommercialInvoiceData,
@@ -805,7 +806,7 @@ function DraftFormPane({
   }, [active, loading, onRetry]);
 
   return (
-    <div className={`w-full h-full ${active ? 'flex flex-col' : 'hidden'}`} aria-busy={active && loading}>
+    <div className={`w-full h-full ${active ? 'flex flex-col' : 'hidden'}`} aria-busy={active && loading} data-active-draft-form={active ? '' : undefined}>
       {active && loading && <DocumentDraftSkeleton mode={mode} isFormCardOnly />}
       {active && onRetry && !loading && (
         <div role="alert" className="flex flex-col items-center gap-3 p-8 text-center">
@@ -852,15 +853,16 @@ export function DocumentDraftWorkspace({
   initialId,
   initialStepParam,
 }: DocumentDraftWorkspaceProps) {
-  const router = useRouter();
+  const searchParams = useSearchParams();
+  const listingHref = `/${lang}/smart-docs`;
   const formCardRef = useRef<HTMLDivElement | null>(null);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const hasUnsavedChangesRef = useRef(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
   const isCurrentStepSubmittedRef = useRef(false);
   const [isSavingBeforeLeave, setIsSavingBeforeLeave] = useState(false);
   const pendingNavigationRef = useRef<{ type: 'back' } | { type: 'reload' } | { type: 'href'; href: string } | null>(null);
-  const hasPushedGuardRef = useRef(false);
+  const historyGuardRef = useRef<{ url: string; state: unknown } | null>(null);
+  const isReturningToListingRef = useRef(false);
   const isBypassingGuardRef = useRef(false);
   const saveAndLeaveResolverRef = useRef<(() => void) | null>(null);
   const saveAndLeaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -877,54 +879,54 @@ export function DocumentDraftWorkspace({
     }
   }, []);
 
-  useEffect(() => {
-    if (hasUnsavedChanges && !hasPushedGuardRef.current && typeof window !== 'undefined') {
-      window.history.pushState({ smartDocsUnsavedGuard: true }, '', window.location.href);
-      hasPushedGuardRef.current = true;
+  useLayoutEffect(() => {
+    if (historyGuardRef.current) {
+      historyGuardRef.current = { url: window.location.href, state: window.history.state };
     }
-  }, [hasUnsavedChanges]);
+  }, [searchParams]);
 
-  useEffect(() => {
-    if (showUnsavedModal) {
-      router.prefetch(`/${lang}/smart-docs`);
+  const closeUnsavedModal = useCallback(() => {
+    pendingNavigationRef.current = null;
+    setShowUnsavedModal(false);
+  }, []);
+
+  const openUnsavedModal = useCallback((navigation: NonNullable<typeof pendingNavigationRef.current>) => {
+    if (pendingNavigationRef.current) return;
+    pendingNavigationRef.current = navigation;
+    setShowUnsavedModal(true);
+  }, []);
+
+  const returnToListing = useCallback(() => {
+    if (isBypassingGuardRef.current) return;
+    isBypassingGuardRef.current = true;
+    if (historyGuardRef.current) {
+      // Consume the guard entry so the next Back cannot reopen the draft.
+      isReturningToListingRef.current = true;
+      window.history.back();
+    } else {
+      window.location.replace(listingHref);
     }
-  }, [showUnsavedModal, router, lang]);
+  }, [listingHref]);
 
   const executePendingNavigation = useCallback(() => {
-    clearLeaveTimers();
     const pending = pendingNavigationRef.current;
-    pendingNavigationRef.current = null;
-    isBypassingGuardRef.current = true;
-    setHasUnsavedChanges(false);
-    hasUnsavedChangesRef.current = false;
-
-    if (pending?.type === 'reload') {
-      hasPushedGuardRef.current = false;
-      setShowUnsavedModal(false);
-      window.location.reload();
-      return;
-    }
-
-    if (!pending || pending.type === 'back') {
-      hasPushedGuardRef.current = false;
-      window.location.replace(`/${lang}/smart-docs`);
-      return;
-    }
-
-    hasPushedGuardRef.current = false;
-    window.location.href = pending.href;
-  }, [router, lang, clearLeaveTimers]);
-
-  const markFormSaved = useCallback(() => {
+    if (!pending) return;
     clearLeaveTimers();
-    setHasUnsavedChanges(false);
-    hasUnsavedChangesRef.current = false;
-    if (saveAndLeaveResolverRef.current) {
-      const resolve = saveAndLeaveResolverRef.current;
-      saveAndLeaveResolverRef.current = null;
-      resolve();
+    closeUnsavedModal();
+    setIsSavingBeforeLeave(false);
+
+    if (pending.type === 'back') {
+      returnToListing();
+      return;
     }
-  }, [clearLeaveTimers]);
+
+    isBypassingGuardRef.current = true;
+    if (pending.type === 'reload') {
+      window.location.reload();
+    } else {
+      window.location.assign(pending.href);
+    }
+  }, [clearLeaveTimers, closeUnsavedModal, returnToListing]);
 
   const hasActionFailed = useCallback((res: any) => {
     if (!res) return true;
@@ -937,42 +939,55 @@ export function DocumentDraftWorkspace({
     );
   }, []);
 
+  const cancelSaveAndLeave = useCallback(() => {
+    clearLeaveTimers();
+    saveAndLeaveResolverRef.current = null;
+    setIsSavingBeforeLeave(false);
+    closeUnsavedModal();
+  }, [clearLeaveTimers, closeUnsavedModal]);
+
   const finalizeLeaveIfPending = useCallback(
     (res: any): boolean => {
-      if (!saveAndLeaveResolverRef.current) {
-        if (!hasActionFailed(res)) {
-          markFormSaved();
-        }
-        return false;
-      }
+      if (!saveAndLeaveResolverRef.current) return false;
       if (hasActionFailed(res)) {
-        clearLeaveTimers();
-        saveAndLeaveResolverRef.current = null;
-        setIsSavingBeforeLeave(false);
-        setShowUnsavedModal(false);
+        cancelSaveAndLeave();
         return false;
       }
-      markFormSaved();
+      const resolve = saveAndLeaveResolverRef.current;
+      saveAndLeaveResolverRef.current = null;
+      resolve();
       return true;
     },
-    [hasActionFailed, clearLeaveTimers, markFormSaved]
+    [hasActionFailed, cancelSaveAndLeave]
   );
 
   useEffect(() => {
-    const handlePopState = () => {
+    const handlePopState = (e: PopStateEvent) => {
+      const guard = historyGuardRef.current;
+      if (!guard) return;
+
+      if (isReturningToListingRef.current) {
+        e.stopImmediatePropagation();
+        isReturningToListingRef.current = false;
+        historyGuardRef.current = null;
+        window.location.replace(listingHref);
+        return;
+      }
+
       if (isBypassingGuardRef.current) return;
       if (!hasUnsavedChangesRef.current) {
-        if (hasPushedGuardRef.current) {
-          hasPushedGuardRef.current = false;
-          isBypassingGuardRef.current = true;
-          router.replace(`/${lang}/smart-docs`);
+        historyGuardRef.current = null;
+        if (window.location.pathname === new URL(guard.url).pathname) {
+          e.stopImmediatePropagation();
+          returnToListing();
         }
         return;
       }
-      window.history.pushState({ smartDocsUnsavedGuard: true }, '', window.location.href);
-      hasPushedGuardRef.current = true;
-      pendingNavigationRef.current = { type: 'back' };
-      setShowUnsavedModal(true);
+
+      // Keep Next from replaying the previous route or step over the active form.
+      e.stopImmediatePropagation();
+      window.history.pushState(guard.state, '', guard.url);
+      openUnsavedModal({ type: 'back' });
     };
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -982,29 +997,25 @@ export function DocumentDraftWorkspace({
     };
 
     const handleDocumentClick = (e: MouseEvent) => {
-      if (!hasUnsavedChangesRef.current || isBypassingGuardRef.current) return;
-      const target = e.target as HTMLElement | null;
-      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
-      if (!anchor) return;
-      if (anchor.target && anchor.target !== '_self') return;
-      if (anchor.hasAttribute('download')) return;
-      const href = anchor.getAttribute('href');
-      if (!href || href === '#' || href.startsWith('javascript:')) return;
-      const currentFull = `${window.location.pathname}${window.location.search}`;
-      if (href === currentFull) return;
+      if (!hasUnsavedChangesRef.current || isBypassingGuardRef.current || e.defaultPrevented ||
+        e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const anchor = (e.target as Element | null)?.closest('a[href]') as HTMLAnchorElement | null;
+      if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
+      const url = new URL(anchor.href, window.location.href);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+      if (url.origin === window.location.origin &&
+        url.pathname === window.location.pathname && url.search === window.location.search) return;
 
       e.preventDefault();
       e.stopPropagation();
-      pendingNavigationRef.current = { type: 'href', href };
-      setShowUnsavedModal(true);
+      openUnsavedModal({ type: 'href', href: url.href });
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && showUnsavedModal && !isSavingBeforeLeave) {
+      if (e.key === 'Escape' && pendingNavigationRef.current && !saveAndLeaveResolverRef.current) {
         e.preventDefault();
         e.stopPropagation();
-        pendingNavigationRef.current = null;
-        setShowUnsavedModal(false);
+        closeUnsavedModal();
         return;
       }
       if (!hasUnsavedChangesRef.current || isBypassingGuardRef.current) return;
@@ -1014,28 +1025,31 @@ export function DocumentDraftWorkspace({
       if (isRefreshKey) {
         e.preventDefault();
         e.stopPropagation();
-        pendingNavigationRef.current = { type: 'reload' };
-        setShowUnsavedModal(true);
+        openUnsavedModal({ type: 'reload' });
       }
     };
 
-    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('popstate', handlePopState, true);
     window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('keydown', handleKeyDown, true);
     document.addEventListener('click', handleDocumentClick, true);
 
     return () => {
-      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('popstate', handlePopState, true);
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('click', handleDocumentClick, true);
+      clearLeaveTimers();
     };
-  }, [router, lang, showUnsavedModal, isSavingBeforeLeave]);
+  }, [listingHref, openUnsavedModal, closeUnsavedModal, returnToListing, clearLeaveTimers]);
 
   const handleDraftChanges = useCallback((hasChanges: boolean) => {
-    if (isBypassingGuardRef.current) return;
     hasUnsavedChangesRef.current = hasChanges;
-    setHasUnsavedChanges(hasChanges);
+    if (hasChanges && !historyGuardRef.current && !isBypassingGuardRef.current) {
+      // Duplicate the current entry without asking Next to restore the route.
+      window.history.pushState({}, '');
+      historyGuardRef.current = { url: window.location.href, state: window.history.state };
+    }
   }, []);
 
   const handleDiscardAndLeave = useCallback(() => {
@@ -1043,67 +1057,30 @@ export function DocumentDraftWorkspace({
   }, [executePendingNavigation]);
 
   const handleSaveAndLeave = useCallback(() => {
-    const container = formCardRef.current;
-    if (!container) {
-      executePendingNavigation();
+    if (saveAndLeaveResolverRef.current) return;
+    const activeForm = formCardRef.current?.querySelector('[data-active-draft-form]');
+    const draftButton = activeForm?.querySelector<HTMLButtonElement>('button[data-draft-action="draft"]:enabled');
+    const submitButton = activeForm?.querySelector<HTMLButtonElement>('button[data-draft-action="submit"]:enabled');
+    const saveButton = isCurrentStepSubmittedRef.current
+      ? submitButton || draftButton
+      : draftButton || submitButton;
+
+    if (!saveButton || saveButton.closest('[inert]')) {
+      closeUnsavedModal();
       return;
     }
 
-    // Scope button search strictly to the currently visible/active document form
-    const activeContainer = Array.from(container.children).find(
-      (child) => child instanceof HTMLElement && !child.classList.contains('hidden')
-    ) as HTMLElement | undefined;
-    const targetContainer = activeContainer || container;
-    const buttons = Array.from(targetContainer.querySelectorAll('button')) as HTMLButtonElement[];
-
-    const findSaveDraftBtn = () =>
-      buttons.find((btn) => {
-        if (btn.disabled) return false;
-        const text = (btn.textContent || '').trim().toLowerCase();
-        return text.includes('save as draft') || text.includes('save draft');
-      });
-    const findSubmitBtn = () =>
-      buttons.find((btn) => {
-        if (btn.disabled) return false;
-        const text = (btn.textContent || '').trim().toLowerCase();
-        return text === 'submit' || text.includes('submit') || text.includes('update') || text === 'save';
-      });
-    const fallbackSaveBtn = isCurrentStepSubmittedRef.current
-      ? findSubmitBtn() || findSaveDraftBtn()
-      : findSaveDraftBtn() || findSubmitBtn();
-
-    if (!fallbackSaveBtn) {
-      setShowUnsavedModal(false);
-      return;
-    }
-
-    clearLeaveTimers();
     setIsSavingBeforeLeave(true);
-    saveAndLeaveResolverRef.current = () => {
-      executePendingNavigation();
-    };
-    fallbackSaveBtn.click();
+    saveAndLeaveResolverRef.current = executePendingNavigation;
+    saveButton.click();
 
-    // Fast validation-failure check: if client-side validation failed synchronously,
-    // the button will not transition to disabled, so close modal immediately.
+    // Return to the form so synchronous validation errors remain visible.
     saveValidationCheckRef.current = setTimeout(() => {
-      if (saveAndLeaveResolverRef.current && !fallbackSaveBtn.disabled) {
-        clearLeaveTimers();
-        saveAndLeaveResolverRef.current = null;
-        setIsSavingBeforeLeave(false);
-        setShowUnsavedModal(false);
-      }
+      if (saveAndLeaveResolverRef.current && !saveButton.disabled) cancelSaveAndLeave();
     }, 300);
 
-    // Safety timeout in case a network request stalls
-    saveAndLeaveTimeoutRef.current = setTimeout(() => {
-      if (saveAndLeaveResolverRef.current) {
-        saveAndLeaveResolverRef.current = null;
-        setIsSavingBeforeLeave(false);
-        setShowUnsavedModal(false);
-      }
-    }, 15000);
-  }, [executePendingNavigation, clearLeaveTimers]);
+    saveAndLeaveTimeoutRef.current = setTimeout(cancelSaveAndLeave, 15000);
+  }, [executePendingNavigation, closeUnsavedModal, cancelSaveAndLeave]);
   const [steps, setSteps] = useState<StepperDocumentItem[]>(() => {
     if (initialSteps && initialSteps.length > 0) return initialSteps;
     return DEFAULT_WORKFLOW_STEPPER_ITEMS;
@@ -1399,7 +1376,9 @@ export function DocumentDraftWorkspace({
       extractLinkedConfirmationId(proformaData) ||
       extractLinkedConfirmationId(initialProformaData) ||
       extractLinkedConfirmationId(shipmentInstructionData) ||
-      extractLinkedConfirmationId(initialShipmentInstructionData)
+      extractLinkedConfirmationId(initialShipmentInstructionData) ||
+      extractLinkedConfirmationId(customInvoiceData) ||
+      extractLinkedConfirmationId(initialCustomInvoiceData)
     );
     if (linked && !/^(contract|confirmation|new-confirmation|sales-contract|step-\d+)$/i.test(linked)) {
       return linked;
@@ -1446,6 +1425,8 @@ export function DocumentDraftWorkspace({
     initialProformaData,
     shipmentInstructionData,
     initialShipmentInstructionData,
+    customInvoiceData,
+    initialCustomInvoiceData,
     initialId,
     draftId,
     isContract,
@@ -5347,16 +5328,14 @@ export function DocumentDraftWorkspace({
         <PageHeader
           title={pageTitle}
           backText={dict?.common?.back || 'Back'}
-          backHref={`/${lang}/smart-docs`}
+          backHref={listingHref}
           onBackClick={() => {
-            if (hasUnsavedChangesRef.current && !isBypassingGuardRef.current) {
-              pendingNavigationRef.current = { type: 'href', href: `/${lang}/smart-docs` };
-              setShowUnsavedModal(true);
-              return;
+            if (isBypassingGuardRef.current) return;
+            if (hasUnsavedChangesRef.current) {
+              openUnsavedModal({ type: 'back' });
+            } else {
+              returnToListing();
             }
-            hasPushedGuardRef.current = false;
-            isBypassingGuardRef.current = true;
-            router.push(`/${lang}/smart-docs`);
           }}
           size="sm"
           className="!top-0"
@@ -5462,7 +5441,6 @@ export function DocumentDraftWorkspace({
             countries={initialCountries}
             onUpdateSteps={handleUpdateSteps}
             onSaveSuccess={(savedId, savedData) => {
-              markFormSaved();
               if (savedId) {
                 setDraftId(savedId);
                 const confNum =
@@ -5646,7 +5624,6 @@ export function DocumentDraftWorkspace({
             shippingTerms={shippingTerms}
             documentsList={initialDocumentList}
             onSaveSuccess={(savedId: string, savedData?: any) => {
-              markFormSaved();
               if (savedId) {
                 if (!effectiveConfirmationId) {
                   setDraftId(savedId);
@@ -6121,7 +6098,6 @@ export function DocumentDraftWorkspace({
             currencies={initialCurrencies}
             shippingTerms={shippingTerms}
             onSaveSuccess={(savedId: string, savedData?: any) => {
-              markFormSaved();
               if (savedId) {
                 setProformaData((prev: any) => ({
                   ...(prev || {}),
@@ -6455,7 +6431,6 @@ export function DocumentDraftWorkspace({
               shippingTerms={shippingTerms}
               countries={initialCountries}
               onSaveSuccess={async (savedId: string, savedData?: any) => {
-              markFormSaved();
                 if (savedId) {
                   const cleanSavedId = sanitizeDocId(savedId);
                   let freshData = savedData;
@@ -6788,7 +6763,6 @@ export function DocumentDraftWorkspace({
             dict={dict}
             readOnly={false}
             onSaveSuccess={(savedId, savedData) => {
-              markFormSaved();
               if (savedId) {
                 const rawServerData =
                   savedData?.data && typeof savedData.data === 'object'
@@ -7182,7 +7156,6 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
-                markFormSaved();
                 setCustomInvoiceData((previous: any) => ({
                   ...(previous || {}),
                   ...savedData,
@@ -7217,7 +7190,7 @@ export function DocumentDraftWorkspace({
                 const res = await submitCustomInvoiceAction(formData, lang, id);
                 if (activeFetchSeqRef.current !== submitVisit || finalizeLeaveIfPending(res)) return res;
                 if (res.success) {
-                  const newId = res.id || id;
+                  const newId = res.id;
                   if (newId) {
                     const cleanNewId = String(newId);
                     setSteps((prevSteps) =>
@@ -7228,10 +7201,10 @@ export function DocumentDraftWorkspace({
                       )
                     );
                   }
-                  let freshData = extractCustomInvoiceData(res.data) || res.data;
+                  let freshData = res.data;
                   try {
                     if (newId || effectiveConfirmationId) {
-                      const freshRes = await getCustomInvoiceAction(newId || effectiveConfirmationId, lang);
+                      const freshRes = await getCustomInvoiceAction(newId || effectiveConfirmationId, lang, effectiveConfirmationId);
                       if (freshRes?.success && freshRes.data) {
                         freshData = freshRes.data;
                       }
@@ -7240,15 +7213,9 @@ export function DocumentDraftWorkspace({
                     console.warn('[DocumentDraftWorkspace] Re-fetch custom invoice after submit warning:', e);
                   }
                   if (activeFetchSeqRef.current !== submitVisit) return res;
-                  const submittedFields = Object.fromEntries([...formData].filter(([key, value]) =>
-                    key !== 'seller_signature' && typeof value === 'string'
-                  ));
-                  if (formData.get('remove_seller_signature') === 'true') submittedFields.seller_signature = '';
                   setCustomInvoiceData((prev: any) => ({
                     ...(prev || {}),
-                    ...submittedFields,
-                    ...(freshData || {}),
-                    _is_custom_invoice_loaded: true,
+                    ...getSavedCustomInvoiceData(formData, freshData),
                     status: 'COMPLETED',
                     document_status: 'COMPLETED',
                     ...(newId ? { id: String(newId), custom_invoice_id: String(newId) } : {}),
@@ -7338,7 +7305,6 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
-              markFormSaved();
                 if (savedId) {
                   setCommercialInvoiceData((prev: any) => ({
                     ...(prev || {}),
@@ -7581,7 +7547,6 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
-              markFormSaved();
                 if (savedId) {
                   setPackingListData((prev: any) => ({
                     ...(prev || {}),
@@ -7825,7 +7790,6 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
-              markFormSaved();
                 if (savedId) {
                   setPhytoCertificateData((prev: any) => ({
                     ...(prev || {}),
@@ -8046,7 +8010,6 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
-              markFormSaved();
                 if (savedId) {
                   setFumigationCertificateData((prev: any) => ({
                     ...(prev || {}),
@@ -8265,7 +8228,6 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
-              markFormSaved();
                 if (savedId) {
                   setCertificateOfOriginData((prev: any) => ({
                     ...(prev || {}),
@@ -8524,7 +8486,6 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
-              markFormSaved();
                 if (savedId) {
                   setWqCertificateData((prev: any) => ({
                     ...(prev || {}),
@@ -8787,10 +8748,7 @@ export function DocumentDraftWorkspace({
         aria-labelledby="unsaved-changes-title"
         aria-describedby="unsaved-changes-desc"
         onClick={() => {
-          if (!isSavingBeforeLeave) {
-            pendingNavigationRef.current = null;
-            setShowUnsavedModal(false);
-          }
+          if (!isSavingBeforeLeave) closeUnsavedModal();
         }}
       >
         <div
@@ -8800,10 +8758,7 @@ export function DocumentDraftWorkspace({
           <button
             type="button"
             disabled={isSavingBeforeLeave}
-            onClick={() => {
-              pendingNavigationRef.current = null;
-              setShowUnsavedModal(false);
-            }}
+            onClick={closeUnsavedModal}
             aria-label="Close"
             className="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-50"
           >
