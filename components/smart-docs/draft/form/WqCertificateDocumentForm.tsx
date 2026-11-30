@@ -1,11 +1,13 @@
 'use client';
 
+import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
 import DocTitleInput from './DocTitleInput';
 import DocToggle from './DocToggle';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
+import CertificateNotifyPartiesRow from './CertificateNotifyPartiesRow';
 import {
   safeString,
   dedupePartyDetails,
@@ -69,6 +71,7 @@ export interface WqCertificateDocumentFormProps {
   lang?: string;
   dict?: any;
   readOnly?: boolean;
+  onDraftChanges?: (hasChanges: boolean) => void;
 }
 
 export interface ContainerRowItem {
@@ -318,13 +321,9 @@ export function WqCertificateDocumentForm({
   lang = 'en',
   dict,
   readOnly = false,
+  onDraftChanges,
 }: WqCertificateDocumentFormProps) {
   // Document status
-  const docStatus = useMemo(() => {
-    const step = getWqCertificateStep(steps, selectedStep);
-    return extractWqCertificateDocumentStatus(initialData, step);
-  }, [initialData, steps, selectedStep]);
-
   // Document IDs
   const [draftId, setDraftId] = useState<string>(() => {
     const step = getWqCertificateStep(steps, selectedStep);
@@ -385,17 +384,11 @@ export function WqCertificateDocumentForm({
   ]);
 
   // Dirty tracking
-  const [isDirty, setIsDirty] = useState(false);
-  const isUserDirtyRef = useRef(false);
   const markDirty = useCallback(() => {
-    isUserDirtyRef.current = true;
-    setIsDirty(true);
-    setHasDraftChanges(true);
-    setHasSubmitChanges(true);
+    setDraftEdit(Symbol());
   }, []);
 
-  const [hasDraftChanges, setHasDraftChanges] = useState(false);
-  const [hasSubmitChanges, setHasSubmitChanges] = useState(false);
+  const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
 
   // Loading states
   const [isSavingDraft, setIsSavingDraft] = useState(false);
@@ -762,6 +755,14 @@ export function WqCertificateDocumentForm({
   const [commentLabel, setCommentLabel] = useState(initialParsed.commentLabel);
   const [commentValue, setCommentValue] = useState(initialParsed.commentValue);
 
+  const { hasDraftChanges, markDraftSaved } = useDraftChanges([
+    documentTitle, watermark, sellerName, sellerDetails, consigneeName, consigneeDetails,
+    notifyParty1, notifyParty2, notifyParty3, productName, hsnCode, originCountry, fclType,
+    packingType, portOfLoading, portOfDischarge, fclQuantity, fclCapacity, mtQty, bagQty,
+    markingBrand, preCarriageBy, vesselName, voyageNumber, invoiceNumber, invoiceDate, blNumber,
+    shippingBillNo, netWeight, grossWeight, transitClause, containers, commentLabel, commentValue,
+  ], draftEdit, setDraftEdit, onDraftChanges);
+
   // Sync state when initialData or dataVersion updates externally
   useEffect(() => {
     if (!initialData || typeof initialData !== 'object') return;
@@ -772,15 +773,12 @@ export function WqCertificateDocumentForm({
       initialData.wq_id
     );
 
-    if (isUserDirtyRef.current && curDocId && curDocId === lastLoadedDocIdRef.current) {
+    if (hasDraftChanges && curDocId && curDocId === lastLoadedDocIdRef.current) {
       return;
     }
 
     lastLoadedDocIdRef.current = curDocId || lastLoadedDocIdRef.current;
-    isUserDirtyRef.current = false;
-    setIsDirty(false);
-    setHasDraftChanges(false);
-    setHasSubmitChanges(false);
+    setDraftEdit(null);
 
     const parsed = parseFields(initialData);
 
@@ -972,7 +970,7 @@ export function WqCertificateDocumentForm({
 
   // Handle Save Draft
   const handleSaveDraft = async () => {
-    if (isSavingDraft || isSubmitting || readOnly) return;
+    if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     setIsSavingDraft(true);
     setErrors({});
 
@@ -993,9 +991,7 @@ export function WqCertificateDocumentForm({
             dict?.smart_docs?.draft_saved_success ||
             'W & Q Certificate saved as draft successfully!'
         );
-        isUserDirtyRef.current = false;
-        setIsDirty(false);
-        setHasDraftChanges(false);
+        markDraftSaved();
 
         const newId = sanitizeDocId(
           res.id ||
@@ -1048,8 +1044,20 @@ export function WqCertificateDocumentForm({
   }, [steps, selectedStep, dict]);
 
   // Submit Handler
+  const loadedDocStatus = useMemo(() => {
+    const step = getWqCertificateStep(steps, selectedStep);
+    return extractWqCertificateDocumentStatus(initialData, step);
+  }, [initialData, steps, selectedStep]);
+
+  const ownDocumentId = getOwnWqCertificateId();
+  const [submittedDocumentId, setSubmittedDocumentId] = useState('');
+  const docStatus = ownDocumentId && ownDocumentId === submittedDocumentId
+    ? 'COMPLETED'
+    : loadedDocStatus;
+  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(ownDocumentId));
+
   const handleSubmit = async () => {
-    if (isSubmitting || isSavingDraft || readOnly) return;
+    if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
 
     setIsSubmitting(true);
     setErrors({});
@@ -1071,10 +1079,7 @@ export function WqCertificateDocumentForm({
             dict?.smart_docs?.submitted_success ||
             'W & Q Certificate submitted successfully!'
         );
-        isUserDirtyRef.current = false;
-        setIsDirty(false);
-        setHasDraftChanges(false);
-        setHasSubmitChanges(false);
+        markDraftSaved();
 
         const newId = sanitizeDocId(
           res.id ||
@@ -1083,6 +1088,7 @@ export function WqCertificateDocumentForm({
           res.data?.wq_certificate_id ||
           currentOwnId
         );
+        setSubmittedDocumentId(newId);
         if (newId) {
           lastLoadedDocIdRef.current = newId;
           setDraftId(newId);
@@ -1154,7 +1160,7 @@ export function WqCertificateDocumentForm({
   const handlePrintPreview = async () => {
     let effectiveId = getOwnWqCertificateId();
 
-    if (!effectiveId || isDirty || hasDraftChanges) {
+    if (!effectiveId || hasDraftChanges) {
       setIsSavingDraft(true);
       try {
         const payload = getWqCertificatePayload();
@@ -1185,9 +1191,7 @@ export function WqCertificateDocumentForm({
               });
             }
           }
-          isUserDirtyRef.current = false;
-          setIsDirty(false);
-          setHasDraftChanges(false);
+          markDraftSaved();
         }
       } catch (saveErr) {
         console.error('[WqCertificateDocumentForm] Auto-save before preview failed:', saveErr);
@@ -1210,7 +1214,7 @@ export function WqCertificateDocumentForm({
   const handleDownloadPdf = async () => {
     let effectiveId = getOwnWqCertificateId();
 
-    if (!effectiveId || isDirty || hasDraftChanges) {
+    if (!effectiveId || hasDraftChanges) {
       setIsSavingDraft(true);
       try {
         const payload = getWqCertificatePayload();
@@ -1241,9 +1245,7 @@ export function WqCertificateDocumentForm({
               });
             }
           }
-          isUserDirtyRef.current = false;
-          setIsDirty(false);
-          setHasDraftChanges(false);
+          markDraftSaved();
         }
       } catch (saveErr) {
         console.error('[WqCertificateDocumentForm] Auto-save before download failed:', saveErr);
@@ -1398,7 +1400,7 @@ export function WqCertificateDocumentForm({
           </div>
 
           {/*
-            ROW 2: NOTIFY PARTIES (3 Columns: Notify 1, Notify 2, Notify 3) (Canva Image 1)
+            ROW 2: NOTIFY PARTIES
           */}
           <div className="flex flex-col divide-y divide-border">
             {/* Header Row */}
@@ -1446,6 +1448,7 @@ export function WqCertificateDocumentForm({
                 </div>
               </div>
             </div>
+            <CertificateNotifyPartiesRow data={initialData} formatParty={formatStructuredParty} />
           </div>
 
           {/*
@@ -1950,13 +1953,11 @@ export function WqCertificateDocumentForm({
               isSubmitting ||
               isSavingDraft ||
               readOnly ||
-              (docStatus === 'COMPLETED' && !hasSubmitChanges)
+              !canSubmit
             }
             onClick={handleSubmit}
             title={
-              docStatus === 'COMPLETED' && !hasSubmitChanges
-                ? 'W & Q Certificate already submitted'
-                : undefined
+              !canSubmit ? (docStatus === 'COMPLETED' ? 'W & Q Certificate already submitted' : 'No changes to submit') : undefined
             }
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 group ${
               docStatus === 'COMPLETED' ? 'w-full sm:w-auto' : ''

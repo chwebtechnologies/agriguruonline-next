@@ -878,7 +878,6 @@ export function DocumentDraftWorkspace({
   }, []);
 
   useEffect(() => {
-    hasUnsavedChangesRef.current = hasUnsavedChanges;
     if (hasUnsavedChanges && !hasPushedGuardRef.current && typeof window !== 'undefined') {
       window.history.pushState({ smartDocsUnsavedGuard: true }, '', window.location.href);
       hasPushedGuardRef.current = true;
@@ -1033,12 +1032,10 @@ export function DocumentDraftWorkspace({
     };
   }, [router, lang, showUnsavedModal, isSavingBeforeLeave]);
 
-  const handleMarkDirty = useCallback((event?: React.SyntheticEvent) => {
-    if (event?.target instanceof HTMLElement && event.target.hasAttribute('data-smart-docs-search')) return;
-    if (!isBypassingGuardRef.current) {
-      hasUnsavedChangesRef.current = true;
-      setHasUnsavedChanges(true);
-    }
+  const handleDraftChanges = useCallback((hasChanges: boolean) => {
+    if (isBypassingGuardRef.current) return;
+    hasUnsavedChangesRef.current = hasChanges;
+    setHasUnsavedChanges(hasChanges);
   }, []);
 
   const handleDiscardAndLeave = useCallback(() => {
@@ -3764,7 +3761,7 @@ export function DocumentDraftWorkspace({
           (!isChildOfConfirmation || (id !== confirmationId && (slug !== 'proforma' || id !== canonicalContractId)))
         );
         const documentId = freshId || cachedId;
-        const legacyId = isChildOfConfirmation || slug === 'shipment' || slug === 'commercial-invoice'
+        const legacyId = isChildOfConfirmation || slug === 'shipment' || slug === 'commercial-invoice' || slug === 'custom-invoice'
           ? confirmationId
           : ['certificate-of-origin', 'wq-certificate'].includes(slug)
             ? confirmationId || canonicalContractId || rootWorkflowId
@@ -3778,7 +3775,7 @@ export function DocumentDraftWorkspace({
         let response = await fetchDocument(readId, lang);
         if (activeFetchSeqRef.current !== visit) return;
         let usedLegacyId = !documentId;
-        if (!response?.success && !freshId && isChildOfConfirmation && legacyId && legacyId !== readId) {
+        if (!response?.success && (!freshId && isChildOfConfirmation || slug === 'custom-invoice') && legacyId && legacyId !== readId) {
           response = await fetchDocument(legacyId, lang);
           if (activeFetchSeqRef.current !== visit) return;
           usedLegacyId = true;
@@ -4124,13 +4121,7 @@ export function DocumentDraftWorkspace({
         if (!prev || (prev.id && initialCustomInvoiceData.id && String(prev.id) !== String(initialCustomInvoiceData.id))) {
           return initialCustomInvoiceData;
         }
-        const merged: Record<string, any> = { ...initialCustomInvoiceData };
-        for (const [k, v] of Object.entries(prev)) {
-          if (v !== undefined && v !== null && v !== '') {
-            merged[k] = v;
-          }
-        }
-        return merged;
+        return { ...initialCustomInvoiceData, ...prev };
       });
       setCustomInvoiceVersion((v) => v + 1);
     }
@@ -4332,6 +4323,7 @@ export function DocumentDraftWorkspace({
 
   // Comprehensive data merge for Custom Invoice so trade context is inherited
   const mergedCustomInvoiceData = useMemo(() => {
+    const invoice = customInvoiceData || initialCustomInvoiceData;
     const sources = [
       initialData,
       confirmationData,
@@ -4343,30 +4335,28 @@ export function DocumentDraftWorkspace({
       shipmentInstructionData,
       initialBillOfLadingData,
       billOfLadingData,
-      initialCustomInvoiceData,
-      customInvoiceData,
+      invoice,
     ];
     const merged: Record<string, any> = {};
     for (const src of sources) {
       if (!src || typeof src !== 'object') continue;
+      const invoiceSource = src === invoice;
       for (const [key, val] of Object.entries(src)) {
-        if (val === undefined || val === null || val === '') continue;
+        if (val === undefined || (!invoiceSource && (val === null || val === ''))) continue;
         if (
-          src !== customInvoiceData &&
-          src !== initialCustomInvoiceData &&
+          !invoiceSource &&
           (key === 'id' ||
             key === '_id' ||
             key === 'status' ||
             key === 'document_status' ||
-            key === 'title' ||
-            key === 'pdf_title' ||
-            key === 'document_title' ||
+            /^(title|pdf_title|document_title|custom_doc_title|watermark(_enabled)?|is_watermark_enabled|header_enabled|disclaimer|gross_weight|fob(_rate)?|freight_rate|insurance_rate|commission_rate|price_per_bag|rate_per_bag|seller_signature(_url|_label)?|authority_signature_title|signature|stamp(_image_url)?)$/i.test(key) ||
             isDocCommentKey(key) ||
             isDocInvoiceOrBankKey(key))
         ) {
           continue;
         }
         if (
+          !invoiceSource &&
           (key === 'loading_port' || key === 'destination_port') &&
           typeof merged[key] === 'object' &&
           merged[key] !== null &&
@@ -4377,19 +4367,6 @@ export function DocumentDraftWorkspace({
         }
         merged[key] = val;
       }
-    }
-    if (!customInvoiceData && !initialCustomInvoiceData) {
-      delete merged.invoice_number;
-      delete merged.invoice_no;
-      delete merged.invoice_date;
-      delete merged.bank_details_id;
-      delete merged.bank_account_id;
-      delete merged.bank_id;
-      delete merged.selectedBankId;
-      delete merged.bank_details;
-      delete merged.bank_account_details;
-      delete merged.bank;
-      delete merged.bank_account;
     }
     return merged;
   }, [
@@ -5461,13 +5438,12 @@ export function DocumentDraftWorkspace({
       <div 
         id="draft-form-card"
         ref={formCardRef}
-        onInputCapture={handleMarkDirty}
-        onChangeCapture={handleMarkDirty}
         className="w-full flex-1 min-w-0 min-h-fit lg:min-h-0 lg:h-full bg-card border border-border rounded-xl shadow-xs overflow-visible lg:overflow-hidden flex flex-col relative z-10"
       >
         {/* Confirmation Document Form: Visible when Confirmation Step is active */}
         <DraftFormPane active={isConfirmation} {...formPaneProps('confirmation', isConfirmation)} mode="confirmation">
           <ConfirmationDocumentForm
+            onDraftChanges={isConfirmation ? handleDraftChanges : undefined}
             key="draft-form-confirmation"
             dataVersion={confirmationVersion}
             initialData={
@@ -5651,6 +5627,7 @@ export function DocumentDraftWorkspace({
         {/* Contract Document Form: Visible when Contract Step is active */}
         <DraftFormPane active={isContract} {...formPaneProps('contract', isContract)}>
           <ContractDocumentForm
+            onDraftChanges={isContract ? handleDraftChanges : undefined}
             key="draft-form-contract"
             dataVersion={contractVersion}
             initialData={effectiveContractInitialData}
@@ -6124,6 +6101,7 @@ export function DocumentDraftWorkspace({
         {/* Proforma Invoice Document Form: Visible when Proforma Step is active */}
         <DraftFormPane active={isProforma} {...formPaneProps('proforma', isProforma)}>
           <ProformaDocumentForm
+            onDraftChanges={isProforma ? handleDraftChanges : undefined}
             key="draft-form-proforma"
             dataVersion={proformaVersion}
             initialData={effectiveProformaInitialData}
@@ -6439,6 +6417,7 @@ export function DocumentDraftWorkspace({
         {/* Shipment Instruction Document Form: Visible when Shipment Instruction Step is active */}
         <DraftFormPane active={isShipmentInstruction} {...formPaneProps('shipment', isShipmentInstruction)}>
           <ShipmentInstructionDocumentForm
+            onDraftChanges={isShipmentInstruction ? handleDraftChanges : undefined}
             key="draft-form-shipment-instruction"
             dataVersion={shipmentVersion}
             initialData={shipmentInstructionData || initialShipmentInstructionData || mergedShipmentInstructionData || null}
@@ -6786,6 +6765,7 @@ export function DocumentDraftWorkspace({
         {/* Bill of Lading Document Form: Visible when Bill of Lading Step is active */}
         <DraftFormPane active={isBillOfLading} {...formPaneProps('bill-of-lading', isBillOfLading)}>
           <BillOfLadingDocumentForm
+            onDraftChanges={isBillOfLading ? handleDraftChanges : undefined}
             key="draft-form-bill-of-lading"
             dataVersion={billOfLadingVersion}
             initialData={billOfLadingData || initialBillOfLadingData || null}
@@ -7133,7 +7113,7 @@ export function DocumentDraftWorkspace({
                     setCommercialInvoiceVersion((v) => v + 1);
                   } else if (isCustomInvoiceStep(nextStepToSelect)) {
                     setCustomInvoiceData((prev: any) => ({
-                      ...(prev || {}),
+                      ...(sanitizeDocId(prev?.custom_invoice_id || prev?.id) === nextDocId ? prev : {}),
                       id: nextDocId,
                       custom_invoice_id: nextDocId,
                     }));
@@ -7180,10 +7160,11 @@ export function DocumentDraftWorkspace({
         {/* Custom Invoice Document Form: Visible when Custom Invoice Step is active */}
         <DraftFormPane active={isCustomInvoice} {...formPaneProps('custom-invoice', isCustomInvoice)}>
           <CustomInvoiceDocumentForm
-            key="draft-form-custom-invoice"
-            dataVersion={customInvoiceVersion}
-            initialData={customInvoiceData || initialCustomInvoiceData || mergedCustomInvoiceData || null}
-            customInvoiceId={canonicalCustomInvoiceId || ''}
+              onDraftChanges={isCustomInvoice ? handleDraftChanges : undefined}
+              key="draft-form-custom-invoice"
+              dataVersion={customInvoiceVersion}
+              initialData={mergedCustomInvoiceData}
+              customInvoiceId={canonicalCustomInvoiceId || ''}
               shipmentInstructionId={canonicalShipmentInstructionId}
               proformaId={canonicalProformaId}
               contractId={canonicalContractId}
@@ -7201,14 +7182,13 @@ export function DocumentDraftWorkspace({
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
-              markFormSaved();
+                markFormSaved();
+                setCustomInvoiceData((previous: any) => ({
+                  ...(previous || {}),
+                  ...savedData,
+                  ...(savedId ? { id: savedId, custom_invoice_id: savedId } : {}),
+                }));
                 if (savedId) {
-                  setCustomInvoiceData((prev: any) => ({
-                    ...(prev || {}),
-                    ...(savedData || {}),
-                    id: savedId,
-                    custom_invoice_id: savedId,
-                  }));
                   setSteps((prevSteps) =>
                     prevSteps.map((s) =>
                       isCustomInvoiceStep(s)
@@ -7218,9 +7198,8 @@ export function DocumentDraftWorkspace({
                   );
                   if (typeof window !== 'undefined') {
                     const url = new URL(window.location.href);
-                    const cleanSavedId = sanitizeDocId(savedId);
-                    const targetWorkflowId = rootWorkflowId || cleanSavedId || canonicalCustomInvoiceId;
-                    if (targetWorkflowId && !isInvalidPlaceholder(targetWorkflowId)) {
+                    const targetWorkflowId = [rootWorkflowId, savedId].find((id) => !isInvalidPlaceholder(id));
+                    if (targetWorkflowId) {
                       url.searchParams.set('id', targetWorkflowId);
                     }
                     url.searchParams.set('step', 'custom-invoice');
@@ -7229,281 +7208,16 @@ export function DocumentDraftWorkspace({
                 }
               }}
               onSaveDraft={async (formData) => {
-                const customStep = getCustomInvoiceStep(steps, selectedStep);
-                const parentIds = new Set(
-                  [canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  canonicalCustomInvoiceId ||
-                  sanitizeDocId(
-                    customInvoiceData?.custom_invoice_id ||
-                    (customInvoiceData?.custom_invoice_number ? customInvoiceData?.id : '')
-                  ) ||
-                  getStepSelfId(customStep) ||
-                  extractStepRedirectId(customStep) ||
-                  (customStep?.redirect_id) ||
-                  (customStep as any)?.redirectId ||
-                  extractLinkedCustomInvoiceId(customInvoiceData);
-
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const watermarkVal = typeof formData?.get === 'function'
-                  ? (formData.get('is_watermark_enabled') ?? formData.get('watermark_enabled') ?? formData.get('watermark') ?? 'true')
-                  : (formData?.is_watermark_enabled ?? formData?.watermark_enabled ?? formData?.watermark ?? true);
-                const isWatermarkBool = typeof watermarkVal === 'string' ? watermarkVal !== 'false' && watermarkVal !== '0' : Boolean(watermarkVal);
-
-                const titleCandidate = typeof formData?.get === 'function'
-                  ? (formData.get('pdf_title') ?? formData.get('document_title') ?? formData.get('custom_doc_title') ?? formData.get('title') ?? 'CUSTOM INVOICE')
-                  : (formData?.pdf_title ?? formData?.document_title ?? formData?.custom_doc_title ?? formData?.title ?? 'CUSTOM INVOICE');
-                const safeTitle = String(titleCandidate || '').trim() || 'CUSTOM INVOICE';
-
-                const cLabelCandidate = typeof formData?.get === 'function'
-                  ? (formData.get('comment_label') ?? formData.get('comment_title') ?? formData.get('notes_title') ?? formData.get('title') ?? '')
-                  : (formData?.comment_label ?? formData?.comment_title ?? formData?.notes_title ?? formData?.title ?? '');
-                const cValueCandidate = typeof formData?.get === 'function'
-                  ? (formData.get('comment_value') ?? formData.get('comment_text') ?? formData.get('notes_comment') ?? formData.get('comment') ?? '')
-                  : (formData?.comment_value ?? formData?.comment_text ?? formData?.notes_comment ?? formData?.comment ?? '');
-                const effectiveCLabel = String(cLabelCandidate || (cValueCandidate ? 'Comments' : '')).trim().slice(0, 20);
-                const effectiveCValue = String(cValueCandidate || '').trim();
-
-                if (typeof formData?.set === 'function') {
-                  if (validEffectiveId) {
-                    formData.set('id', validEffectiveId);
-                    formData.set('custom_invoice_id', validEffectiveId);
-                  } else {
-                    formData.delete('id');
-                    formData.delete('custom_invoice_id');
-                    formData.delete('invoice_id');
-                  }
-                  if (!formData.get('shipment_instruction_id') && canonicalShipmentInstructionId) {
-                    formData.set('shipment_instruction_id', canonicalShipmentInstructionId);
-                  }
-                  if (!formData.get('proforma_id') && canonicalProformaId) formData.set('proforma_id', canonicalProformaId);
-                  if (!formData.get('contract_id') && canonicalContractId) formData.set('contract_id', canonicalContractId);
-                  if (!formData.get('confirmation_id') && (effectiveConfirmationId || rootWorkflowId)) {
-                    formData.set('confirmation_id', effectiveConfirmationId || rootWorkflowId);
-                  }
-                  formData.set('is_watermark_enabled', String(isWatermarkBool));
-                  formData.set('watermark_enabled', String(isWatermarkBool));
-                  formData.set('watermark', String(isWatermarkBool));
-                  formData.set('pdf_title', safeTitle);
-                  formData.set('document_title', safeTitle);
-                  formData.set('custom_doc_title', safeTitle);
-                  formData.set('comment_label', effectiveCLabel);
-                  formData.set('comment_title', effectiveCLabel);
-                  formData.set('notes_title', effectiveCLabel);
-                  formData.set('comment_value', effectiveCValue);
-                  formData.set('comment_text', effectiveCValue);
-                  formData.set('notes_comment', effectiveCValue);
-                  formData.set('comment', effectiveCValue);
-                  const rawPricePerBag = formData.get('price_per_bag') ?? formData.get('rate_per_bag') ?? formData.get('rate_bag');
-                  if (rawPricePerBag !== undefined && rawPricePerBag !== null && String(rawPricePerBag).trim() !== '') {
-                    formData.set('price_per_bag', String(rawPricePerBag).trim());
-                    formData.set('rate_per_bag', String(rawPricePerBag).trim());
-                  }
-                } else if (formData && typeof formData === 'object') {
-                  if (validEffectiveId) {
-                    formData.id = validEffectiveId;
-                    formData.custom_invoice_id = validEffectiveId;
-                  } else {
-                    delete formData.id;
-                    delete formData.custom_invoice_id;
-                    delete formData.invoice_id;
-                  }
-                  if (!formData.shipment_instruction_id && canonicalShipmentInstructionId) {
-                    formData.shipment_instruction_id = canonicalShipmentInstructionId;
-                  }
-                  if (!formData.proforma_id && canonicalProformaId) formData.proforma_id = canonicalProformaId;
-                  if (!formData.contract_id && canonicalContractId) formData.contract_id = canonicalContractId;
-                  if (!formData.confirmation_id && (effectiveConfirmationId || rootWorkflowId)) {
-                    formData.confirmation_id = effectiveConfirmationId || rootWorkflowId;
-                  }
-                  formData.is_watermark_enabled = isWatermarkBool;
-                  formData.watermark_enabled = isWatermarkBool;
-                  formData.watermark = isWatermarkBool;
-                  formData.pdf_title = safeTitle;
-                  formData.document_title = safeTitle;
-                  formData.custom_doc_title = safeTitle;
-                  formData.comment_label = effectiveCLabel;
-                  formData.comment_title = effectiveCLabel;
-                  formData.notes_title = effectiveCLabel;
-                  formData.comment_value = effectiveCValue;
-                  formData.comment_text = effectiveCValue;
-                  formData.notes_comment = effectiveCValue;
-                  formData.comment = effectiveCValue;
-                  const rawPricePerBag = formData.price_per_bag ?? formData.rate_per_bag ?? formData.rate_bag;
-                  if (rawPricePerBag !== undefined && rawPricePerBag !== null && String(rawPricePerBag).trim() !== '') {
-                    const numP = Number(rawPricePerBag);
-                    formData.price_per_bag = !isNaN(numP) ? numP : rawPricePerBag;
-                    formData.rate_per_bag = !isNaN(numP) ? numP : rawPricePerBag;
-                  }
-                }
-
-                const res = await saveCustomInvoiceDraftAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.custom_invoice_id || res.data?.invoice_id;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isCustomInvoiceStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                          : s
-                      )
-                    );
-                    setCustomInvoiceData((prev: any) => ({
-                      ...(prev || {}),
-                      ...(res.data || {}),
-                      id: cleanNewId,
-                      custom_invoice_id: cleanNewId,
-                    }));
-                    if (typeof window !== 'undefined') {
-                      const url = new URL(window.location.href);
-                      url.searchParams.set('id', rootWorkflowId || cleanNewId);
-                      url.searchParams.set('step', 'custom-invoice');
-                      window.history.replaceState(null, '', url.toString());
-                    }
-                  }
-                }
+                const res = await saveCustomInvoiceDraftAction(formData, lang);
+                finalizeLeaveIfPending(res);
                 return res;
               }}
               onSubmitInvoice={async (formData, id) => {
-                const cleanPassed = sanitizeDocId(id);
-                const customStep = getCustomInvoiceStep(steps, selectedStep);
-                const parentIds = new Set(
-                  [canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  (cleanPassed && !parentIds.has(cleanPassed) ? cleanPassed : '') ||
-                  canonicalCustomInvoiceId ||
-                  sanitizeDocId(
-                    customInvoiceData?.custom_invoice_id ||
-                    (customInvoiceData?.custom_invoice_number ? customInvoiceData?.id : '')
-                  ) ||
-                  getStepSelfId(customStep) ||
-                  extractStepRedirectId(customStep) ||
-                  (customStep?.redirect_id) ||
-                  (customStep as any)?.redirectId ||
-                  extractLinkedCustomInvoiceId(customInvoiceData);
-
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const submitTargetId =
-                  validEffectiveId ||
-                  (cleanPassed && !parentIds.has(cleanPassed) && !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(cleanPassed) ? cleanPassed : '') ||
-                  undefined;
-
-                const watermarkVal = typeof formData?.get === 'function'
-                  ? (formData.get('is_watermark_enabled') ?? formData.get('watermark_enabled') ?? formData.get('watermark') ?? 'true')
-                  : (formData?.is_watermark_enabled ?? formData?.watermark_enabled ?? formData?.watermark ?? true);
-                const isWatermarkBool = typeof watermarkVal === 'string' ? watermarkVal !== 'false' && watermarkVal !== '0' : Boolean(watermarkVal);
-
-                const titleCandidate = typeof formData?.get === 'function'
-                  ? (formData.get('pdf_title') ?? formData.get('document_title') ?? formData.get('custom_doc_title') ?? formData.get('title') ?? 'CUSTOM INVOICE')
-                  : (formData?.pdf_title ?? formData?.document_title ?? formData?.custom_doc_title ?? formData?.title ?? 'CUSTOM INVOICE');
-                const safeTitle = String(titleCandidate || '').trim() || 'CUSTOM INVOICE';
-
-                const cLabelCandidate = typeof formData?.get === 'function'
-                  ? (formData.get('comment_label') ?? formData.get('comment_title') ?? formData.get('notes_title') ?? formData.get('title') ?? '')
-                  : (formData?.comment_label ?? formData?.comment_title ?? formData?.notes_title ?? formData?.title ?? '');
-                const cValueCandidate = typeof formData?.get === 'function'
-                  ? (formData.get('comment_value') ?? formData.get('comment_text') ?? formData.get('notes_comment') ?? formData.get('comment') ?? '')
-                  : (formData?.comment_value ?? formData?.comment_text ?? formData?.notes_comment ?? formData?.comment ?? '');
-                const effectiveCLabel = String(cLabelCandidate || (cValueCandidate ? 'Comments' : '')).trim().slice(0, 20);
-                const effectiveCValue = String(cValueCandidate || '').trim();
-
-                if (typeof formData?.set === 'function') {
-                  if (validEffectiveId) {
-                    formData.set('id', validEffectiveId);
-                    formData.set('custom_invoice_id', validEffectiveId);
-                  } else {
-                    formData.delete('id');
-                    formData.delete('custom_invoice_id');
-                    formData.delete('invoice_id');
-                  }
-                  if (!formData.get('shipment_instruction_id') && canonicalShipmentInstructionId) {
-                    formData.set('shipment_instruction_id', canonicalShipmentInstructionId);
-                  }
-                  if (!formData.get('proforma_id') && canonicalProformaId) formData.set('proforma_id', canonicalProformaId);
-                  if (!formData.get('contract_id') && canonicalContractId) formData.set('contract_id', canonicalContractId);
-                  if (!formData.get('confirmation_id') && (effectiveConfirmationId || rootWorkflowId)) {
-                    formData.set('confirmation_id', effectiveConfirmationId || rootWorkflowId);
-                  }
-                  formData.set('is_watermark_enabled', String(isWatermarkBool));
-                  formData.set('watermark_enabled', String(isWatermarkBool));
-                  formData.set('watermark', String(isWatermarkBool));
-                  formData.set('pdf_title', safeTitle);
-                  formData.set('document_title', safeTitle);
-                  formData.set('custom_doc_title', safeTitle);
-                  formData.set('comment_label', effectiveCLabel);
-                  formData.set('comment_title', effectiveCLabel);
-                  formData.set('notes_title', effectiveCLabel);
-                  formData.set('comment_value', effectiveCValue);
-                  formData.set('comment_text', effectiveCValue);
-                  formData.set('notes_comment', effectiveCValue);
-                  formData.set('comment', effectiveCValue);
-                  const rawPricePerBag = formData.get('price_per_bag') ?? formData.get('rate_per_bag') ?? formData.get('rate_bag');
-                  if (rawPricePerBag !== undefined && rawPricePerBag !== null && String(rawPricePerBag).trim() !== '') {
-                    formData.set('price_per_bag', String(rawPricePerBag).trim());
-                    formData.set('rate_per_bag', String(rawPricePerBag).trim());
-                  }
-                } else if (formData && typeof formData === 'object') {
-                  if (validEffectiveId) {
-                    formData.id = validEffectiveId;
-                    formData.custom_invoice_id = validEffectiveId;
-                  } else {
-                    delete formData.id;
-                    delete formData.custom_invoice_id;
-                    delete formData.invoice_id;
-                  }
-                  if (!formData.shipment_instruction_id && canonicalShipmentInstructionId) {
-                    formData.shipment_instruction_id = canonicalShipmentInstructionId;
-                  }
-                  if (!formData.proforma_id && canonicalProformaId) formData.proforma_id = canonicalProformaId;
-                  if (!formData.contract_id && canonicalContractId) formData.contract_id = canonicalContractId;
-                  if (!formData.confirmation_id && (effectiveConfirmationId || rootWorkflowId)) {
-                    formData.confirmation_id = effectiveConfirmationId || rootWorkflowId;
-                  }
-                  formData.is_watermark_enabled = isWatermarkBool;
-                  formData.watermark_enabled = isWatermarkBool;
-                  formData.watermark = isWatermarkBool;
-                  formData.pdf_title = safeTitle;
-                  formData.document_title = safeTitle;
-                  formData.custom_doc_title = safeTitle;
-                  formData.comment_label = effectiveCLabel;
-                  formData.comment_title = effectiveCLabel;
-                  formData.notes_title = effectiveCLabel;
-                  formData.comment_value = effectiveCValue;
-                  formData.comment_text = effectiveCValue;
-                  formData.notes_comment = effectiveCValue;
-                  formData.comment = effectiveCValue;
-                  const rawPricePerBag = formData.price_per_bag ?? formData.rate_per_bag ?? formData.rate_bag;
-                  if (rawPricePerBag !== undefined && rawPricePerBag !== null && String(rawPricePerBag).trim() !== '') {
-                    const numP = Number(rawPricePerBag);
-                    formData.price_per_bag = !isNaN(numP) ? numP : rawPricePerBag;
-                    formData.rate_per_bag = !isNaN(numP) ? numP : rawPricePerBag;
-                  }
-                }
-
-                const res = await submitCustomInvoiceAction(formData, lang, submitTargetId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.custom_invoice_id || res.data?.invoice_id || validEffectiveId;
+                const submitVisit = activeFetchSeqRef.current;
+                const res = await submitCustomInvoiceAction(formData, lang, id);
+                if (activeFetchSeqRef.current !== submitVisit || finalizeLeaveIfPending(res)) return res;
+                if (res.success) {
+                  const newId = res.id || id;
                   if (newId) {
                     const cleanNewId = String(newId);
                     setSteps((prevSteps) =>
@@ -7514,10 +7228,10 @@ export function DocumentDraftWorkspace({
                       )
                     );
                   }
-                  let freshData = res.data;
+                  let freshData = extractCustomInvoiceData(res.data) || res.data;
                   try {
-                    if (newId) {
-                      const freshRes = await getCustomInvoiceAction(String(newId), lang);
+                    if (newId || effectiveConfirmationId) {
+                      const freshRes = await getCustomInvoiceAction(newId || effectiveConfirmationId, lang);
                       if (freshRes?.success && freshRes.data) {
                         freshData = freshRes.data;
                       }
@@ -7525,9 +7239,16 @@ export function DocumentDraftWorkspace({
                   } catch (e) {
                     console.warn('[DocumentDraftWorkspace] Re-fetch custom invoice after submit warning:', e);
                   }
+                  if (activeFetchSeqRef.current !== submitVisit) return res;
+                  const submittedFields = Object.fromEntries([...formData].filter(([key, value]) =>
+                    key !== 'seller_signature' && typeof value === 'string'
+                  ));
+                  if (formData.get('remove_seller_signature') === 'true') submittedFields.seller_signature = '';
                   setCustomInvoiceData((prev: any) => ({
                     ...(prev || {}),
+                    ...submittedFields,
                     ...(freshData || {}),
+                    _is_custom_invoice_loaded: true,
                     status: 'COMPLETED',
                     document_status: 'COMPLETED',
                     ...(newId ? { id: String(newId), custom_invoice_id: String(newId) } : {}),
@@ -7558,15 +7279,22 @@ export function DocumentDraftWorkspace({
                     console.error('[DocumentDraftWorkspace] Post-submit custom invoice stepper error:', stepErr);
                   }
 
-                  if (nextDocId) {
-                    targetList = targetList.map((s) =>
-                      isCommercialInvoiceStep(s)
-                        ? { ...s, redirect_id: nextDocId, redirectId: nextDocId, is_enabled: true, isEnabled: true }
-                        : isCustomInvoiceStep(s)
-                        ? { ...s, status: 'COMPLETED', is_enabled: true, isEnabled: true }
-                        : s
-                    );
-                  }
+                  if (activeFetchSeqRef.current !== submitVisit) return res;
+                  targetList = targetList.map((step) => {
+                    if (isCustomInvoiceStep(step)) {
+                      return {
+                        ...step,
+                        ...(newId ? { redirect_id: newId, redirectId: newId } : {}),
+                        status: 'COMPLETED',
+                        is_enabled: true,
+                        isEnabled: true,
+                      };
+                    }
+                    if (nextDocId && isCommercialInvoiceStep(step)) {
+                      return { ...step, redirect_id: nextDocId, redirectId: nextDocId, is_enabled: true, isEnabled: true };
+                    }
+                    return step;
+                  });
                   setSteps(targetList);
 
                   const visibleList = targetList.filter(isVisibleWorkflowStep);
@@ -7586,6 +7314,7 @@ export function DocumentDraftWorkspace({
         {/* Commercial Invoice Document Form: Visible when Commercial Invoice Step is active */}
         <DraftFormPane active={isCommercialInvoice} {...formPaneProps('commercial-invoice', isCommercialInvoice)}>
             <CommercialInvoiceDocumentForm
+              onDraftChanges={isCommercialInvoice ? handleDraftChanges : undefined}
               key="draft-form-commercial-invoice"
               dataVersion={commercialInvoiceVersion}
               initialData={commercialInvoiceData || initialCommercialInvoiceData || mergedCommercialInvoiceData || null}
@@ -7819,6 +7548,7 @@ export function DocumentDraftWorkspace({
         {/* Packing List Document Form: Visible when Packing List Step is active */}
         <DraftFormPane active={isPackingList} {...formPaneProps('packing-list', isPackingList)}>
             <PackingListDocumentForm
+              onDraftChanges={isPackingList ? handleDraftChanges : undefined}
               key="draft-form-packing-list"
               dataVersion={packingListVersion}
               initialData={
@@ -8061,6 +7791,7 @@ export function DocumentDraftWorkspace({
         {/* Phyto Certificate Document Form: Visible when Phyto Certificate Step is active */}
         <DraftFormPane active={isPhytoCertificate} {...formPaneProps('phyto-certificate', isPhytoCertificate)}>
             <PhytoCertificateDocumentForm
+              onDraftChanges={isPhytoCertificate ? handleDraftChanges : undefined}
               key="draft-form-phyto-certificate"
               dataVersion={phytoCertificateVersion}
               initialData={
@@ -8280,6 +8011,7 @@ export function DocumentDraftWorkspace({
         {/* Fumigation Certificate Document Form: Visible when Fumigation Certificate Step is active */}
         <DraftFormPane active={isFumigationCertificate} {...formPaneProps('fumigation-certificate', isFumigationCertificate)}>
             <FumigationCertificateDocumentForm
+              onDraftChanges={isFumigationCertificate ? handleDraftChanges : undefined}
               key="draft-form-fumigation-certificate"
               dataVersion={fumigationCertificateVersion}
               initialData={
@@ -8497,6 +8229,7 @@ export function DocumentDraftWorkspace({
         {/* Certificate of Origin Document Form: Visible when Certificate of Origin Step is active */}
         <DraftFormPane active={isCertificateOfOrigin} {...formPaneProps('certificate-of-origin', isCertificateOfOrigin)}>
             <CertificateOfOriginDocumentForm
+              onDraftChanges={isCertificateOfOrigin ? handleDraftChanges : undefined}
               key="draft-form-certificate-of-origin"
               dataVersion={certificateOfOriginVersion}
               initialData={
@@ -8754,6 +8487,7 @@ export function DocumentDraftWorkspace({
         {/* W & Q Certificate Document Form: Visible when W & Q Certificate Step is active */}
         <DraftFormPane active={isWqCertificate} {...formPaneProps('wq-certificate', isWqCertificate)}>
             <WqCertificateDocumentForm
+              onDraftChanges={isWqCertificate ? handleDraftChanges : undefined}
               key="draft-form-wq-certificate"
               dataVersion={wqCertificateVersion}
               initialData={

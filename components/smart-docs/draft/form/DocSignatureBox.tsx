@@ -356,7 +356,7 @@ export function DocSignatureBox({
   }, []);
 
   // Export current unified canvas signature to parent
-  const exportCanvasSignature = useCallback(() => {
+  const exportCanvasSignature = useCallback((stampSrc = uploadedStampSrc) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -376,9 +376,9 @@ export function DocSignatureBox({
     }
 
     // If no strokes drawn, but user uploaded a new stamp file:
-    if (uploadedStampSrc) {
-      lastExportedUrlRef.current = uploadedStampSrc;
-      onSignatureChangeRef.current(uploadedStampSrc);
+    if (stampSrc) {
+      lastExportedUrlRef.current = stampSrc;
+      onSignatureChangeRef.current(stampSrc);
       return;
     }
 
@@ -687,7 +687,7 @@ export function DocSignatureBox({
 
       setUploadedStampSrc(compressedRes);
       loadBaseImage(compressedRes, () => {
-        exportCanvasSignature();
+        exportCanvasSignature(compressedRes);
       });
     };
     reader.readAsDataURL(file);

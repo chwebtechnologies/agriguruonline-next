@@ -1,5 +1,6 @@
 'use client';
 
+import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
@@ -93,6 +94,7 @@ export interface CommercialInvoiceDocumentFormProps {
   lang?: string;
   dict?: any;
   readOnly?: boolean;
+  onDraftChanges?: (hasChanges: boolean) => void;
 }
 
 const DEFAULT_BANK_CHARGES_NOTE =
@@ -500,25 +502,6 @@ function extractCommercialTotalValue(data: any): string {
 }
 
 /**
- * Extracts balance payment from balance_payment.
- */
-function extractCommercialBalancePayment(data: any): string {
-  if (!data || typeof data !== 'object') return '';
-  const candidates = [
-    data?.commercial_invoice?.balance_payment,
-    data?.balance_payment,
-    data?.balancePayment,
-    data?.data?.balance_payment,
-  ];
-  for (const raw of candidates) {
-    if (raw === undefined || raw === null) continue;
-    const str = String(raw).replace(/,/g, '').trim();
-    if (str !== '') return str;
-  }
-  return '';
-}
-
-/**
  * Extracts advance payment from advance_payment candidates.
  */
 function extractCommercialAdvancePayment(data: any): string {
@@ -547,27 +530,16 @@ function extractCommercialAdvancePayment(data: any): string {
   return '';
 }
 
-/**
- * Normalizes currency amounts to backend decimal format (up to 17 digits before decimal and 2 digits after, e.g. "0.00").
- */
-function formatDecimal2ForPayload(
-  val: string | number | undefined | null,
-  forceRound = false
-): string {
-  if (val === undefined || val === null) return '0.00';
-  const cleaned = String(val).replace(/,/g, '').trim();
-  if (!cleaned) return '0.00';
-  if (/^\d{1,17}(?:\.\d{1,2})?$/.test(cleaned)) {
-    const [intPart, decPart = ''] = cleaned.split('.');
-    return `${intPart}.${decPart.padEnd(2, '0')}`;
-  }
-  if (forceRound) {
-    const num = parseFloat(cleaned);
-    if (!isNaN(num) && isFinite(num) && num >= 0) {
-      return num.toFixed(2);
-    }
-  }
-  return cleaned;
+function parsePaymentCents(value: string): bigint | null {
+  const amount = value.replace(/,/g, '').trim();
+  if (!/^(?:\d{1,17}(?:\.\d{0,2})?|\.\d{1,2})$/.test(amount)) return null;
+  const [whole, fraction = ''] = amount.split('.');
+  return BigInt((whole || '0') + fraction.padEnd(2, '0'));
+}
+
+function formatPaymentCents(cents: bigint): string {
+  const digits = String(cents).padStart(3, '0');
+  return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
 }
 
 /**
@@ -624,6 +596,7 @@ export function CommercialInvoiceDocumentForm({
   lang = 'en',
   dict,
   readOnly = false,
+  onDraftChanges,
 }: CommercialInvoiceDocumentFormProps) {
   // Refs
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -663,19 +636,11 @@ export function CommercialInvoiceDocumentForm({
   });
 
   // User interaction & dirty state tracking
-  const [hasDraftChanges, setHasDraftChanges] = useState<boolean>(false);
-  const [hasSubmitChanges, setHasSubmitChanges] = useState<boolean>(() => {
-    const statusFromData = extractCommercialInvoiceDocumentStatus(initialData, commercialStepItem);
-    return statusFromData !== 'COMPLETED';
-  });
+  const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
 
   const isUserDirtyRef = useRef<boolean>(false);
-  const [isDirty, setIsDirty] = useState(false);
   const markDirty = useCallback(() => {
-    isUserDirtyRef.current = true;
-    setIsDirty(true);
-    setHasDraftChanges(true);
-    setHasSubmitChanges(true);
+    setDraftEdit(Symbol());
   }, []);
 
   // Operation States & Draft ID
@@ -1101,10 +1066,6 @@ export function CommercialInvoiceDocumentForm({
   // Whether ADVANCE PAYMENT shows an editable input (controlled by any_advance or advance payment present)
   const [hasAnyAdvance, setHasAnyAdvance] = useState<boolean>(() => resolveAnyAdvance(initialData));
 
-  // Balance Payment & Total Value
-  const [balancePayment, setBalancePayment] = useState<string>(() =>
-    extractCommercialBalancePayment(initialData)
-  );
   const [totalValue, setTotalValue] = useState<string>(() =>
     extractCommercialTotalValue(initialData)
   );
@@ -1143,28 +1104,26 @@ export function CommercialInvoiceDocumentForm({
     return computedItemAmount;
   }, [totalValue, computedItemAmount]);
 
-  // Parsed Advance Payment (always non-negative)
-  const parsedAdvancePayment = useMemo(() => {
-    if (advancePayment !== '' && advancePayment !== undefined && advancePayment !== null) {
-      const parsed = Math.abs(parseFloat(String(advancePayment).replace(/,/g, '')));
-      if (!isNaN(parsed)) return parsed;
-    }
-    return 0;
-  }, [advancePayment]);
-
-  // Calculated Net Payable Total (bottom cell under TOTAL: "kitna abhi dena hai"):
-  // If advance is mentioned, calculates effectiveTotalValue - parsedAdvancePayment.
-  const calculatedPayableTotal = useMemo(() => {
-    if (parsedAdvancePayment > 0) {
-      return Math.max(0, effectiveTotalValue - parsedAdvancePayment);
-    }
-    return effectiveTotalValue;
-  }, [effectiveTotalValue, parsedAdvancePayment]);
+  // Work in cents so subtraction preserves every digit allowed by the API.
+  const totalCents = parsePaymentCents(totalValue) || parsePaymentCents(effectiveTotalValue.toFixed(2));
+  const hasValidTotal = totalCents !== null;
+  const totalValueForPayload = hasValidTotal ? formatPaymentCents(totalCents) : '';
+  const advanceCents = parsePaymentCents(hasAnyAdvance && advancePayment.trim() ? advancePayment : '0');
+  let advanceError = '';
+  if (advanceCents === null) {
+    advanceError = 'Enter a non-negative advance with up to 17 digits before the decimal and 2 after.';
+  } else if (hasValidTotal && advanceCents > totalCents) {
+    advanceError = `Enter the advance applied to this invoice. It cannot exceed ${currencySymbol} ${totalValueForPayload}.`;
+  }
+  const advanceValueForPayload = advanceCents === null ? '' : formatPaymentCents(advanceCents);
+  const balanceValueForPayload = hasValidTotal && advanceCents !== null && !advanceError
+    ? formatPaymentCents(totalCents - advanceCents)
+    : '';
 
   // Amount in words reflects the payable total at the bottom ("kitna abhi dena hai")
   const effectiveAmountInWords = useMemo(
-    () => convertAmountToWords(calculatedPayableTotal, currency),
-    [calculatedPayableTotal, currency]
+    () => balanceValueForPayload ? convertAmountToWords(balanceValueForPayload, currency) : '',
+    [balanceValueForPayload, currency]
   );
 
   // Bank Accounts Management (Fetched via /dms-fields/bank-details/:sellerId)
@@ -1439,6 +1398,16 @@ export function CommercialInvoiceDocumentForm({
     )
   );
 
+  const { hasDraftChanges, markDraftSaved } = useDraftChanges([
+    documentTitle, letterhead, watermark, sellerInstructionId, sellerId, companyLogoUrl, companyName,
+    sellerDetails, buyerId, buyerName, buyerDetails, invoiceNumber, invoiceDate, gstNumber,
+    buyerOrderNoDate, purchaseOrderNo, contractDate, otherReferences, placeOfReceipt,
+    countryOfOrigin, countryOfDestination, vesselVoyageNo, portOfLoading, termsDeliveryPayment,
+    shippingTerm, portOfDestination, finalDestination, countVessel, goodsDescription, quantityMt,
+    currency, ratePrice, hasAnyAdvance, advancePayment, selectedBankId, bankAccountDetails,
+    stampImageUrl, authoritySignatureTitle, bankChargesNote, commentLabel, commentValue,
+  ], draftEdit, setDraftEdit, onDraftChanges, isUserDirtyRef);
+
   // Hydrate form state when initialData arrives or dataVersion bumps
   useEffect(() => {
     const isDataVersionTriggered = Boolean(
@@ -1481,7 +1450,6 @@ export function CommercialInvoiceDocumentForm({
     const needsUpgrade = isIncomingRealCommercial && !hasLoadedRealCommercialRef.current;
 
     if (needsUpgrade || hasDocChanged || isDataVersionTriggered) {
-      isUserDirtyRef.current = false;
       isSavingOrSubmittingRef.current = false;
       if (isIncomingRealCommercial) hasLoadedRealCommercialRef.current = true;
       if (dataVersion !== undefined) lastDataVersionRef.current = dataVersion;
@@ -1490,9 +1458,8 @@ export function CommercialInvoiceDocumentForm({
     if (
       !isDataVersionTriggered &&
       !hasDocChanged &&
-      (isUserDirtyRef.current ||
-        isSavingOrSubmittingRef.current ||
-        (isFormInitializedRef.current && hasDraftChanges))
+      (isSavingOrSubmittingRef.current ||
+        (hasDraftChanges && (isFormInitializedRef.current || !needsUpgrade)))
     ) {
       const resolvedSig = resolveSignatureValue(initialData, sellers, sellerId);
       if (resolvedSig && !hasUserClearedSignatureRef.current && !stampImageUrl) {
@@ -1518,6 +1485,7 @@ export function CommercialInvoiceDocumentForm({
     } else if (!isIncomingRealCommercial) {
       setDraftId('');
     }
+    setDraftEdit(null);
     isFormInitializedRef.current = true;
     lastLoadedDocIdRef.current =
       currentIncomingDocId || sanitizeDocId(draftId || commercialInvoiceId) || '';
@@ -1783,16 +1751,7 @@ export function CommercialInvoiceDocumentForm({
     }
 
     const resolvedAdvance = extractCommercialAdvancePayment(initialData);
-    const nextAnyAdvance =
-      resolveAnyAdvance(initialData) || Boolean(resolvedAdvance && parseFloat(resolvedAdvance) > 0);
-    setHasAnyAdvance(nextAnyAdvance);
-
-    const resolvedBalancePay = extractCommercialBalancePayment(initialData);
-    if (resolvedBalancePay !== '') {
-      setBalancePayment(resolvedBalancePay);
-    } else if (hasDocChanged || isDataVersionTriggered) {
-      setBalancePayment('');
-    }
+    setHasAnyAdvance(resolveAnyAdvance(initialData));
 
     const resolvedTotalVal = extractCommercialTotalValue(initialData);
     if (resolvedTotalVal !== '') {
@@ -2019,16 +1978,10 @@ export function CommercialInvoiceDocumentForm({
     }
 
     // Advance Payment, Balance Payment & Total Value
-    const cleanAdv =
-      hasAnyAdvance && advancePayment
-        ? formatDecimal2ForPayload(parsedAdvancePayment, false)
-        : parsedAdvancePayment > 0
-          ? formatDecimal2ForPayload(parsedAdvancePayment, false)
-          : '0.00';
-    formData.append('advance_payment', cleanAdv);
-    formData.append('balance_payment', formatDecimal2ForPayload(calculatedPayableTotal, true));
-    formData.append('total_value', formatDecimal2ForPayload(effectiveTotalValue, true));
-    formData.append('total_amount', formatDecimal2ForPayload(effectiveTotalValue, true));
+    formData.append('advance_payment', advanceValueForPayload);
+    formData.append('balance_payment', balanceValueForPayload);
+    formData.append('total_value', totalValueForPayload);
+    formData.append('total_amount', totalValueForPayload);
 
     // Bank Account (editable)
     if (
@@ -2080,11 +2033,9 @@ export function CommercialInvoiceDocumentForm({
     watermark,
     invoiceNumber,
     invoiceDate,
-    hasAnyAdvance,
-    advancePayment,
-    parsedAdvancePayment,
-    calculatedPayableTotal,
-    effectiveTotalValue,
+    advanceValueForPayload,
+    balanceValueForPayload,
+    totalValueForPayload,
     selectedBankId,
     commentLabel,
     commentValue,
@@ -2107,7 +2058,9 @@ export function CommercialInvoiceDocumentForm({
     if (submit && !invoiceDate.trim()) fieldErrors.invoiceDate = 'Invoice date is required';
     if (submit && !selectedBankId.trim()) fieldErrors.selectedBankId = 'Bank details are required';
     if (submit && !stampImageUrl.trim()) fieldErrors.seller_signature = 'Seller signature is required';
-    if (submit && hasAnyAdvance && !(Number(advancePayment.replace(/,/g, '')) > 0)) {
+    if (!hasValidTotal) fieldErrors.totalValue = 'The invoice total must be non-negative and have up to 17 digits before the decimal.';
+    if (advanceError) fieldErrors.advancePayment = advanceError;
+    else if (submit && hasAnyAdvance && !advancePayment.trim()) {
       fieldErrors.advancePayment = 'Please enter advance payment';
     }
     if (Object.keys(fieldErrors).length === 0) return true;
@@ -2118,7 +2071,7 @@ export function CommercialInvoiceDocumentForm({
 
   // Handle Save As Draft
   const handleSaveDraft = async () => {
-    if (isSavingDraft || isSubmitting) return;
+    if (!hasDraftChanges || isSavingDraft || isSubmitting) return;
     if (!validateInvoice(false)) return;
     isSavingOrSubmittingRef.current = true;
     setIsSavingDraft(true);
@@ -2199,11 +2152,8 @@ export function CommercialInvoiceDocumentForm({
         }
       }
       isFormInitializedRef.current = true;
-      isUserDirtyRef.current = false;
       isDraftSavedToBackendRef.current = true;
-      setIsDirty(false);
-      setHasDraftChanges(false);
-      setHasSubmitChanges(true);
+      markDraftSaved();
       const statusFromRes = extractDocumentStatus(res?.data) || extractDocumentStatus(res);
       if (statusFromRes) setDocStatus(statusFromRes);
       setErrors({});
@@ -2244,8 +2194,10 @@ export function CommercialInvoiceDocumentForm({
   };
 
   // Handle Submit Commercial Invoice
+  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(getEffectiveCommercialInvoiceId()));
+
   const handleSubmit = async () => {
-    if (isSubmitting || isSavingDraft) return;
+    if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
     if (!validateInvoice(true)) return;
 
     const submitTargetInfo = getWorkflowSubmitButtonInfo({
@@ -2263,7 +2215,7 @@ export function CommercialInvoiceDocumentForm({
     setErrors({});
     try {
       let activeId = getEffectiveCommercialInvoiceId();
-      if (!activeId || isDirty || hasDraftChanges || !isDraftSavedToBackendRef.current) {
+      if (!activeId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
         try {
           const payloadToSave = getCommercialInvoiceFormData();
           let saveRes: any;
@@ -2279,9 +2231,7 @@ export function CommercialInvoiceDocumentForm({
               setDraftId(cleanNewId);
               activeId = cleanNewId;
               isDraftSavedToBackendRef.current = true;
-              setIsDirty(false);
-              setHasDraftChanges(false);
-              setHasSubmitChanges(true);
+              markDraftSaved();
               if (onSaveSuccess) onSaveSuccess(cleanNewId, saveRes.data);
             }
           }
@@ -2357,11 +2307,8 @@ export function CommercialInvoiceDocumentForm({
         }
       }
       isFormInitializedRef.current = true;
-      isUserDirtyRef.current = false;
       isDraftSavedToBackendRef.current = true;
-      setIsDirty(false);
-      setHasDraftChanges(false);
-      setHasSubmitChanges(false);
+      markDraftSaved();
       setDocStatus('COMPLETED');
       setErrors({});
 
@@ -2413,6 +2360,7 @@ export function CommercialInvoiceDocumentForm({
     let effectiveId = getEffectiveCommercialInvoiceId();
 
     if (!effectiveId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
+      if (!validateInvoice(false)) return;
       setIsSavingDraft(true);
       try {
         const formDataPayload = getCommercialInvoiceFormData();
@@ -2434,9 +2382,7 @@ export function CommercialInvoiceDocumentForm({
             setDraftId(newId);
             effectiveId = newId;
             isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            setIsDirty(false);
+            markDraftSaved();
             if (onSaveSuccess) onSaveSuccess(newId, res.data);
           }
         } else if (res) {
@@ -2481,6 +2427,7 @@ export function CommercialInvoiceDocumentForm({
     let effectiveId = getEffectiveCommercialInvoiceId();
 
     if (!effectiveId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
+      if (!validateInvoice(false)) return;
       setIsSavingDraft(true);
       try {
         const formDataPayload = getCommercialInvoiceFormData();
@@ -2502,9 +2449,7 @@ export function CommercialInvoiceDocumentForm({
             setDraftId(newId);
             effectiveId = newId;
             isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            setIsDirty(false);
+            markDraftSaved();
             if (onSaveSuccess) onSaveSuccess(newId, res.data);
           }
         } else if (res) {
@@ -3307,7 +3252,7 @@ export function CommercialInvoiceDocumentForm({
                   {/* AMOUNT (Total Value: Quantity * Rate or total_value) */}
                   <td className="py-3 px-3 align-top text-right" id="field-totalValue" data-field="totalValue">
                     <span className="font-bold text-[14px] text-foreground tracking-wide select-all tabular-nums">
-                      {currencySymbol} {formatAmountWithoutExtraZeros(effectiveTotalValue) || '0.00'}
+                      {currencySymbol} {totalValueForPayload || '—'}
                     </span>
                     {(errors.totalValue || errors.total_value) && (
                       <span className="text-[11px] text-brand-red font-semibold mt-1 px-0.5 tracking-tight animate-in fade-in duration-200 flex items-center justify-end gap-1.5">
@@ -3341,7 +3286,9 @@ export function CommercialInvoiceDocumentForm({
                         id="field-advancePayment-input"
                         name="advance_payment"
                         type="number"
-                        step="any"
+                        min="0"
+                        max={hasValidTotal ? totalValueForPayload : undefined}
+                        step="0.01"
                         align="right"
                         value={advancePayment}
                         onChange={(v) => {
@@ -3353,9 +3300,12 @@ export function CommercialInvoiceDocumentForm({
                             advance_payment: '',
                             advance_payment_amt: '',
                             advance_amount: '',
+                            balancePayment: '',
+                            balance_payment: '',
                           }));
                         }}
                         error={
+                          advanceError ||
                           errors.advancePayment ||
                           errors.advance_payment ||
                           errors.advance_payment_amt ||
@@ -3369,7 +3319,7 @@ export function CommercialInvoiceDocumentForm({
                       />
                     ) : (
                       <span className="font-bold text-[14px] text-foreground tracking-wide select-all tabular-nums">
-                        {currencySymbol} {formatAmountWithoutExtraZeros(parsedAdvancePayment) || '0.00'}
+                        {currencySymbol} {advanceValueForPayload}
                       </span>
                     )}
                   </td>
@@ -3395,7 +3345,7 @@ export function CommercialInvoiceDocumentForm({
                   </td>
                   <td className="py-2.5 px-3 align-top text-right" id="field-balancePayment" data-field="balancePayment">
                     <span className="font-bold text-[14px] text-foreground tracking-wide select-all tabular-nums">
-                      {currencySymbol} {formatAmountWithoutExtraZeros(calculatedPayableTotal) || '0.00'}
+                      {balanceValueForPayload ? `${currencySymbol} ${balanceValueForPayload}` : '—'}
                     </span>
                     {(errors.balancePayment || errors.balance_payment || errors.totalValue || errors.total_value) && (
                       <span className="text-[11px] text-brand-red font-semibold mt-1 px-0.5 tracking-tight animate-in fade-in duration-200 flex items-center justify-end gap-1.5">
@@ -3854,13 +3804,11 @@ export function CommercialInvoiceDocumentForm({
               isSubmitting ||
               isSavingDraft ||
               readOnly ||
-              (docStatus === 'COMPLETED' && !hasSubmitChanges)
+              !canSubmit
             }
             onClick={handleSubmit}
             title={
-              docStatus === 'COMPLETED' && !hasSubmitChanges
-                ? 'Commercial Invoice already submitted'
-                : undefined
+              !canSubmit ? (docStatus === 'COMPLETED' ? 'Commercial Invoice already submitted' : 'No changes to submit') : undefined
             }
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 group ${
               docStatus === 'COMPLETED' ? 'w-full sm:w-auto' : ''

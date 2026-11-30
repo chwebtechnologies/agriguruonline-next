@@ -1,5 +1,6 @@
 'use client';
 
+import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
@@ -117,6 +118,7 @@ export interface ContractDocumentFormProps {
   lang?: string;
   dict?: any;
   readOnly?: boolean;
+  onDraftChanges?: (hasChanges: boolean) => void;
 }
 
 const DEFAULT_FCL_TYPES: FormOptionItem[] = [
@@ -2244,6 +2246,7 @@ export function ContractDocumentForm({
   lang = 'en',
   dict,
   readOnly = false,
+  onDraftChanges,
 }: ContractDocumentFormProps) {
   // Helper to check for invalid placeholder IDs like "contract", "sales-contract", etc.
   const isInvalidPlaceholder = useCallback((val?: string | null): boolean => {
@@ -2328,34 +2331,11 @@ export function ContractDocumentForm({
   });
 
   // User interaction & dirty state tracking:
-  // - hasDraftChanges: enabled only if user made edits since opening or since last successful draft save
-  // - hasSubmitChanges: enabled if user made edits, or if an unconfirmed contract draft is already available to submit
-  const [hasDraftChanges, setHasDraftChanges] = useState<boolean>(false);
-  const [hasSubmitChanges, setHasSubmitChanges] = useState<boolean>(() => {
-    const isExplicitContract = Boolean(
-      initialData?.contract_number ||
-      initialData?.contract_id ||
-      initialData?.contractId ||
-      initialData?.contract ||
-      (initialData && !initialData.confirmation_number && !initialData.confirmation_id && initialData.status)
-    );
-    const statusFromData = isExplicitContract ? extractDocumentStatus(initialData) : 'PENDING';
-    const isCompleted =
-      statusFromData === 'COMPLETED' ||
-      (contractStepItem && normalizeStepStatus(contractStepItem.status || contractStepItem.document_status || contractStepItem.step_status) === 'completed');
-    const hasContractId = Boolean(
-      contractIdProp ||
-      initialData?.contract_id ||
-      initialData?.contractId ||
-      (initialData?.contract && typeof initialData.contract === 'object' ? initialData.contract.id || initialData.contract._id : '')
-    );
-    return hasContractId && !isCompleted;
-  });
+  const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
 
   const markDirty = useCallback((event?: React.SyntheticEvent) => {
     if (event?.target instanceof HTMLElement && event.target.hasAttribute('data-smart-docs-search')) return;
-    setHasDraftChanges(true);
-    setHasSubmitChanges(true);
+    setDraftEdit(Symbol());
   }, []);
 
   // Guard against blinking: if contract ID exists but data/status is still loading/unknown, wait with a smooth skeleton
@@ -3411,6 +3391,21 @@ export function ContractDocumentForm({
   }, [markDirty]);
 
   // UI States
+  const { hasDraftChanges, markDraftSaved } = useDraftChanges([
+    letterhead, watermark, documentTitle, confirmationNumber, confirmationDate, contractNumber,
+    contractDate, partiesHeader, sellerId, sellerInstruction, buyerId, buyerInstruction,
+    shippingInstruction, productId, hsnCode, productCountry, specification, shipmentRange,
+    paymentTerm, fclType, packing, markingBrand, loadingPort, loadingCondition, destinationPort,
+    fclQty, fclCapacity, mtQty, currency, currencyId, price, inspection, incoterm, insurance,
+    isPartialAllowed, splitCount, splits, isTranshipmentAllowed, isTransitClauseAllowed, hasAdvance,
+    advanceType, advanceAmount, advancePercentage, isSalesBrokerAllowed, brokerCommissionType,
+    brokerCommission, brokerCommissionAmt, brokerName, ectnField, cocFields, freeDays, emptyBags,
+    additionalComment, commentLabel, commentValue, otherTermsPayment, [...selectedDocuments].sort(),
+    shippingLine, arbitration, containerStandards, forceMajeur, confidentiality, notes,
+    importerTitle, importerSignature, importerAuthorityTitle, brokerTitle, brokerSignature,
+    brokerAuthorityTitle, exporterTitle, exporterSignature, exporterAuthorityTitle,
+  ], draftEdit, setDraftEdit, onDraftChanges);
+
   const [isSavingDraft, setIsSavingDraft] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -5471,10 +5466,7 @@ export function ContractDocumentForm({
     if (dataVersion !== undefined) {
       lastDataVersionRef.current = dataVersion;
     }
-    setHasDraftChanges(false);
-    const isCompleted = statusFromDoc === 'COMPLETED';
-    const hasId = Boolean(contractIdCandidate);
-    setHasSubmitChanges(hasId && !isCompleted);
+    setDraftEdit(null);
     if (contractIdCandidate && !isInvalidPlaceholder(contractIdCandidate) && contractIdCandidate !== confirmationId) {
       setDraftId(contractIdCandidate);
       lastLoadedDocIdRef.current = contractIdCandidate;
@@ -6574,6 +6566,7 @@ export function ContractDocumentForm({
   };
 
   const handleSaveDraft = async () => {
+    if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     const draftErrors = { ...getShipmentQuantityErrors(), ...getPartialErrors() };
     if (!confirmationDate) draftErrors.confirmationDate = 'Confirmation date is required';
     if (!contractDate) draftErrors.contractDate = 'Contract date is required';
@@ -6667,8 +6660,7 @@ export function ContractDocumentForm({
         'Contract saved as draft successfully!';
       toast.success(successText);
       setHasSavedDraft(true);
-      setHasDraftChanges(false);
-      setHasSubmitChanges(true);
+      markDraftSaved();
 
       const statusFromRes = extractDocumentStatus(res?.data) || extractDocumentStatus(res);
       if (statusFromRes) {
@@ -6791,7 +6783,10 @@ export function ContractDocumentForm({
     }
   };
 
+  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(hasSavedDraft || getEffectiveContractId()));
+
   const handleSubmit = async () => {
+    if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
     if (productId && String(productId).startsWith('prod-custom-')) {
       toast.error('The selected product has not been saved to the server yet. Please re-save or select a saved product.');
       return;
@@ -6853,8 +6848,7 @@ export function ContractDocumentForm({
         if (res?.success && !hasFieldErrors) {
           setHasSavedDraft(true);
           setDocStatus('COMPLETED');
-          setHasDraftChanges(false);
-          setHasSubmitChanges(false);
+          markDraftSaved();
           if (hasUserClearedExporterSigRef.current || !exporterSignature) {
             setExporterSignature('');
           }
@@ -8910,9 +8904,9 @@ export function ContractDocumentForm({
           {/* Submit */}
           <button
             type="button"
-            disabled={isSubmitting || isSavingDraft || readOnly || (docStatus === 'COMPLETED' && !hasSubmitChanges)}
+            disabled={isSubmitting || isSavingDraft || readOnly || !canSubmit}
             onClick={handleSubmit}
-            title={docStatus === 'COMPLETED' && !hasSubmitChanges ? 'Contract already submitted' : undefined}
+            title={!canSubmit ? (docStatus === 'COMPLETED' ? 'Contract already submitted' : 'No changes to submit') : undefined}
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 group ${
               docStatus === 'COMPLETED' ? 'w-full sm:w-auto' : ''
             }`}

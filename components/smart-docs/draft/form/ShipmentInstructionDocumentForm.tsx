@@ -1,5 +1,6 @@
 'use client';
 
+import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import DocToggle from './DocToggle';
 import DocTitleInput from './DocTitleInput';
@@ -44,6 +45,7 @@ import {
   getWorkflowSubmitButtonInfo,
   getWorkflowSubmitToastMessage,
   isSameWorkflowStep,
+  normalizeStepStatus,
 } from '@/lib/api/smart-docs.service';
 
 export interface FormOptionItem {
@@ -85,6 +87,7 @@ export interface ShipmentInstructionDocumentFormProps {
   lang?: string;
   dict?: any;
   readOnly?: boolean;
+  onDraftChanges?: (hasChanges: boolean) => void;
 }
 
 export function safeString(val: any, fallback = ''): string {
@@ -888,19 +891,16 @@ export function ShipmentInstructionDocumentForm({
   lang = 'en',
   dict,
   readOnly = false,
+  onDraftChanges,
 }: ShipmentInstructionDocumentFormProps) {
-  const [hasDraftChanges, setHasDraftChanges] = useState(false);
-  const [hasSubmitChanges, setHasSubmitChanges] = useState(false);
-  const [isDirty, setIsDirty] = useState(false);
+  const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
   const isDraftSavedToBackendRef = useRef<boolean>(false);
   const isFormInitializedRef = useRef<boolean>(false);
   const lastDataVersionRef = useRef<number>(dataVersion ?? 0);
   const lastLoadedDocIdRef = useRef<string>('');
 
   const markDirty = useCallback(() => {
-    setIsDirty(true);
-    setHasDraftChanges(true);
-    setHasSubmitChanges(true);
+    setDraftEdit(Symbol());
   }, []);
 
   // Canonical Draft ID: strictly the Shipment Instruction's self ID, NEVER contractId, proformaId, or confirmationId
@@ -915,13 +915,16 @@ export function ShipmentInstructionDocumentForm({
   );
 
   // Document Status: Only inherit status from initialData if genuine shipment markers exist
-  const [docStatus, setDocStatus] = useState<string>(() => {
-    const step = getShipmentInstructionStep(steps, selectedStep);
-    const stepStatus = step?.status || (step as any)?.document_status || (step as any)?.step_status;
-    if (stepStatus) return String(stepStatus).toUpperCase();
-    if (hasShipmentMarkers && initialData?.status) return String(initialData.status).toUpperCase();
-    return 'PENDING';
-  });
+  const shipmentStep = getShipmentInstructionStep(steps, selectedStep);
+  const loadedDocStatus = normalizeStepStatus(
+    shipmentStep?.status || shipmentStep?.document_status || shipmentStep?.step_status ||
+      (hasShipmentMarkers ? initialData?.status || initialData?.document_status : undefined),
+    shipmentStep,
+  ) === 'completed' ? 'COMPLETED' : 'PENDING';
+  const [docStatus, setDocStatus] = useState(loadedDocStatus);
+  useEffect(() => {
+    setDocStatus(loadedDocStatus);
+  }, [loadedDocStatus, shipmentInstructionId, dataVersion]);
 
   const candidateSelfId = sanitizeDocId(
     shipmentInstructionId ||
@@ -2464,6 +2467,13 @@ export function ShipmentInstructionDocumentForm({
     );
   });
 
+  const { hasDraftChanges, markDraftSaved } = useDraftChanges([
+    documentTitle, watermark, consigneeId, consigneeName, consigneeDetails, notifyParty1Id,
+    notifyParty1Details, notifyParty2Id, notifyParty2Details, extraNotifyParties, placeOfDelivery,
+    marksAndNumbers, marksImageUrl, freight, cocFieldsValue, specialInstruction, transitClauseValue,
+    transitClauseCountry, remarksTitle, remarksComment,
+  ], draftEdit, setDraftEdit, onDraftChanges);
+
   // Comprehensive hydration effect: synchronizes state when initialData arrives or updates asynchronously
   useEffect(() => {
     const isDataVersionTriggered = Boolean(
@@ -2500,7 +2510,7 @@ export function ShipmentInstructionDocumentForm({
     const hasDocIdChanged = Boolean(cleanId && cleanId !== lastLoadedDocIdRef.current);
 
     // If form has already initialized, NEVER overwrite user edits unless stepper version changed or doc ID changed!
-    if (isFormInitializedRef.current && !isDataVersionTriggered && !hasDocIdChanged && (isDirty || hasDraftChanges)) {
+    if (isFormInitializedRef.current && !isDataVersionTriggered && !hasDocIdChanged && hasDraftChanges) {
       return;
     }
 
@@ -2512,8 +2522,7 @@ export function ShipmentInstructionDocumentForm({
       lastLoadedDocIdRef.current = cleanId;
       setDraftId(cleanId);
     }
-    setIsDirty(false);
-    setHasDraftChanges(false);
+    setDraftEdit(null);
 
     // Only update fields if user has not actively made manual edits (unless stepper navigation triggered a refresh)
     const initialConsignee = extractInitialConsignee(initialData);
@@ -2522,9 +2531,9 @@ export function ShipmentInstructionDocumentForm({
       setConsigneeName(initialConsignee.name);
       setConsigneeDetails(initialConsignee.details);
     } else {
-      if (initialConsignee.id && (!consigneeId || !isDirty)) setConsigneeId(initialConsignee.id);
-      if (initialConsignee.name && (!consigneeName || !isDirty)) setConsigneeName(initialConsignee.name);
-      if (initialConsignee.details && (!consigneeDetails || !isDirty)) setConsigneeDetails(initialConsignee.details);
+      if (initialConsignee.id && (!consigneeId || !hasDraftChanges)) setConsigneeId(initialConsignee.id);
+      if (initialConsignee.name && (!consigneeName || !hasDraftChanges)) setConsigneeName(initialConsignee.name);
+      if (initialConsignee.details && (!consigneeDetails || !hasDraftChanges)) setConsigneeDetails(initialConsignee.details);
     }
 
     // Notify Parties
@@ -2533,8 +2542,8 @@ export function ShipmentInstructionDocumentForm({
       setNotifyParty1Id(p1.id);
       setNotifyParty1Details(p1.details);
     } else {
-      if (p1.id && (!notifyParty1Id || !isDirty)) setNotifyParty1Id(p1.id);
-      if (p1.details && (!notifyParty1Details || !isDirty)) setNotifyParty1Details(p1.details);
+      if (p1.id && (!notifyParty1Id || !hasDraftChanges)) setNotifyParty1Id(p1.id);
+      if (p1.details && (!notifyParty1Details || !hasDraftChanges)) setNotifyParty1Details(p1.details);
     }
 
     const p2 = extractInitialParty(2);
@@ -2542,11 +2551,11 @@ export function ShipmentInstructionDocumentForm({
       setNotifyParty2Id(p2.id);
       setNotifyParty2Details(p2.details);
     } else {
-      if (p2.id && (!notifyParty2Id || !isDirty)) setNotifyParty2Id(p2.id);
-      if (p2.details && (!notifyParty2Details || !isDirty)) setNotifyParty2Details(p2.details);
+      if (p2.id && (!notifyParty2Id || !hasDraftChanges)) setNotifyParty2Id(p2.id);
+      if (p2.details && (!notifyParty2Details || !hasDraftChanges)) setNotifyParty2Details(p2.details);
     }
 
-    if (!isDirty || isDataVersionTriggered || hasDocIdChanged) {
+    if (!hasDraftChanges || isDataVersionTriggered || hasDocIdChanged) {
       const extras: Array<{ id: string; details: string }> = [];
       for (let i = 3; i <= 6; i++) {
         const party = extractInitialParty(i);
@@ -2568,7 +2577,7 @@ export function ShipmentInstructionDocumentForm({
     );
     if (isDataVersionTriggered || hasDocIdChanged) {
       setPlaceOfDelivery(pod);
-    } else if (pod && (!placeOfDelivery || !isDirty)) {
+    } else if (pod && (!placeOfDelivery || !hasDraftChanges)) {
       setPlaceOfDelivery(pod);
     }
 
@@ -2590,7 +2599,7 @@ export function ShipmentInstructionDocumentForm({
       initialData.buyer_instruction?.marking,
       ''
     );
-    if (marks && (isDataVersionTriggered || !marksAndNumbers || !isDirty)) {
+    if (marks && (isDataVersionTriggered || !marksAndNumbers || !hasDraftChanges)) {
       setMarksAndNumbers(marks);
     }
 
@@ -2614,7 +2623,7 @@ export function ShipmentInstructionDocumentForm({
     const fr = safeString(initialData.freight, '');
     if (isDataVersionTriggered && fr) {
       setFreight(fr);
-    } else if (fr && (!freight || !isDirty)) {
+    } else if (fr && (!freight || !hasDraftChanges)) {
       setFreight(fr);
     } else if (!freight) {
       const term = safeString(
@@ -2640,14 +2649,14 @@ export function ShipmentInstructionDocumentForm({
       initialData.contract?.coc_fields_value;
     if (rawCoc !== null && rawCoc !== undefined && String(rawCoc).trim() !== '') {
       const formattedCoc = formatMultilineValue(rawCoc);
-      if ((!isDirty || isDataVersionTriggered) && (!cocFieldsValue || cocFieldsValue === DEFAULT_COC_FIELDS_VALUE || cocFieldsValue === 'IDF:\nUCR:\nPIP:')) {
+      if ((!hasDraftChanges || isDataVersionTriggered) && (!cocFieldsValue || cocFieldsValue === DEFAULT_COC_FIELDS_VALUE || cocFieldsValue === 'IDF:\nUCR:\nPIP:')) {
         setCocFieldsValue(formattedCoc);
       }
     }
 
     // Special instruction
     const nextSi = resolveInitialSpecialInstruction(initialData);
-    if (isDataVersionTriggered || (!isDirty && specialInstruction !== nextSi)) {
+    if (isDataVersionTriggered || (!hasDraftChanges && specialInstruction !== nextSi)) {
       setSpecialInstruction(nextSi);
     }
 
@@ -2661,7 +2670,7 @@ export function ShipmentInstructionDocumentForm({
     );
     if (isDataVersionTriggered || hasDocIdChanged) {
       setTransitClauseValue(rawTcVal);
-    } else if (rawTcVal && (!transitClauseValue || !isDirty)) {
+    } else if (rawTcVal && (!transitClauseValue || !hasDraftChanges)) {
       setTransitClauseValue(rawTcVal);
     }
 
@@ -2676,7 +2685,7 @@ export function ShipmentInstructionDocumentForm({
     );
     if (isDataVersionTriggered || hasDocIdChanged) {
       setTransitClauseCountry(rawTcCountry);
-    } else if (rawTcCountry && (!transitClauseCountry || !isDirty)) {
+    } else if (rawTcCountry && (!transitClauseCountry || !hasDraftChanges)) {
       setTransitClauseCountry(rawTcCountry);
     }
 
@@ -2688,7 +2697,7 @@ export function ShipmentInstructionDocumentForm({
         initialData.commentTitle,
       ''
     );
-    if (isDataVersionTriggered || hasDocIdChanged || !isDirty) setRemarksTitle(rt);
+    if (isDataVersionTriggered || hasDocIdChanged || !hasDraftChanges) setRemarksTitle(rt);
 
     const rc = safeString(
       initialData.remarks_comment ||
@@ -2697,13 +2706,13 @@ export function ShipmentInstructionDocumentForm({
         initialData.commentValue,
       ''
     );
-    if (isDataVersionTriggered || hasDocIdChanged || !isDirty) setRemarksComment(rc);
+    if (isDataVersionTriggered || hasDocIdChanged || !hasDraftChanges) setRemarksComment(rc);
 
     // Document Title & Watermark
     const titleVal = safeString(initialData.pdf_title || initialData.document_title || initialData.title, '');
-    if (isDataVersionTriggered ? Boolean(titleVal) : (titleVal && (!documentTitle || !isDirty))) setDocumentTitle(titleVal);
+    if (isDataVersionTriggered ? Boolean(titleVal) : (titleVal && (!documentTitle || !hasDraftChanges))) setDocumentTitle(titleVal);
 
-    if (!isDirty || isDataVersionTriggered) {
+    if (!hasDraftChanges || isDataVersionTriggered) {
       if (initialData.is_watermark_enabled !== undefined) setWatermark(Boolean(initialData.is_watermark_enabled));
       else if (initialData.watermark !== undefined) setWatermark(Boolean(initialData.watermark));
     }
@@ -3119,7 +3128,7 @@ export function ShipmentInstructionDocumentForm({
   };
 
   const handleSaveDraft = async () => {
-    if (isSavingDraft || isSubmitting || readOnly) return;
+    if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     if (!validateShipmentInstruction(false)) return;
     setIsSavingDraft(true);
     setErrors({}); // Always clear any existing error indicators on Save As Draft
@@ -3208,8 +3217,7 @@ export function ShipmentInstructionDocumentForm({
         lastLoadedDocIdRef.current = cleanId;
         isFormInitializedRef.current = true;
         isDraftSavedToBackendRef.current = true;
-        setHasDraftChanges(false);
-        setIsDirty(false);
+        markDraftSaved();
         if (typeof window !== 'undefined') {
           const url = new URL(window.location.href);
           url.searchParams.set('id', cleanId);
@@ -3247,8 +3255,10 @@ export function ShipmentInstructionDocumentForm({
   };
 
   // Handle Submit
+  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(draftId || effectiveInstructionId));
+
   const handleSubmit = async () => {
-    if (isSubmitting || isSavingDraft || readOnly) return;
+    if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
     if (!validateShipmentInstruction(true)) return;
 
     const submitTargetInfo = getWorkflowSubmitButtonInfo({
@@ -3354,9 +3364,7 @@ export function ShipmentInstructionDocumentForm({
         hasUserSelectedNewImageRef.current = false;
       }
       setDocStatus('COMPLETED');
-      setHasDraftChanges(false);
-      setHasSubmitChanges(false);
-      setIsDirty(false);
+      markDraftSaved();
 
       if (targetNextStep && onSelectStep && !onSubmitInstruction) {
         onSelectStep(targetNextStep);
@@ -3402,7 +3410,7 @@ export function ShipmentInstructionDocumentForm({
             setDraftId(newId);
             effectiveId = newId;
             isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
+            markDraftSaved();
             if (onSaveSuccess) onSaveSuccess(newId, res.data);
           }
         }
@@ -3439,7 +3447,7 @@ export function ShipmentInstructionDocumentForm({
             setDraftId(newId);
             effectiveId = newId;
             isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
+            markDraftSaved();
             if (onSaveSuccess) onSaveSuccess(newId, res.data);
           }
         }
@@ -4630,12 +4638,10 @@ export function ShipmentInstructionDocumentForm({
           {/* Submit */}
           <button
             type="button"
-            disabled={isSubmitting || isSavingDraft || readOnly || (docStatus === 'COMPLETED' && !hasSubmitChanges)}
+            disabled={isSubmitting || isSavingDraft || readOnly || !canSubmit}
             onClick={handleSubmit}
             title={
-              docStatus === 'COMPLETED' && !hasSubmitChanges
-                ? 'Shipment Instruction already submitted'
-                : undefined
+              !canSubmit ? (docStatus === 'COMPLETED' ? 'Shipment Instruction already submitted' : 'No changes to submit') : undefined
             }
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 group ${
               docStatus === 'COMPLETED' ? 'w-full sm:w-auto' : ''

@@ -1,5 +1,6 @@
 'use client';
 
+import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import DocUnderlineInput from './DocUnderlineInput';
 import DocTitleInput from './DocTitleInput';
@@ -35,7 +36,7 @@ import {
   extractLinkedCustomInvoiceId,
   getWorkflowSubmitButtonInfo,
   getWorkflowSubmitToastMessage,
-  isSameWorkflowStep,
+  isPlaceholder,
 } from '@/lib/api/smart-docs.service';
 
 export interface FormOptionItem {
@@ -62,12 +63,13 @@ export interface CustomInvoiceDocumentFormProps {
   products?: FormOptionItem[];
   currencies?: FormOptionItem[];
   shippingTerms?: FormOptionItem[];
-  onSaveDraft?: (payload: any) => Promise<any>;
+  onSaveDraft?: (payload: FormData) => Promise<any>;
   onSaveSuccess?: (savedId: string, savedData?: any) => void;
-  onSubmitInvoice?: (payload: any, id?: string, nextStep?: StepperDocumentItem | null) => Promise<any>;
+  onSubmitInvoice?: (payload: FormData, id?: string, nextStep?: StepperDocumentItem | null) => Promise<any>;
   lang?: string;
   dict?: any;
   readOnly?: boolean;
+  onDraftChanges?: (hasChanges: boolean) => void;
 }
 
 export function safeString(val: any, fallback = ''): string {
@@ -222,6 +224,34 @@ export function formatDateToYMD(val: any): string {
 
 const sellerBankAccountsCache = new Map<string, any[]>();
 
+function readCustomInvoiceFlag(value: unknown): boolean {
+  return typeof value === 'string'
+    ? ['true', '1'].includes(value.trim().toLowerCase())
+    : Boolean(value);
+}
+
+function formatBankDetails(item: unknown): string {
+  if (typeof item === 'string') return item.trim();
+  if (!item || typeof item !== 'object') return '';
+  const bank = item as Record<string, unknown>;
+  const details = safeString(bank.account_details ?? bank.bank_account_details);
+  if (details) return details;
+
+  const lines = [
+    ['A/C HOLDER NAME', bank.name ?? bank.account_name],
+    ['A/C NUMBER', bank.account_number ?? bank.account_no],
+    ['BANK NAME', bank.bank_name ?? bank.bankName],
+    ['BRANCH', bank.branch ?? bank.branch_name],
+    ['SWIFT CODE', bank.swift_code ?? bank.swift],
+    ['IFSC CODE', bank.ifsc_code ?? bank.ifsc],
+    ['IBAN', bank.iban],
+  ];
+  return lines.flatMap(([label, value]) => {
+    const text = safeString(value);
+    return text ? [`${label}: ${text}`] : [];
+  }).join('\n');
+}
+
 export function detectCustomInvoiceFieldInSentence(text: string): { key: string; rawField: string } | null {
   if (!text || typeof text !== 'string') return null;
   const lower = text.toLowerCase();
@@ -318,20 +348,21 @@ export function detectCustomInvoiceFieldInSentence(text: string): { key: string;
     return { key: 'price_per_bag', rawField: 'price_per_bag' };
   }
   if (
+    normalized.includes('authority title') ||
+    normalized.includes('signature title') ||
+    normalized.includes('signature label') ||
+    lower.includes('authoritysignaturetitle') ||
+    lower.includes('authority_signature_title')
+  ) {
+    return { key: 'authority_signature_title', rawField: 'authority_signature_title' };
+  }
+  if (
     normalized.includes('signature') ||
     normalized.includes('stamp') ||
     lower.includes('sellersignature') ||
     lower.includes('seller_signature')
   ) {
     return { key: 'seller_signature', rawField: 'seller_signature' };
-  }
-  if (
-    normalized.includes('authority title') ||
-    normalized.includes('signature title') ||
-    lower.includes('authoritysignaturetitle') ||
-    lower.includes('authority_signature_title')
-  ) {
-    return { key: 'authority_signature_title', rawField: 'authority_signature_title' };
   }
   if (normalized.includes('disclaimer') || lower.includes('disclaimer')) {
     return { key: 'disclaimer', rawField: 'disclaimer' };
@@ -457,7 +488,7 @@ export function scrollToAndFocusCustomInvoiceField(
     }
   }
 
-  if (!targetKey) return;
+  if (!/^[a-z0-9_-]+$/i.test(targetKey)) return;
 
   const selectors = [
     `#field-${targetKey}`,
@@ -498,6 +529,8 @@ export function scrollToAndFocusCustomInvoiceField(
       '#field-rate_per_bag',
       '[data-field="rate_per_bag"]'
     );
+  } else if (targetKey === 'authority_signature_title') {
+    selectors.unshift('[name="seller_signature_label"]');
   } else if (targetKey === 'seller_signature' || targetKey === 'stampImageUrl') {
     selectors.unshift('#field-seller_signature', '[data-field="seller_signature"]');
   } else if (targetKey === 'disclaimer') {
@@ -534,9 +567,11 @@ export function scrollToAndFocusCustomInvoiceField(
     );
   }
 
+  const form = document.getElementById('custom-invoice-form-card');
+  if (!form) return;
   let el: HTMLElement | null = null;
   for (const sel of selectors) {
-    const found = document.querySelector<HTMLElement>(sel);
+    const found = form.querySelector<HTMLElement>(sel);
     if (found) {
       el = found;
       break;
@@ -545,7 +580,7 @@ export function scrollToAndFocusCustomInvoiceField(
 
   if (!el) {
     const cleanKey = targetKey.toLowerCase().replace(/[-_.]/g, '');
-    const allFieldEls = document.querySelectorAll<HTMLElement>('[data-field], [id^="field-"]');
+    const allFieldEls = form.querySelectorAll<HTMLElement>('[data-field], [id^="field-"]');
     for (let i = 0; i < allFieldEls.length; i++) {
       const item = allFieldEls[i];
       const attr = (item.getAttribute('data-field') || item.id || '').toLowerCase().replace(/[-_.]/g, '');
@@ -674,6 +709,7 @@ export function parseCustomInvoiceBackendErrors(
       case 'customdoctitle':
       case 'custom_doc_title':
       case 'doctitle':
+      case 'title':
         return 'documentTitle';
       case 'commentlabel':
       case 'comment_label':
@@ -713,7 +749,6 @@ export function parseCustomInvoiceBackendErrors(
       fieldErrors.document_title = cleanMsg;
       fieldErrors.pdf_title = cleanMsg;
       fieldErrors.custom_doc_title = cleanMsg;
-      fieldErrors.title = cleanMsg;
     } else if (fieldKey === 'is_watermark_enabled') {
       fieldErrors.is_watermark_enabled = cleanMsg;
       fieldErrors.watermark_enabled = cleanMsg;
@@ -761,10 +796,8 @@ export function parseCustomInvoiceBackendErrors(
       fieldKey === 'comment_label' ||
       fieldKey === 'comment_title' ||
       fieldKey === 'commentLabel' ||
-      fieldKey === 'title' ||
       fieldKey === 'extra_title'
     ) {
-      fieldErrors.title = cleanMsg;
       fieldErrors.notes_title = cleanMsg;
       fieldErrors.extra_title = cleanMsg;
       fieldErrors.comment_label = cleanMsg;
@@ -784,8 +817,10 @@ export function parseCustomInvoiceBackendErrors(
       fieldErrors.comment_value = cleanMsg;
       fieldErrors.comment_text = cleanMsg;
       fieldErrors.commentValue = cleanMsg;
-    } else {
+    } else if (CUSTOM_INVOICE_FORM_FIELD_VISUAL_ORDER.includes(fieldKey)) {
       fieldErrors[fieldKey] = cleanMsg;
+    } else if (!generalError) {
+      generalError = cleanMsg;
     }
   };
 
@@ -878,25 +913,8 @@ export function CustomInvoiceDocumentForm({
   lang = 'en',
   dict,
   readOnly = false,
+  onDraftChanges,
 }: CustomInvoiceDocumentFormProps) {
-  // Validation check for legitimate document IDs (filters out placeholder strings)
-  const isCandidateValid = useCallback(
-    (val?: string | null): boolean => {
-      if (!val) return false;
-      const s = String(val).trim();
-      if (!s) return false;
-      if (
-        /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(
-          s
-        )
-      ) {
-        return false;
-      }
-      return true;
-    },
-    []
-  );
-
   const isInitialDataRealCustom = Boolean(
     initialData?.custom_invoice_id ||
     initialData?.custom_invoice_number ||
@@ -919,7 +937,7 @@ export function CustomInvoiceDocumentForm({
 
     const isValidOwnId = (val?: string | null) => {
       const clean = sanitizeDocId(val);
-      return Boolean(clean && !parentIds.has(clean) && isCandidateValid(clean));
+      return Boolean(clean && !parentIds.has(clean) && !isPlaceholder(clean));
     };
 
     // 1. Direct from prop
@@ -947,8 +965,8 @@ export function CustomInvoiceDocumentForm({
     const directCandidates = [
       initialData?.custom_invoice_id,
       initialData?.customInvoiceId,
-      initialData?.invoice_id,
-      initialData?.invoiceId,
+      hasCustomMarkers ? initialData?.invoice_id : undefined,
+      hasCustomMarkers ? initialData?.invoiceId : undefined,
       initialData?.custom_id,
       initialData?.customId,
       initialData?.custom_invoice?.id,
@@ -970,7 +988,6 @@ export function CustomInvoiceDocumentForm({
     selectedStep,
     initialData,
     hasCustomMarkers,
-    isCandidateValid,
     shipmentInstructionId,
     proformaId,
     contractId,
@@ -978,73 +995,26 @@ export function CustomInvoiceDocumentForm({
   ]);
 
   const [draftId, setDraftId] = useState<string>(() => effectiveCustomInvoiceId || '');
-  const isDraftSavedToBackendRef = useRef<boolean>(false);
-
-  // Keep draftId in sync when effectiveCustomInvoiceId updates (e.g. stepper loads)
   useEffect(() => {
-    if (
-      effectiveCustomInvoiceId &&
-      isCandidateValid(effectiveCustomInvoiceId) &&
-      effectiveCustomInvoiceId !== draftId
-    ) {
-      setDraftId(effectiveCustomInvoiceId);
-      isDraftSavedToBackendRef.current = true;
-    }
-  }, [effectiveCustomInvoiceId, isCandidateValid, draftId]);
+    setDraftId(effectiveCustomInvoiceId);
+  }, [effectiveCustomInvoiceId]);
 
-  const cleanSelfId = useMemo(() => {
-    if (draftId && isCandidateValid(draftId)) return draftId;
-    if (effectiveCustomInvoiceId && isCandidateValid(effectiveCustomInvoiceId)) return effectiveCustomInvoiceId;
-    return undefined;
-  }, [draftId, effectiveCustomInvoiceId, isCandidateValid]);
+  const cleanSelfId = draftId || effectiveCustomInvoiceId;
 
-  // Document Status: 'PENDING' shows Save As Draft; 'COMPLETED' strictly hides Save As Draft
-  const [docStatus, setDocStatus] = useState<string>(() => {
-    const customStep = getCustomInvoiceStep(steps, selectedStep);
-    const raw = String(
-      initialData?.status ||
-      initialData?.document_status ||
-      customStep?.status ||
-      customStep?.document_status ||
-      'PENDING'
-    ).toUpperCase();
-    if (raw === 'COMPLETED' || raw === 'COMPLETE' || raw === 'DONE' || raw === 'APPROVED' || raw === 'SUCCESS') {
-      return 'COMPLETED';
-    }
-    return 'PENDING';
-  });
-
-  // User interaction & dirty state tracking:
-  // - hasDraftChanges: enabled only if user made edits since opening or since last successful draft save
-  // - hasSubmitChanges: enabled if user made edits, or if an uncompleted custom invoice is available to submit
-  const [hasDraftChanges, setHasDraftChanges] = useState<boolean>(false);
-  const [hasSubmitChanges, setHasSubmitChanges] = useState<boolean>(() => {
-    const customStep = getCustomInvoiceStep(steps, selectedStep);
-    const raw = String(
-      initialData?.status ||
-      initialData?.document_status ||
-      customStep?.status ||
-      customStep?.document_status ||
-      'PENDING'
-    ).toUpperCase();
-    const isCompleted =
-      raw === 'COMPLETED' ||
-      raw === 'COMPLETE' ||
-      raw === 'DONE' ||
-      raw === 'APPROVED' ||
-      raw === 'SUCCESS';
-    return !isCompleted;
-  });
-
-  const [isDirty, setIsDirty] = useState<boolean>(false);
+  const customStep = getCustomInvoiceStep(steps, selectedStep);
+  const currentStatus = String(
+    initialData?.status || initialData?.document_status || initialData?.custom_invoice_status ||
+    customStep?.status || customStep?.document_status || customStep?.step_status || 'PENDING'
+  ).trim().toUpperCase();
+  const isCompleted = /^(COMPLETED?|DONE|APPROVED|SUCCESS|SUBMITTED)$/.test(currentStatus);
+  const [docStatus, setDocStatus] = useState(isCompleted ? 'COMPLETED' : 'PENDING');
+  const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
   const isFormInitializedRef = useRef<boolean>(false);
   const lastDataVersionRef = useRef<number>(dataVersion ?? 0);
   const lastLoadedDocIdRef = useRef<string>('');
 
   const markDirty = useCallback(() => {
-    setIsDirty(true);
-    setHasDraftChanges(true);
-    setHasSubmitChanges(true);
+    setDraftEdit(Symbol());
   }, []);
 
   // Guard against blinking: if doc ID exists but data/status is still loading, wait with a smooth skeleton
@@ -1060,439 +1030,79 @@ export function CustomInvoiceDocumentForm({
     !steps?.some((s) => isCustomInvoiceStep(s) && (s.status || s.document_status || s.step_status))
   );
 
-  // Sync docStatus when steps or initialData updates
   useEffect(() => {
-    const customStep = getCustomInvoiceStep(steps, selectedStep);
-    const raw = String(
-      initialData?.status ||
-      initialData?.document_status ||
-      customStep?.status ||
-      customStep?.document_status ||
-      ''
-    ).toUpperCase();
-    if (raw === 'COMPLETED' || raw === 'COMPLETE' || raw === 'DONE' || raw === 'APPROVED' || raw === 'SUCCESS') {
-      setDocStatus('COMPLETED');
-    } else if (raw === 'PENDING' || raw === 'DRAFT' || raw === 'IN_PROGRESS') {
-      setDocStatus('PENDING');
-    }
-  }, [initialData, steps, selectedStep]);
+    setDocStatus(isCompleted ? 'COMPLETED' : 'PENDING');
+  }, [isCompleted, effectiveCustomInvoiceId, dataVersion]);
 
-  // Document Title & Watermark
-  const [customDocTitle, setCustomDocTitle] = useState<string>(() =>
-    safeString(initialData?.custom_doc_title || initialData?.document_title, 'CUSTOM INVOICE')
-  );
-  const [watermarkEnabled, setWatermarkEnabled] = useState<boolean>(() => {
-    if (initialData?.is_watermark_enabled !== undefined) return Boolean(initialData.is_watermark_enabled);
-    if (initialData?.watermark !== undefined) return Boolean(initialData.watermark);
-    if (initialData?.watermark_enabled !== undefined) return Boolean(initialData.watermark_enabled);
-    return true;
-  });
-
-  // EDITABLE INPUTS:
-  // 1. Invoice Number (INVOICE NO:) — strictly from Custom Invoice data, never fall back to contract/proforma numbers
-  const [invoiceNumber, setInvoiceNumber] = useState<string>(() =>
-    safeString(
-      initialData?.custom_invoice_number ||
-        initialData?.custom_invoice_no ||
-        initialData?.custom_invoice?.invoice_number ||
-        initialData?.custom_invoice?.invoice_no ||
-        (isInitialDataRealCustom ? initialData?.invoice_number || initialData?.invoice_no : '') ||
-        '',
-      ''
-    )
-  );
-
-  // 2. Invoice Date (INVOICE DATE:) — strictly from Custom Invoice data, never fall back to contract/proforma dates
-  const [invoiceDate, setInvoiceDate] = useState<string>(() => {
-    const raw =
-      initialData?.custom_invoice_date ||
-      initialData?.custom_invoice?.invoice_date ||
-      (isInitialDataRealCustom ? initialData?.invoice_date || initialData?.date : '') ||
-      '';
-    return formatDateToYMD(raw);
-  });
-
-  // 3. Gross Weight (key: gross_weight; placeholder "0.000" shown when empty)
-  const [grossWeight, setGrossWeight] = useState<string>(() =>
-    resolveWeightString(initialData?.custom_invoice?.gross_weight, initialData?.gross_weight)
-  );
-
-  // 4. Rate Breakdown Inputs (FOB Rate, Freight Rate, Commission Rate, Rate Per Bag)
-  const [fobRate, setFobRate] = useState<string>(() =>
-    parseNumericInputValue(
-      initialData?.custom_invoice?.fob_rate,
-      initialData?.fob_rate,
-      initialData?.fobRate,
-      initialData?.fob_price,
-      initialData?.fob
-    )
-  );
-  const [freightRate, setFreightRate] = useState<string>(() =>
-    parseNumericInputValue(
-      initialData?.custom_invoice?.freight_rate,
-      initialData?.freight_rate,
-      initialData?.freightRate,
-      initialData?.freight_price
-    )
-  );
-  const [insuranceRate, setInsuranceRate] = useState<string>(() =>
-    parseNumericInputValue(
-      initialData?.custom_invoice?.insurance_rate,
-      initialData?.insurance_rate,
-      initialData?.insuranceRate,
-      initialData?.insurance_amount,
-      initialData?.insuranceAmount
-    )
-  );
-  const [commissionRate, setCommissionRate] = useState<string>(() =>
-    parseNumericInputValue(
-      initialData?.custom_invoice?.commission_rate,
-      initialData?.commission_rate,
-      initialData?.commissionRate,
-      initialData?.commission
-    )
-  );
-  const [ratePerBag, setRatePerBag] = useState<string>(() =>
-    parseNumericInputValue(
-      initialData?.custom_invoice?.price_per_bag,
-      initialData?.price_per_bag,
-      initialData?.pricePerBag,
-      initialData?.rate_per_bag,
-      initialData?.rate_bag,
-      initialData?.bag_rate
-    )
-  );
-
-  // 5. Authority Signature Title & Disclaimer
-  const [authoritySignatureTitle, setAuthoritySignatureTitle] = useState<string>(() =>
-    safeString(
-      initialData?.authority_signature_title ||
-      initialData?.seller_signature_label ||
-      initialData?.authority_title,
-      'AUTHORITY SIGNATURE'
-    )
-  );
-  const [disclaimer, setDisclaimer] = useState<string>(() => {
-    const customDisc =
-      initialData?.custom_invoice?.disclaimer ||
-      initialData?.custom_invoice_disclaimer ||
-      initialData?.invoice_disclaimer;
-    if (customDisc && typeof customDisc === 'string' && customDisc.trim()) {
-      return customDisc.trim();
-    }
-    const rawDisc = safeString(initialData?.disclaimer, '');
-    // Prevent Proforma's bank charges note from leaking into Custom Invoice disclaimer
-    if (rawDisc && !/bank charges|deduct bank charges/i.test(rawDisc)) {
-      return rawDisc;
-    }
-    return '';
-  });
-
-  // 6. Notes: Title and Comment
-  const [notesTitle, setNotesTitle] = useState<string>(() =>
-    safeString(initialData?.notes_title || initialData?.extra_title || initialData?.comment_title || initialData?.comment_label, '')
-  );
-  const [notesComment, setNotesComment] = useState<string>(() => {
-    const raw = safeString(initialData?.notes_comment || initialData?.extra_comment || initialData?.comment || initialData?.comment_value, '');
-    if (/PLEASE DO NOT MENTION INVOICE NUMBER/i.test(raw)) return '';
-    return raw;
-  });
-
-  // 7. Signature & Stamp State
-  const hasUserClearedSignatureRef = useRef<boolean>(false);
-  const [stampImageUrl, setStampImageUrl] = useState<string>(() => {
-    const raw =
-      initialData?.seller_signature ||
-      initialData?.seller_signature_url ||
-      initialData?.signature ||
-      initialData?.stamp_image_url ||
-      initialData?.stamp ||
-      '';
-    return raw ? formatSignatureUrl(raw) : '';
-  });
-
-  // 8. Bank Account Selection State
-  const [selectedBankId, setSelectedBankId] = useState<string>(() =>
-    safeString(
-      initialData?.custom_invoice?.bank_details_id ||
-        initialData?.custom_invoice?.bank_account_id ||
-        initialData?.bank_details_id ||
-        initialData?.bank_account_id ||
-        initialData?.bank_id ||
-        initialData?.proforma?.bank_details_id ||
-        initialData?.proforma?.bank_account_id ||
-        initialData?.proforma?.bank_id ||
-        '',
-      ''
-    )
-  );
-  const [bankAccountDetails, setBankAccountDetails] = useState<string>(() =>
-    safeString(
-      initialData?.custom_invoice?.bank_details ||
-        initialData?.custom_invoice?.bank_account_details ||
-        initialData?.bank_details ||
-        initialData?.bank_account_details ||
-        initialData?.proforma?.bank_details ||
-        initialData?.proforma?.bank_account_details ||
-        '',
-      ''
-    )
-  );
+  const [customDocTitle, setCustomDocTitle] = useState('CUSTOM INVOICE');
+  const [watermarkEnabled, setWatermarkEnabled] = useState(true);
+  const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [invoiceDate, setInvoiceDate] = useState('');
+  const [grossWeight, setGrossWeight] = useState('');
+  const [fobRate, setFobRate] = useState('');
+  const [freightRate, setFreightRate] = useState('');
+  const [insuranceRate, setInsuranceRate] = useState('');
+  const [commissionRate, setCommissionRate] = useState('');
+  const [ratePerBag, setRatePerBag] = useState('');
+  const [authoritySignatureTitle, setAuthoritySignatureTitle] = useState('AUTHORITY SIGNATURE');
+  const [disclaimer, setDisclaimer] = useState('');
+  const [notesTitle, setNotesTitle] = useState('');
+  const [notesComment, setNotesComment] = useState('');
+  const hasUserClearedSignatureRef = useRef(false);
+  const [stampImageUrl, setStampImageUrl] = useState('');
+  const [selectedBankId, setSelectedBankId] = useState('');
+  const [savedBankDetails, setBankAccountDetails] = useState('');
   const [sellerBankAccounts, setSellerBankAccounts] = useState<any[]>([]);
   const [bankModalOpen, setBankModalOpen] = useState<boolean>(false);
   const [bankModalMode, setBankModalMode] = useState<'add' | 'edit'>('add');
   const [editingBankItem, setEditingBankItem] = useState<any | null>(null);
   const [isLoadingBankAccounts, setIsLoadingBankAccounts] = useState(false);
 
-  // Hydrate form states when fresh initialData arrives from API or when stepper navigation triggers
+  const { hasDraftChanges, markDraftSaved } = useDraftChanges([
+    customDocTitle, watermarkEnabled, invoiceNumber, invoiceDate, grossWeight, fobRate, freightRate,
+    insuranceRate, commissionRate, ratePerBag, authoritySignatureTitle, disclaimer, notesTitle,
+    notesComment, stampImageUrl, selectedBankId, savedBankDetails,
+  ], draftEdit, setDraftEdit, onDraftChanges);
+
   useEffect(() => {
-    const isDataVersionTriggered = Boolean(
-      dataVersion !== undefined && dataVersion !== lastDataVersionRef.current
-    );
-
-    if (!initialData || typeof initialData !== 'object') {
-      if (isDataVersionTriggered) {
-        setNotesTitle('');
-        setNotesComment('');
-      }
-      return;
-    }
-
-    const invoiceIdCandidate = safeString(
-      initialData?.custom_invoice_id ||
-      initialData?.invoice_id ||
-      (hasCustomMarkers && initialData?.id ? initialData.id : '') ||
-      (hasCustomMarkers && initialData?._id ? initialData._id : ''),
-      ''
-    );
-    const hasDocIdChanged = Boolean(invoiceIdCandidate && invoiceIdCandidate !== lastLoadedDocIdRef.current);
-
-    // If form has already initialized, NEVER overwrite user edits unless stepper version changed or doc ID changed!
-    if (isFormInitializedRef.current && !isDataVersionTriggered && !hasDocIdChanged && (isDirty || hasDraftChanges)) {
-      return;
-    }
+    const data = initialData || {};
+    const version = dataVersion ?? 0;
+    const id = effectiveCustomInvoiceId;
+    const documentChanged = id !== lastLoadedDocIdRef.current;
+    const reloaded = version !== lastDataVersionRef.current;
+    if (isFormInitializedRef.current && !documentChanged && !reloaded && hasDraftChanges) return;
 
     isFormInitializedRef.current = true;
-    if (dataVersion !== undefined) {
-      lastDataVersionRef.current = dataVersion;
-    }
-    if (invoiceIdCandidate) {
-      lastLoadedDocIdRef.current = invoiceIdCandidate;
-      setDraftId(invoiceIdCandidate);
-    }
-    setIsDirty(false);
-    setHasDraftChanges(false);
-
-    const customStep = getCustomInvoiceStep(steps, selectedStep);
-    const raw = String(
-      initialData?.status ||
-      initialData?.document_status ||
-      customStep?.status ||
-      customStep?.document_status ||
-      'PENDING'
-    ).toUpperCase();
-    const isCompleted =
-      raw === 'COMPLETED' ||
-      raw === 'COMPLETE' ||
-      raw === 'DONE' ||
-      raw === 'APPROVED' ||
-      raw === 'SUCCESS';
-    setHasSubmitChanges(!isCompleted);
-
-    if (initialData.custom_doc_title !== undefined || initialData.document_title !== undefined) {
-      setCustomDocTitle(safeString(initialData.custom_doc_title || initialData.document_title, 'CUSTOM INVOICE'));
-    }
-    if (initialData.is_watermark_enabled !== undefined) setWatermarkEnabled(Boolean(initialData.is_watermark_enabled));
-    else if (initialData.watermark !== undefined) setWatermarkEnabled(Boolean(initialData.watermark));
-    else if (initialData.watermark_enabled !== undefined) setWatermarkEnabled(Boolean(initialData.watermark_enabled));
-
-    const isRealCustom = Boolean(
-      initialData?.custom_invoice_id ||
-      initialData?.custom_invoice_number ||
-      initialData?.custom_invoice_no ||
-      initialData?._is_custom_invoice_loaded ||
-      initialData?.document_type === 'custom_invoice' ||
-      initialData?.doc_type === 'custom_invoice' ||
-      (initialData?.custom_invoice && typeof initialData.custom_invoice === 'object' && (initialData.custom_invoice.id || initialData.custom_invoice.custom_invoice_number))
-    );
-
-    if (isRealCustom) {
-      const inv = safeString(
-        initialData.custom_invoice_number ||
-          initialData.custom_invoice_no ||
-          initialData.custom_invoice?.invoice_number ||
-          initialData.custom_invoice?.invoice_no ||
-          initialData.invoice_number ||
-          initialData.invoice_no ||
-          '',
-        ''
-      );
-      if (inv) {
-        setInvoiceNumber(inv);
-      } else if (hasDocIdChanged) {
-        setInvoiceNumber('');
-      }
-
-      const rawDate =
-        initialData.custom_invoice_date ||
-        initialData.custom_invoice?.invoice_date ||
-        initialData.invoice_date ||
-        initialData.date;
-      if (rawDate !== undefined) {
-        setInvoiceDate(formatDateToYMD(rawDate));
-      }
-    } else if (hasDocIdChanged || isDataVersionTriggered) {
-      if (hasDocIdChanged) {
-        setInvoiceNumber('');
-        setInvoiceDate('');
-      }
+    lastLoadedDocIdRef.current = id;
+    lastDataVersionRef.current = version;
+    if (documentChanged || reloaded) {
+      setErrors({});
+      hasUserClearedSignatureRef.current = false;
     }
 
-    const nextGrossWeight = resolveWeightString(
-      initialData.custom_invoice?.gross_weight,
-      initialData.gross_weight
-    );
-    if (
-      nextGrossWeight !== '' ||
-      initialData.gross_weight !== undefined ||
-      initialData.custom_invoice?.gross_weight !== undefined ||
-      isDataVersionTriggered ||
-      hasDocIdChanged
-    ) {
-      setGrossWeight(nextGrossWeight);
-    }
+    setCustomDocTitle(safeString(data.pdf_title ?? data.custom_doc_title ?? data.document_title ?? data.title, 'CUSTOM INVOICE'));
+    setWatermarkEnabled(readCustomInvoiceFlag(data.is_watermark_enabled ?? data.watermark_enabled ?? data.watermark ?? true));
+    setInvoiceNumber(hasCustomMarkers ? safeString(data.invoice_number ?? data.custom_invoice_number ?? data.custom_invoice_no ?? data.invoice_no) : '');
+    setInvoiceDate(hasCustomMarkers ? formatDateToYMD(data.invoice_date ?? data.custom_invoice_date ?? data.date) : '');
+    setGrossWeight(resolveWeightString(data.gross_weight));
+    setFobRate(parseNumericInputValue(data.fob_rate ?? data.fobRate ?? data.fob_price ?? data.fob));
+    setFreightRate(parseNumericInputValue(data.freight_rate ?? data.freightRate ?? data.freight_price));
+    setInsuranceRate(parseNumericInputValue(data.insurance_rate ?? data.insuranceRate ?? data.insurance_amount ?? data.insuranceAmount));
+    setCommissionRate(parseNumericInputValue(data.commission_rate ?? data.commissionRate ?? data.commission));
+    setRatePerBag(parseNumericInputValue(data.price_per_bag ?? data.pricePerBag ?? data.rate_per_bag ?? data.rate_bag ?? data.bag_rate));
+    setAuthoritySignatureTitle(safeString(data.seller_signature_label ?? data.authority_signature_title ?? data.authority_title, 'AUTHORITY SIGNATURE'));
+    setDisclaimer(safeString(data.disclaimer ?? data.custom_invoice_disclaimer ?? data.invoice_disclaimer));
+    setNotesTitle(safeString(data.comment_label ?? data.comment_title ?? data.notes_title ?? data.extra_title));
+    setNotesComment(safeString(data.comment_value ?? data.comment_text ?? data.notes_comment ?? data.extra_comment ?? data.comment));
+    const signature = data.seller_signature ?? data.seller_signature_url ?? data.signature ?? data.stamp_image_url ?? data.stamp;
+    setStampImageUrl(signature ? formatSignatureUrl(signature) : '');
 
-    const nextFob = parseNumericInputValue(
-      initialData.custom_invoice?.fob_rate,
-      initialData.fob_rate,
-      initialData.fobRate,
-      initialData.fob_price,
-      initialData.fob
-    );
-    setFobRate(nextFob);
+    const bank = data.bank_details ?? data.bank_account_details;
+    setSelectedBankId(sanitizeDocId(data.bank_details_id ?? data.bank_account_id ?? data.bank_id ?? bank?.id));
+    setBankAccountDetails(formatBankDetails(bank));
+    setDraftEdit(null);
+  }, [initialData, dataVersion, effectiveCustomInvoiceId, hasCustomMarkers]);
 
-    const nextFreight = parseNumericInputValue(
-      initialData.custom_invoice?.freight_rate,
-      initialData.freight_rate,
-      initialData.freightRate,
-      initialData.freight_price
-    );
-    setFreightRate(nextFreight);
-
-    const nextInsurance = parseNumericInputValue(
-      initialData.custom_invoice?.insurance_rate,
-      initialData.insurance_rate,
-      initialData.insuranceRate,
-      initialData.insurance_amount,
-      initialData.insuranceAmount
-    );
-    setInsuranceRate(nextInsurance);
-
-    const nextCommission = parseNumericInputValue(
-      initialData.custom_invoice?.commission_rate,
-      initialData.commission_rate,
-      initialData.commissionRate,
-      initialData.commission
-    );
-    setCommissionRate(nextCommission);
-
-    const nextRatePerBag = parseNumericInputValue(
-      initialData.custom_invoice?.price_per_bag,
-      initialData.price_per_bag,
-      initialData.pricePerBag,
-      initialData.rate_per_bag,
-      initialData.rate_bag,
-      initialData.bag_rate
-    );
-    setRatePerBag(nextRatePerBag);
-
-    if (initialData.authority_signature_title !== undefined || initialData.seller_signature_label !== undefined || initialData.authority_title !== undefined) {
-      setAuthoritySignatureTitle(
-        safeString(
-          initialData.authority_signature_title ||
-          initialData.seller_signature_label ||
-          initialData.authority_title,
-          'AUTHORITY SIGNATURE'
-        )
-      );
-    }
-
-    const customDisc =
-      initialData.custom_invoice?.disclaimer ||
-      initialData.custom_invoice_disclaimer ||
-      initialData.invoice_disclaimer;
-    if (customDisc && typeof customDisc === 'string' && customDisc.trim()) {
-      setDisclaimer(customDisc.trim());
-    } else {
-      const disc = safeString(initialData.disclaimer, '');
-      if (disc && !/bank charges|deduct bank charges/i.test(disc)) {
-        setDisclaimer(disc);
-      }
-    }
-
-    const nTitle = safeString(initialData.notes_title || initialData.extra_title || initialData.comment_title || initialData.comment_label, '');
-    if (isDataVersionTriggered || hasDocIdChanged || !isDirty) {
-      setNotesTitle(nTitle);
-    }
-
-    const rawComment = safeString(initialData.notes_comment || initialData.extra_comment || initialData.comment || initialData.comment_value, '');
-    const nComment = /PLEASE DO NOT MENTION INVOICE NUMBER/i.test(rawComment) ? '' : rawComment;
-    if (isDataVersionTriggered || hasDocIdChanged || !isDirty) {
-      setNotesComment(nComment);
-    }
-
-    const rawStamp =
-      initialData.seller_signature ||
-      initialData.seller_signature_url ||
-      initialData.signature ||
-      initialData.stamp_image_url ||
-      initialData.stamp;
-    if (rawStamp !== undefined && !hasUserClearedSignatureRef.current) {
-      setStampImageUrl(rawStamp ? formatSignatureUrl(rawStamp) : '');
-    }
-
-    if (isRealCustom) {
-      const rawBankId = safeString(initialData.bank_details_id || initialData.bank_account_id, '');
-      if (rawBankId) {
-        setSelectedBankId(rawBankId);
-      }
-      const rawBankDetails = safeString(initialData.bank_details || initialData.bank_account_details, '');
-      if (rawBankDetails) {
-        setBankAccountDetails(rawBankDetails);
-      }
-    } else if (hasDocIdChanged || isDataVersionTriggered) {
-      const fallbackBankId = safeString(
-        initialData?.custom_invoice?.bank_details_id ||
-          initialData?.custom_invoice?.bank_account_id ||
-          initialData?.bank_details_id ||
-          initialData?.bank_account_id ||
-          initialData?.bank_id ||
-          initialData?.proforma?.bank_details_id ||
-          initialData?.proforma?.bank_account_id ||
-          initialData?.proforma?.bank_id ||
-          '',
-        ''
-      );
-      if (fallbackBankId) {
-        setSelectedBankId(fallbackBankId);
-      }
-      const fallbackBankDetails = safeString(
-        initialData?.custom_invoice?.bank_details ||
-          initialData?.custom_invoice?.bank_account_details ||
-          initialData?.bank_details ||
-          initialData?.bank_account_details ||
-          initialData?.proforma?.bank_details ||
-          initialData?.proforma?.bank_account_details ||
-          '',
-        ''
-      );
-      if (fallbackBankDetails) {
-        setBankAccountDetails(fallbackBankDetails);
-      }
-    }
-  }, [initialData, dataVersion, steps, selectedStep, contractId, confirmationId, proformaId, shipmentInstructionId]);
-
-  // Validation / Server-side Errors State
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Loading States
@@ -1859,7 +1469,6 @@ export function CustomInvoiceDocumentForm({
   // User requirement: "PRE CARRIGE BY ME STATIC VALUE 'BY SEA'"
   const preCarriageBy = 'BY SEA';
 
-  // User requirement: "PLACE OF RECEIPT BY PRE-CARRIER me and COUNTRY OF ORIGIN dono me 'loading_port' ke andar 'country' ke andar 'name' hai dono me same dikhga"
   const loadingPortCountry = useMemo(() => {
     const lpCandidates = [
       initialData?.custom_invoice?.loading_port,
@@ -1906,7 +1515,7 @@ export function CustomInvoiceDocumentForm({
   }, [initialData]);
 
   const placeOfReceipt = loadingPortCountry;
-  const countryOfOrigin = loadingPortCountry;
+  const countryOfOrigin = safeString(initialData?.country_of_origin, loadingPortCountry);
 
   // User requirement: "COUNRY OF DESTINATION ME destination_port KE ANDAR country KE ANDAR name hai usko dikhana hai"
   const countryOfDestination = useMemo(() => {
@@ -1982,8 +1591,8 @@ export function CustomInvoiceDocumentForm({
   }, [initialData]);
 
   const portOfLoading = safeString(
-    initialData?.port_of_loading ||
     initialData?.loading_port ||
+    initialData?.port_of_loading ||
     initialData?.loading_port_name ||
     initialData?.loadingPort ||
     initialData?.shipment_instruction?.port_of_loading ||
@@ -1993,13 +1602,12 @@ export function CustomInvoiceDocumentForm({
   );
 
   const termsOfDeliveryPayment = useMemo(() => {
-    if (initialData?.terms_of_delivery_payment) {
-      return safeString(initialData.terms_of_delivery_payment);
-    }
+    const title = safeString(initialData?.payment_term_title || initialData?.terms_of_delivery_payment);
+    if (title) return title;
     const deliv = safeString(
       initialData?.delivery_terms ||
-      initialData?.incoterm ||
       initialData?.shipping_term ||
+      initialData?.incoterm ||
       initialData?.shipping_terms ||
       initialData?.terms_of_delivery ||
       initialData?.contract?.shipping_term ||
@@ -2020,8 +1628,8 @@ export function CustomInvoiceDocumentForm({
 
   // Destination Ports (Display-only)
   const portOfDestination = safeString(
-    initialData?.port_of_destination ||
     initialData?.destination_port ||
+    initialData?.port_of_destination ||
     initialData?.destination_port_name ||
     initialData?.destinationPort ||
     initialData?.shipment_instruction?.destination_port ||
@@ -2031,9 +1639,9 @@ export function CustomInvoiceDocumentForm({
   );
 
   const finalDestination = safeString(
+    initialData?.place_of_delivery ||
     initialData?.final_destination ||
     initialData?.finalDestination ||
-    initialData?.place_of_delivery ||
     initialData?.placeOfDelivery ||
     initialData?.destination_port_name ||
     initialData?.destination_port ||
@@ -2122,8 +1730,8 @@ export function CustomInvoiceDocumentForm({
   );
 
   const totalBags = safeString(
-    initialData?.total_bags ||
     initialData?.bag_quantity ||
+    initialData?.total_bags ||
     initialData?.bag_qty ||
     initialData?.shipment_instruction?.total_bags ||
     initialData?.shipment_instruction?.bag_quantity ||
@@ -2267,12 +1875,12 @@ export function CustomInvoiceDocumentForm({
 
   const ratePrice = useMemo(() => {
     const raw =
+      initialData?.price ??
       initialData?.cnf ??
       initialData?.cnf_rate ??
       initialData?.cnf_value ??
       initialData?.cnf_price ??
       initialData?.rate_price ??
-      initialData?.price ??
       initialData?.rate ??
       initialData?.unit_price ??
       initialData?.rate_per_mt ??
@@ -2448,37 +2056,6 @@ export function CustomInvoiceDocumentForm({
     return Math.abs(calculatedBagTotal - targetTotal) <= 0.01;
   }, [parsedRatePerBag, bagQuantityNum, targetTotal, calculatedBagTotal]);
 
-  // Helper to format bank details
-  const formatBankDetails = useCallback((item: any): string => {
-    if (!item) return '';
-    if (item.account_details && typeof item.account_details === 'string' && item.account_details.trim()) {
-      return item.account_details.trim();
-    }
-    const lines: string[] = [];
-    if (item.name || item.account_name) {
-      lines.push(`A/C HOLDER NAME: ${safeString(item.name || item.account_name)}`);
-    }
-    if (item.account_number || item.account_no) {
-      lines.push(`A/C NUMBER: ${safeString(item.account_number || item.account_no)}`);
-    }
-    if (item.bank_name || item.bankName) {
-      lines.push(`BANK NAME: ${safeString(item.bank_name || item.bankName)}`);
-    }
-    if (item.branch || item.branch_name) {
-      lines.push(`BRANCH: ${safeString(item.branch || item.branch_name)}`);
-    }
-    if (item.swift_code || item.swift) {
-      lines.push(`SWIFT CODE: ${safeString(item.swift_code || item.swift)}`);
-    }
-    if (item.ifsc_code || item.ifsc) {
-      lines.push(`IFSC CODE: ${safeString(item.ifsc_code || item.ifsc)}`);
-    }
-    if (item.iban) {
-      lines.push(`IBAN: ${safeString(item.iban)}`);
-    }
-    return lines.join('\n');
-  }, []);
-
   // Fetch Seller Bank Accounts
   const effectiveInstructionId =
     sellerObj?.instruction_id ||
@@ -2489,118 +2066,38 @@ export function CustomInvoiceDocumentForm({
     sellerObj?.id ||
     '';
 
-  const bankRequestRef = useRef<{
-    key: string;
-    pending: ReturnType<typeof getSellerBankDetailsAction>;
-  } | null>(null);
-
   useEffect(() => {
-    if (!effectiveInstructionId) return;
+    let active = true;
+    const key = JSON.stringify([lang, effectiveInstructionId]);
+    const cached = sellerBankAccountsCache.get(key);
+    setSellerBankAccounts(cached ?? []);
+    setIsLoadingBankAccounts(Boolean(effectiveInstructionId && !cached));
+    if (!effectiveInstructionId || cached) return;
 
-    if (
-      sellerBankAccountsCache.has(effectiveInstructionId) &&
-      (sellerBankAccountsCache.get(effectiveInstructionId)?.length || 0) > 0
-    ) {
-      const cached = sellerBankAccountsCache.get(effectiveInstructionId)!;
-      setSellerBankAccounts(cached);
-      if (selectedBankId) {
-        const matched = cached.find(
-          (b: any) =>
-            String(b.bank_details_id || b.id || b._id) === String(selectedBankId) ||
-            String(b.id) === String(selectedBankId) ||
-            String(b.bank_details_id) === String(selectedBankId) ||
-            String(b.bank_account_id) === String(selectedBankId)
-        );
-        if (matched) {
-          const effectiveBankId = String(matched.bank_details_id || matched.id || selectedBankId);
-          if (effectiveBankId && effectiveBankId !== selectedBankId) {
-            setSelectedBankId(effectiveBankId);
-          }
-          setBankAccountDetails((prev) => prev || formatBankDetails(matched));
-        }
-      } else if (bankAccountDetails) {
-        const matchedByText = cached.find((b: any) => {
-          const formatted = formatBankDetails(b);
-          return (
-            (formatted && formatted.trim() === bankAccountDetails.trim()) ||
-            (b.account_details && b.account_details.trim() === bankAccountDetails.trim())
-          );
-        });
-        if (matchedByText) {
-          setSelectedBankId(String(matchedByText.bank_details_id || matchedByText.id));
-        }
-      }
-      // Explicit requirement: NO auto-selection of bank accounts. Keep unselected unless user picks.
-      return;
-    }
-
-    let isSubscribed = true;
-    setIsLoadingBankAccounts(true);
-
-    const requestKey = JSON.stringify([lang, effectiveInstructionId]);
-    if (bankRequestRef.current?.key !== requestKey) {
-      bankRequestRef.current = {
-        key: requestKey,
-        pending: getSellerBankDetailsAction(effectiveInstructionId, { lang, source: 'web' }),
-      };
-    }
-
-    bankRequestRef.current.pending
+    getSellerBankDetailsAction(effectiveInstructionId, { lang, source: 'web' })
       .then((res) => {
-        if (!isSubscribed) return;
-        const items = res?.data?.items || [];
-        if (res?.success && Array.isArray(items) && items.length > 0) {
-          sellerBankAccountsCache.set(effectiveInstructionId, items);
-          setSellerBankAccounts(items);
-
-          if (selectedBankId) {
-            const matched = items.find(
-              (b: any) =>
-                String(b.bank_details_id || b.id || b._id) === String(selectedBankId) ||
-                String(b.id) === String(selectedBankId) ||
-                String(b.bank_details_id) === String(selectedBankId) ||
-                String(b.bank_account_id) === String(selectedBankId)
-            );
-            if (matched) {
-              const effectiveBankId = String((matched as any).bank_details_id || matched.id || selectedBankId);
-              if (effectiveBankId && effectiveBankId !== selectedBankId) {
-                setSelectedBankId(effectiveBankId);
-              }
-              setBankAccountDetails((prev) => prev || formatBankDetails(matched));
-            }
-          } else if (bankAccountDetails) {
-            const matchedByText = items.find((b: any) => {
-              const formatted = formatBankDetails(b);
-              return (
-                (formatted && formatted.trim() === bankAccountDetails.trim()) ||
-                (b.account_details && b.account_details.trim() === bankAccountDetails.trim())
-              );
-            });
-            if (matchedByText) {
-              setSelectedBankId(String((matchedByText as any).bank_details_id || matchedByText.id));
-            }
-          }
-          // Explicit requirement: NO auto-selection of bank accounts. Keep unselected unless user picks.
-        }
+        if (!active || !res.success) return;
+        const accounts = res.data?.items ?? [];
+        sellerBankAccountsCache.set(key, accounts);
+        setSellerBankAccounts(accounts);
       })
-      .catch((err) => {
-        console.warn('[CustomInvoiceDocumentForm] Failed to load seller bank details:', err);
-      })
+      .catch((error) => console.warn('Could not load Custom Invoice bank accounts:', error))
       .finally(() => {
-        if (isSubscribed) {
-          setIsLoadingBankAccounts(false);
-        }
+        if (active) setIsLoadingBankAccounts(false);
       });
 
-    return () => {
-      isSubscribed = false;
-    };
-  }, [effectiveInstructionId, selectedBankId, bankAccountDetails, formatBankDetails, lang]);
+    return () => { active = false; };
+  }, [effectiveInstructionId, lang]);
+
+  const selectedBank = sellerBankAccounts.find((bank) => selectedBankId &&
+    [bank.bank_details_id, bank.id, bank._id, bank.bank_account_id].some((id) => sanitizeDocId(id) === selectedBankId)
+  );
+  const bankAccountDetails = formatBankDetails(selectedBank) || savedBankDetails;
 
   // Bank Options for DocUnderlineSelect
   const bankSelectOptions: DocSelectOption[] = useMemo(() => {
     if (!sellerBankAccounts || sellerBankAccounts.length === 0) {
-      if (selectedBankId && bankAccountDetails) {
+      if (selectedBankId) {
         return [
           { value: '', label: 'Select Bank Account' },
           { value: selectedBankId, label: 'Selected Bank Account' },
@@ -2633,721 +2130,238 @@ export function CustomInvoiceDocumentForm({
       });
     }
     return opts;
-  }, [sellerBankAccounts, isLoadingBankAccounts, selectedBankId, bankAccountDetails]);
+  }, [sellerBankAccounts, isLoadingBankAccounts, selectedBankId]);
 
-  // Constructs complete multipart/form-data payload, matching Contract & Proforma forms.
   // Signatures are converted to binary files (seller_signature) to prevent HTTP 413 "Request Entity Too Large".
-  const getCustomInvoiceFormData = useCallback((): FormData => {
-    const formData = new FormData();
-    const activeDocId =
-      cleanSelfId ||
-      (isCandidateValid(draftId) ? draftId : '') ||
-      (isCandidateValid(effectiveCustomInvoiceId) ? effectiveCustomInvoiceId : '');
-
-    if (activeDocId) {
-      formData.append('id', activeDocId);
-      formData.append('custom_invoice_id', activeDocId);
-      formData.append('invoice_id', activeDocId);
-    }
-    if (shipmentInstructionId) formData.append('shipment_instruction_id', shipmentInstructionId);
-    if (proformaId) formData.append('proforma_id', proformaId);
-    if (contractId) formData.append('contract_id', contractId);
-    if (confirmationId) formData.append('confirmation_id', confirmationId);
-
-    const effectiveTitle = (customDocTitle || '').trim() || 'CUSTOM INVOICE';
-    formData.append('custom_doc_title', effectiveTitle);
-    formData.append('document_title', effectiveTitle);
-    formData.append('pdf_title', effectiveTitle);
-    formData.append('title', effectiveTitle);
-
-    const isWmBool = Boolean(watermarkEnabled);
-    formData.append('is_watermark_enabled', String(isWmBool));
-    formData.append('watermark', String(isWmBool));
-    formData.append('watermark_enabled', String(isWmBool));
-
-    if (invoiceNumber) {
-      formData.append('invoice_number', invoiceNumber);
-      formData.append('invoice_no', invoiceNumber);
-    }
-    if (invoiceDate) {
-      formData.append('invoice_date', invoiceDate);
-    }
-    if (contractDate) {
-      formData.append('contract_date', contractDate);
-      formData.append('contractDate', contractDate);
-    }
-    if (registrationNumber) {
-      formData.append('registration_number', registrationNumber);
-    }
-    const trimmedGrossWeight = String(grossWeight ?? '').trim();
-    if (trimmedGrossWeight !== '') {
-      formData.append('gross_weight', trimmedGrossWeight);
-    }
-    const directNetWeightForPayload = resolveWeightString(
-      initialData?.custom_invoice?.net_weight,
-      initialData?.net_weight
+  const getCustomInvoiceFormData = () => {
+    const payload = new FormData();
+    const advanceFlag = initialData?.any_advance;
+    const hasAdvance = advanceFlag == null || advanceFlag === '' || readCustomInvoiceFlag(advanceFlag);
+    const advanceAmount = parseNumericInputValue(
+      initialData?.advance_payment,
+      initialData?.total_advance_payment_amount,
+      initialData?.advance_payment_amt
     );
-    if (directNetWeightForPayload !== '') {
-      formData.append('net_weight', directNetWeightForPayload);
-    }
-    if (selectedBankId) {
-      formData.append('bank_details_id', selectedBankId);
-      formData.append('bank_account_id', selectedBankId);
-    }
-    if (bankAccountDetails) {
-      formData.append('bank_details', bankAccountDetails);
-    }
-    if (fobRate !== '' && !isNaN(Number(fobRate))) {
-      formData.append('fob_rate', String(Number(fobRate)));
-    }
-    if (includesFreight && freightRate !== '' && !isNaN(Number(freightRate))) {
-      formData.append('freight_rate', String(Number(freightRate)));
-    }
-    if (isCifTerm && insuranceRate !== '' && !isNaN(Number(insuranceRate))) {
-      formData.append('insurance_rate', String(Number(insuranceRate)));
-    }
-    if (commissionRate !== '' && !isNaN(Number(commissionRate))) {
-      formData.append('commission_rate', String(Number(commissionRate)));
-    }
-    if (ratePerBag !== '' && ratePerBag !== undefined && ratePerBag !== null) {
-      formData.append('price_per_bag', String(ratePerBag));
-      formData.append('rate_per_bag', String(ratePerBag));
-    }
-    if (totalAmount > 0) {
-      formData.append('total_value', String(totalAmount));
-      formData.append('total_amount', String(totalAmount));
-    }
-    if (ratePrice > 0) {
-      formData.append('rate_price', String(ratePrice));
-      formData.append('price', String(ratePrice));
-      formData.append('cnf', String(ratePrice));
-    }
-    if (quantityMt > 0) {
-      formData.append('quantity_mt', String(quantityMt));
-    }
-    if (amountInWords) {
-      formData.append('amount_in_words', amountInWords);
-    }
-    if (disclaimer) {
-      formData.append('disclaimer', disclaimer);
-    }
-
-    const effectiveNotesTitle = ((notesTitle || '').trim() || ((notesComment || '').trim() ? 'Comments' : '')).slice(0, 20);
-    const effectiveNotesComment = (notesComment || '').trim();
-    formData.append('comment_label', effectiveNotesTitle);
-    formData.append('comment_title', effectiveNotesTitle);
-    formData.append('notes_title', effectiveNotesTitle);
-    formData.append('comment_value', effectiveNotesComment);
-    formData.append('comment_text', effectiveNotesComment);
-    formData.append('notes_comment', effectiveNotesComment);
-    formData.append('comment', effectiveNotesComment);
-
-    // SIGNATURE IMPLEMENTATION - MATCHING CONTRACT & PROFORMA
-    const cleanAuthTitle = (authoritySignatureTitle || 'AUTHORITY SIGNATURE').trim();
-    formData.append('authority_signature_title', cleanAuthTitle);
-    formData.append('authorised_signature_title', cleanAuthTitle);
-    formData.append('seller_signature_label', cleanAuthTitle);
-    formData.append('seller_signature_field', safeString(sellerName, 'SELLER / EXPORTER'));
-
-    if (stampImageUrl && !hasUserClearedSignatureRef.current) {
-      if (stampImageUrl.startsWith('data:') || stampImageUrl.startsWith('blob:')) {
-        const file = dataUrlToFile(stampImageUrl, 'seller_signature.png');
-        if (file) {
-          formData.append('seller_signature', file);
-        }
-      } else {
-        const relUrl = normalizeSignaturePayload(stampImageUrl);
-        if (relUrl) {
-          formData.append('seller_signature_url', relUrl);
-          formData.append('seller_signature', relUrl);
-        }
-      }
-      formData.append('remove_seller_signature', 'false');
-    } else {
-      formData.append('remove_seller_signature', 'true');
-      formData.append('remove_exporter_signature', 'true');
-      formData.append('seller_signature', '');
-      formData.append('seller_signature_url', '');
-    }
-
-    return formData;
-  }, [
-    cleanSelfId,
-    draftId,
-    effectiveCustomInvoiceId,
-    isCandidateValid,
-    customDocTitle,
-    watermarkEnabled,
-    invoiceNumber,
-    invoiceDate,
-    registrationNumber,
-    grossWeight,
-    selectedBankId,
-    bankAccountDetails,
-    fobRate,
-    includesFreight,
-    isCifTerm,
-    freightRate,
-    insuranceRate,
-    commissionRate,
-    ratePerBag,
-    stampImageUrl,
-    authoritySignatureTitle,
-    sellerName,
-    disclaimer,
-    notesTitle,
-    notesComment,
-    shipmentInstructionId,
-    proformaId,
-    contractId,
-    confirmationId,
-    totalAmount,
-    ratePrice,
-    quantityMt,
-    amountInWords,
-    initialData,
-  ]);
-
-  // Payload Construction (All fields optional - no client blocking)
-  const constructPayload = useCallback(() => {
-    const activeDocId = cleanSelfId || (isCandidateValid(draftId) ? draftId : undefined) || (isCandidateValid(effectiveCustomInvoiceId) ? effectiveCustomInvoiceId : undefined);
-    const effectiveTitle = (customDocTitle || '').trim() || 'CUSTOM INVOICE';
-    const trimmedGrossWeight = String(grossWeight ?? '').trim();
-    const directNetWeightForPayload = resolveWeightString(
-      initialData?.custom_invoice?.net_weight,
-      initialData?.net_weight
-    );
-    return {
-      custom_invoice_id: activeDocId,
-      id: activeDocId,
-      pdf_title: effectiveTitle,
-      document_title: effectiveTitle,
-      custom_doc_title: effectiveTitle,
-      is_watermark_enabled: Boolean(watermarkEnabled),
-      watermark: Boolean(watermarkEnabled),
-      watermark_enabled: Boolean(watermarkEnabled),
-      invoice_number: invoiceNumber,
-      invoice_no: invoiceNumber,
+    const advancePercent = Number(parseNumericInputValue(initialData?.advance_payment_pct));
+    const hasInvoiceTotal = Number.isFinite(totalAmount) && totalAmount > 0;
+    const advance = hasAdvance
+      ? Math.max(0, advanceAmount === '' ? (totalAmount / 100) * advancePercent : Number(advanceAmount))
+      : 0;
+    const advancePayment = advance.toFixed(2);
+    const balancePayment = Math.max(0, totalAmount - Number(advancePayment)).toFixed(2);
+    const fields = {
+      custom_invoice_id: cleanSelfId,
+      confirmation_id: confirmationId,
+      shipment_instruction_id: shipmentInstructionId,
+      proforma_id: proformaId,
+      contract_id: contractId,
+      invoice_number: invoiceNumber.trim(),
       invoice_date: invoiceDate,
-      contract_date: contractDate || undefined,
-      contractDate: contractDate || undefined,
-      registration_number: registrationNumber || undefined,
-      gross_weight: trimmedGrossWeight || undefined,
-      net_weight: directNetWeightForPayload || undefined,
-      bank_details_id: selectedBankId || undefined,
-      bank_account_id: selectedBankId || undefined,
-      bank_details: bankAccountDetails || undefined,
-      fob_rate: fobRate !== '' && !isNaN(Number(fobRate)) ? Number(fobRate) : undefined,
-      freight_rate: includesFreight && freightRate !== '' && !isNaN(Number(freightRate)) ? Number(freightRate) : undefined,
-      insurance_rate: isCifTerm && insuranceRate !== '' && !isNaN(Number(insuranceRate)) ? Number(insuranceRate) : undefined,
-      commission_rate: commissionRate !== '' && !isNaN(Number(commissionRate)) ? Number(commissionRate) : undefined,
-      price_per_bag: ratePerBag !== '' && !isNaN(Number(ratePerBag)) ? Number(ratePerBag) : (ratePerBag || undefined),
-      rate_per_bag: ratePerBag !== '' && !isNaN(Number(ratePerBag)) ? Number(ratePerBag) : (ratePerBag || undefined),
-      seller_signature: stampImageUrl ? (normalizeSignaturePayload(stampImageUrl) || stampImageUrl) : undefined,
-      seller_signature_url: stampImageUrl ? (normalizeSignaturePayload(stampImageUrl) || stampImageUrl) : undefined,
-      authority_signature_title: authoritySignatureTitle,
-      disclaimer: disclaimer || undefined,
-      title: ((notesTitle || '').trim() || ((notesComment || '').trim() ? 'Comments' : '')).slice(0, 20),
-      extra_title: ((notesTitle || '').trim() || ((notesComment || '').trim() ? 'Comments' : '')).slice(0, 20),
-      notes_title: ((notesTitle || '').trim() || ((notesComment || '').trim() ? 'Comments' : '')).slice(0, 20),
-      comment_title: ((notesTitle || '').trim() || ((notesComment || '').trim() ? 'Comments' : '')).slice(0, 20),
-      comment_label: ((notesTitle || '').trim() || ((notesComment || '').trim() ? 'Comments' : '')).slice(0, 20),
-      comment: (notesComment || '').trim(),
-      extra_comment: (notesComment || '').trim(),
-      notes_comment: (notesComment || '').trim(),
-      comment_value: (notesComment || '').trim(),
-      comment_text: (notesComment || '').trim(),
-      shipment_instruction_id: shipmentInstructionId || undefined,
-      proforma_id: proformaId || undefined,
-      contract_id: contractId || undefined,
-      confirmation_id: confirmationId || undefined,
-      total_value: totalAmount > 0 ? totalAmount : undefined,
-      total_amount: totalAmount > 0 ? totalAmount : undefined,
-      rate_price: ratePrice > 0 ? ratePrice : undefined,
-      price: ratePrice > 0 ? ratePrice : undefined,
-      cnf: ratePrice > 0 ? ratePrice : undefined,
-      quantity_mt: quantityMt > 0 ? quantityMt : undefined,
-      amount_in_words: amountInWords || undefined,
+      advance_payment: hasInvoiceTotal ? advancePayment : undefined,
+      balance_payment: hasInvoiceTotal ? balancePayment : undefined,
+      pdf_title: customDocTitle.trim(),
+      is_watermark_enabled: String(watermarkEnabled),
+      header_enabled: initialData?.header_enabled == null ? undefined : String(readCustomInvoiceFlag(initialData.header_enabled)),
+      seller_signature_label: authoritySignatureTitle.trim(),
+      bank_details_id: selectedBankId,
+      gross_weight: grossWeight.trim(),
+      fob_rate: fobRate.trim(),
+      freight_rate: includesFreight ? freightRate.trim() : undefined,
+      insurance_rate: isCifTerm ? insuranceRate.trim() : undefined,
+      commission_rate: commissionRate.trim(),
+      price_per_bag: ratePerBag.trim(),
+      disclaimer: disclaimer.trim(),
+      comment_label: notesTitle.trim(),
+      comment_value: notesComment.trim(),
     };
-  }, [
-    cleanSelfId,
-    draftId,
-    effectiveCustomInvoiceId,
-    isCandidateValid,
-    customDocTitle,
-    watermarkEnabled,
-    invoiceNumber,
-    invoiceDate,
-    registrationNumber,
-    grossWeight,
-    selectedBankId,
-    bankAccountDetails,
-    fobRate,
-    includesFreight,
-    isCifTerm,
-    freightRate,
-    insuranceRate,
-    commissionRate,
-    ratePerBag,
-    stampImageUrl,
-    authoritySignatureTitle,
-    disclaimer,
-    notesTitle,
-    notesComment,
-    shipmentInstructionId,
-    proformaId,
-    contractId,
-    confirmationId,
-    totalAmount,
-    ratePrice,
-    quantityMt,
-    amountInWords,
-    initialData,
-  ]);
+    for (const [key, value] of Object.entries(fields)) {
+      if (value) payload.set(key, value);
+      // Send an explicit empty value when clearing a previously saved field.
+      else if (value === '' && initialData?.[key] != null && initialData[key] !== '') payload.set(key, '');
+    }
+
+    if (hasUserClearedSignatureRef.current) {
+      payload.set('seller_signature', '');
+      payload.set('remove_seller_signature', 'true');
+    } else if (stampImageUrl.startsWith('data:')) {
+      const file = dataUrlToFile(stampImageUrl, 'seller_signature.png');
+      if (!file) throw new Error('Could not read the seller signature image.');
+      payload.set('seller_signature', file);
+    } else if (stampImageUrl) {
+      payload.set('seller_signature', normalizeSignaturePayload(stampImageUrl) || stampImageUrl);
+    }
+
+    return payload;
+  };
+
+  const showInvoiceError = (response: unknown, fallback: string) => {
+    const { fieldErrors, generalError } = parseCustomInvoiceBackendErrors(response);
+    setErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length) {
+      scrollToAndFocusCustomInvoiceField(fieldErrors);
+      toast.error('Please check highlighted fields.');
+    } else {
+      toast.error(generalError || fallback);
+    }
+  };
 
   const validateInvoice = (submit: boolean) => {
     const fieldErrors: Record<string, string> = {};
-    if (!invoiceNumber.trim()) fieldErrors.invoiceNumber = 'Invoice number is required';
-    if (submit && !invoiceDate.trim()) fieldErrors.invoiceDate = 'Invoice date is required';
+    const title = customDocTitle.trim();
+    if (!title) fieldErrors.pdf_title = 'PDF title is required';
+    else if (title.length > 30) fieldErrors.pdf_title = 'PDF title cannot exceed 30 characters';
+    if (!invoiceNumber.trim()) fieldErrors.invoice_number = 'Invoice number is required';
+    if (submit && !invoiceDate.trim()) fieldErrors.invoice_date = 'Invoice date is required';
+    if (notesTitle.length > 20) fieldErrors.comment_label = 'Comment label must not exceed 20 characters';
+    if (notesComment.length > 150) fieldErrors.comment_value = 'Comment value must not exceed 150 characters';
     if (Object.keys(fieldErrors).length === 0) return true;
     setErrors(fieldErrors);
     scrollToAndFocusCustomInvoiceField(fieldErrors);
     return false;
   };
 
-  // Save As Draft Handler
-  const handleSaveDraft = async () => {
-    if (isSavingDraft || isSubmitting || readOnly) return;
-    if (!validateInvoice(false)) return;
+  const busy = isSavingDraft || isSubmitting || isDownloadingPdf;
+
+  const saveInvoice = async () => {
+    const fallback = 'Failed to save custom invoice draft.';
     setIsSavingDraft(true);
     setErrors({});
-
     try {
-      const formDataPayload = getCustomInvoiceFormData();
-      const activeId = cleanSelfId || (isCandidateValid(draftId) ? draftId : '') || effectiveCustomInvoiceId;
-      let res: any;
-
-      if (onSaveDraft) {
-        res = await onSaveDraft(formDataPayload);
-      } else {
-        res = await saveCustomInvoiceDraftAction(formDataPayload, lang, activeId || undefined);
+      const payload = getCustomInvoiceFormData();
+      const result = onSaveDraft
+        ? await onSaveDraft(payload)
+        : await saveCustomInvoiceDraftAction(payload, lang, cleanSelfId || undefined);
+      if (!result?.success) {
+        showInvoiceError(result, fallback);
+        return null;
       }
 
-      if (res?.success) {
-        const savedId = res?.id || res?.data?.id || res?.data?.custom_invoice_id || res?.data?.invoice_id || activeId;
-        if (savedId && isCandidateValid(String(savedId))) {
-          const cleanSavedId = String(savedId);
-          setDraftId(cleanSavedId);
-          lastLoadedDocIdRef.current = cleanSavedId;
-          isFormInitializedRef.current = true;
-          isDraftSavedToBackendRef.current = true;
-          setHasDraftChanges(false);
-          setHasSubmitChanges(true);
-          setIsDirty(false);
-          if (typeof window !== 'undefined') {
-            const url = new URL(window.location.href);
-            url.searchParams.set('id', cleanSavedId);
-            url.searchParams.set('step', 'custom-invoice');
-            window.history.replaceState(null, '', url.toString());
-          }
-          if (onSaveSuccess) onSaveSuccess(cleanSavedId, res?.data);
-          if (onUpdateSteps && steps && steps.length > 0) {
-            onUpdateSteps(
-              steps.map((s) =>
-                isCustomInvoiceStep(s)
-                  ? { ...s, redirect_id: cleanSavedId, redirectId: cleanSavedId, status: s.status || 'draft' }
-                  : s
-              )
-            );
-          }
-        }
-        // Synchronize fresh signature URL from backend response
-        const sSellerSig =
-          res?.data?.seller_signature ||
-          res?.data?.seller_signature_url ||
-          res?.data?.signature ||
-          res?.data?.stamp_image_url ||
-          res?.seller_signature;
-        if (hasUserClearedSignatureRef.current || !stampImageUrl) {
-          setStampImageUrl('');
-        } else if (sSellerSig) {
-          setStampImageUrl(formatSignatureUrl(sSellerSig));
-        }
-
-        setIsDirty(false);
-        setHasDraftChanges(false);
-        setHasSubmitChanges(true);
-        toast.success(res?.message || 'Custom invoice saved as draft!');
-      } else {
-        const { fieldErrors, generalError } = parseCustomInvoiceBackendErrors(res);
-        if (Object.keys(fieldErrors).length > 0) {
-          setErrors(fieldErrors);
-          scrollToAndFocusCustomInvoiceField(fieldErrors);
-          toast.error('Please check highlighted fields.');
-          return;
-        }
-        const isGenericOrFieldToken = (str?: string | null): boolean => {
-          const s = String(str || '').trim();
-          return (
-            !s ||
-            /^(form validation error|validation error|bad request|invalid input|invalid payload|error occurred)$/i.test(s) ||
-            /<(!DOCTYPE|html)/i.test(s)
-          );
-        };
-        const errorToast =
-          (generalError && !isGenericOrFieldToken(generalError) ? generalError : null) ||
-          (res?.message && !isGenericOrFieldToken(res.message) ? res.message : null) ||
-          (res?.error && !isGenericOrFieldToken(res.error) ? res.error : null) ||
-          'Failed to save custom invoice draft. Please check highlighted fields.';
-        toast.error(errorToast);
+      const id = sanitizeDocId(result.id) || cleanSelfId;
+      if (id) {
+        setDraftId(id);
+        lastLoadedDocIdRef.current = id;
       }
-    } catch (err: any) {
-      const { fieldErrors, generalError } = parseCustomInvoiceBackendErrors(err);
-      if (Object.keys(fieldErrors).length > 0) {
-        setErrors(fieldErrors);
-        scrollToAndFocusCustomInvoiceField(fieldErrors);
-        toast.error('Please check highlighted fields.');
-        return;
+      const savedFields = Object.fromEntries([...payload].filter(([key, value]) =>
+        key !== 'seller_signature' && typeof value === 'string'
+      ));
+      const data = result.data?.custom_invoice ?? result.data?.customInvoice ?? result.data ?? {};
+      const signature = data.seller_signature ?? data.seller_signature_url ??
+        (normalizeSignaturePayload(stampImageUrl) || stampImageUrl);
+      if (signature !== stampImageUrl) setStampImageUrl(signature ? formatSignatureUrl(signature) : '');
+      onSaveSuccess?.(id, {
+        ...savedFields,
+        bank_details: bankAccountDetails,
+        ...data,
+        seller_signature: signature,
+        _is_custom_invoice_loaded: true,
+      });
+      if (!onSaveSuccess && id && onUpdateSteps && steps) {
+        onUpdateSteps(steps.map((step) => isCustomInvoiceStep(step)
+          ? { ...step, redirect_id: id, redirectId: id, status: step.status || 'draft' }
+          : step));
       }
-      const isGenericOrFieldToken = (str?: string | null): boolean => {
-        const s = String(str || '').trim();
-        return (
-          !s ||
-          /^(form validation error|validation error|bad request|invalid input|invalid payload|error occurred)$/i.test(s) ||
-          /^Cannot (PATCH|POST|GET|PUT|DELETE)\b/i.test(s) ||
-          /<(!DOCTYPE|html)/i.test(s) ||
-          /^(404|500|502|503|504)\s+(not found|internal server error|bad gateway|service unavailable)/i.test(s) ||
-          /^(not found|bad gateway|service unavailable)$/i.test(s) ||
-          /^[a-z0-9_.-]+$/i.test(s) ||
-          s.toLowerCase().includes('should not be empty') ||
-          s.toLowerCase().includes('must be')
-        );
-      };
-      const errorToast =
-        (generalError && !isGenericOrFieldToken(generalError) ? generalError : null) ||
-        (err?.message && !isGenericOrFieldToken(err.message) ? err.message : null) ||
-        'Error occurred while saving draft. Please check highlighted fields.';
-      toast.error(errorToast);
+      markDraftSaved();
+      return { id: id || linkedPreviewId, message: result.message };
+    } catch (error) {
+      showInvoiceError(error, fallback);
+      return null;
     } finally {
       setIsSavingDraft(false);
     }
   };
 
-  // Submit Handler
-  const handleSubmit = async () => {
-    if (isSubmitting || isSavingDraft || readOnly) return;
-    if (!validateInvoice(true)) return;
+  const handleSaveDraft = async () => {
+    if (!hasDraftChanges || busy || readOnly || !validateInvoice(false)) return;
+    const result = await saveInvoice();
+    if (result) toast.success(result.message || 'Custom invoice saved as draft!');
+  };
 
-    const submitTargetInfo = getWorkflowSubmitButtonInfo({
+  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(cleanSelfId));
+
+  const handleSubmit = async () => {
+    if (!canSubmit || busy || readOnly || !validateInvoice(true)) return;
+    const { nextStep, nextStepName } = getWorkflowSubmitButtonInfo({
       steps,
       currentStep: selectedStep,
       currentStepType: 'custom_invoice',
       isSubmitting: false,
       defaultSubmitText: dict?.smart_docs?.submit || 'Submit',
     });
-    const targetNextStep = submitTargetInfo.nextStep;
-    const targetNextStepName = submitTargetInfo.nextStepName;
 
+    const fallback = 'Failed to submit custom invoice.';
     setIsSubmitting(true);
     setErrors({});
-
     try {
-      let activeId = cleanSelfId || (isCandidateValid(draftId) ? draftId : '') || effectiveCustomInvoiceId;
-      if (!activeId || isDirty || hasDraftChanges || !isDraftSavedToBackendRef.current) {
-        try {
-          const payloadToSave = getCustomInvoiceFormData();
-          let saveRes: any;
-          if (onSaveDraft) {
-            saveRes = await onSaveDraft(payloadToSave);
-          } else {
-            saveRes = await saveCustomInvoiceDraftAction(payloadToSave, lang, activeId || undefined);
-          }
-          if (saveRes?.success) {
-            const newId = saveRes.id || saveRes.data?.id || saveRes.data?.custom_invoice_id || saveRes.data?.invoice_id;
-            if (newId && isCandidateValid(String(newId))) {
-              const cleanNewId = String(newId);
-              setDraftId(cleanNewId);
-              activeId = cleanNewId;
-              isDraftSavedToBackendRef.current = true;
-              setIsDirty(false);
-              setHasDraftChanges(false);
-              setHasSubmitChanges(true);
-              if (onSaveSuccess) onSaveSuccess(cleanNewId, saveRes.data);
-            }
-          }
-        } catch (saveErr) {
-          console.warn('[CustomInvoiceDocumentForm] Auto-save before submit warning:', saveErr);
-        }
-      }
-
-      const formDataPayload = getCustomInvoiceFormData();
-      let res: any;
-
-      if (onSubmitInvoice) {
-        res = await onSubmitInvoice(formDataPayload, activeId || undefined, targetNextStep);
-      } else {
-        res = await submitCustomInvoiceAction(formDataPayload, lang, activeId || undefined);
-      }
-
-      if (res?.success) {
-        const savedId = res?.id || res?.data?.id || res?.data?.custom_invoice_id || res?.data?.invoice_id || activeId;
-        if (savedId && isCandidateValid(String(savedId))) {
-          const cleanSavedId = String(savedId);
-          setDraftId(cleanSavedId);
-          isDraftSavedToBackendRef.current = true;
-          setDocStatus('COMPLETED');
-          setHasDraftChanges(false);
-          setHasSubmitChanges(false);
-          setIsDirty(false);
-          if (onSaveSuccess) onSaveSuccess(cleanSavedId, res?.data);
-        }
-        // Synchronize fresh signature URL from backend response
-        const sSellerSig =
-          res?.data?.seller_signature ||
-          res?.data?.seller_signature_url ||
-          res?.data?.signature ||
-          res?.data?.stamp_image_url ||
-          res?.seller_signature;
-        if (hasUserClearedSignatureRef.current || !stampImageUrl) {
-          setStampImageUrl('');
-        } else if (sSellerSig) {
-          setStampImageUrl(formatSignatureUrl(sSellerSig));
-        }
-
-        setDocStatus('COMPLETED');
-        setIsDirty(false);
-        setHasDraftChanges(false);
-        setHasSubmitChanges(false);
-        const successToast = getWorkflowSubmitToastMessage({
-          currentDocName: 'Custom invoice',
-          nextStepName: targetNextStepName,
-        });
-        toast.success(successToast);
-
-        if (targetNextStep && onSelectStep && !onSubmitInvoice) {
-          onSelectStep(targetNextStep);
-        }
-      } else {
-        const { fieldErrors, generalError } = parseCustomInvoiceBackendErrors(res);
-        if (Object.keys(fieldErrors).length > 0) {
-          setErrors(fieldErrors);
-          scrollToAndFocusCustomInvoiceField(fieldErrors);
-          toast.error('Please check highlighted fields.');
-          return;
-        }
-        const isGenericOrFieldToken = (str?: string | null): boolean => {
-          const s = String(str || '').trim();
-          return (
-            !s ||
-            /^(form validation error|validation error|bad request|invalid input|invalid payload|error occurred)$/i.test(s) ||
-            /<(!DOCTYPE|html)/i.test(s)
-          );
-        };
-        const errorToast =
-          (generalError && !isGenericOrFieldToken(generalError) ? generalError : null) ||
-          (res?.message && !isGenericOrFieldToken(res.message) ? res.message : null) ||
-          (res?.error && !isGenericOrFieldToken(res.error) ? res.error : null) ||
-          'Failed to submit custom invoice. Please check highlighted fields.';
-        toast.error(errorToast);
-      }
-    } catch (err: any) {
-      const { fieldErrors, generalError } = parseCustomInvoiceBackendErrors(err);
-      if (Object.keys(fieldErrors).length > 0) {
-        setErrors(fieldErrors);
-        scrollToAndFocusCustomInvoiceField(fieldErrors);
-        toast.error('Please check highlighted fields.');
+      const payload = getCustomInvoiceFormData();
+      const id = cleanSelfId || undefined;
+      const result = onSubmitInvoice
+        ? await onSubmitInvoice(payload, id, nextStep)
+        : await submitCustomInvoiceAction(payload, lang, id);
+      if (!result?.success) {
+        showInvoiceError(result, fallback);
         return;
       }
-      const isGenericOrFieldToken = (str?: string | null): boolean => {
-        const s = String(str || '').trim();
-        return (
-          !s ||
-          /^(form validation error|validation error|bad request|invalid input|invalid payload|error occurred)$/i.test(s) ||
-          /^Cannot (PATCH|POST|GET|PUT|DELETE)\b/i.test(s) ||
-          /<(!DOCTYPE|html)/i.test(s) ||
-          /^(404|500|502|503|504)\s+(not found|internal server error|bad gateway|service unavailable)/i.test(s) ||
-          /^(not found|bad gateway|service unavailable)$/i.test(s) ||
-          /^[a-z0-9_.-]+$/i.test(s) ||
-          s.toLowerCase().includes('should not be empty') ||
-          s.toLowerCase().includes('must be')
-        );
-      };
-      const errorToast =
-        (generalError && !isGenericOrFieldToken(generalError) ? generalError : null) ||
-        (err?.message && !isGenericOrFieldToken(err.message) ? err.message : null) ||
-        'Error occurred while submitting custom invoice. Please check highlighted fields.';
-      toast.error(errorToast);
+
+      if (result.id) setDraftId(String(result.id));
+      setDocStatus('COMPLETED');
+      markDraftSaved();
+      if (!onSubmitInvoice) {
+        onSaveSuccess?.(result.id || cleanSelfId, result.data);
+        if (nextStep) onSelectStep?.(nextStep);
+      }
+      toast.success(getWorkflowSubmitToastMessage({
+        currentDocName: 'Custom invoice',
+        nextStepName,
+      }));
+    } catch (error) {
+      showInvoiceError(error, fallback);
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Open Print Preview Handler (Auto-saves draft first if unsaved or dirty)
-  const handleOpenPrintPreview = async () => {
-    let effectiveId =
-      draftId ||
-      cleanSelfId ||
-      effectiveCustomInvoiceId ||
-      shipmentInstructionId ||
-      proformaId ||
-      contractId ||
-      confirmationId;
-    if (!effectiveId || isDirty || hasDraftChanges || !isDraftSavedToBackendRef.current) {
-      setIsSavingDraft(true);
-      try {
-        const formDataPayload = getCustomInvoiceFormData();
-        let res: any;
-        if (onSaveDraft) {
-          res = await onSaveDraft(formDataPayload);
-        } else {
-          res = await saveCustomInvoiceDraftAction(formDataPayload, lang, effectiveId || undefined);
-        }
-        if (res?.success) {
-          const newId = res?.id || res?.data?.id || res?.data?.custom_invoice_id || res?.data?.invoice_id;
-          if (newId && isCandidateValid(String(newId))) {
-            const cleanNewId = String(newId);
-            setDraftId(cleanNewId);
-            effectiveId = cleanNewId;
-            isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            setIsDirty(false);
-            if (onSaveSuccess) onSaveSuccess(cleanNewId, res.data);
-            if (onUpdateSteps && steps && steps.length > 0) {
-              onUpdateSteps(
-                steps.map((s) =>
-                  isCustomInvoiceStep(s)
-                    ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                    : s
-                )
-              );
-            }
-          }
-          // Synchronize fresh signature URL from backend response
-          const sSellerSig =
-            res?.data?.seller_signature ||
-            res?.data?.seller_signature_url ||
-            res?.data?.signature ||
-            res?.data?.stamp_image_url ||
-            res?.seller_signature;
-          if (hasUserClearedSignatureRef.current || !stampImageUrl) {
-            setStampImageUrl('');
-          } else if (sSellerSig) {
-            setStampImageUrl(formatSignatureUrl(sSellerSig));
-          }
-        }
-      } catch (saveErr) {
-        console.warn('[CustomInvoiceDocumentForm] Auto-save before preview failed:', saveErr);
-      } finally {
-        setIsSavingDraft(false);
-      }
-    }
+  const [previewId, setPreviewId] = useState('');
+  const linkedPreviewId = isPlaceholder(confirmationId) ? '' : confirmationId || '';
+  const pdfCandidateIds = useMemo(() => linkedPreviewId ? [linkedPreviewId] : [], [linkedPreviewId]);
 
-    if (!effectiveId) {
-      toast.error('Please save the draft first to preview the document.');
-      return;
-    }
-    setIsPrintPreviewOpen(true);
+  const ensureInvoiceForPdf = async () => {
+    const id = cleanSelfId || linkedPreviewId;
+    if (id && (!hasDraftChanges || readOnly)) return id;
+    if (!validateInvoice(false)) return '';
+    const result = await saveInvoice();
+    if (result && !result.id) toast.error('The server did not return a Custom Invoice ID.');
+    return result?.id || '';
   };
 
-  // Download PDF Handler (Auto-saves draft first if unsaved or dirty)
+  const handleOpenPrintPreview = async () => {
+    if (busy) return;
+    const id = await ensureInvoiceForPdf();
+    if (id) {
+      setPreviewId(id);
+      setIsPrintPreviewOpen(true);
+    }
+  };
+
   const handleDownloadPdf = async () => {
-    if (isDownloadingPdf) return;
-    let activeId =
-      draftId ||
-      cleanSelfId ||
-      effectiveCustomInvoiceId ||
-      shipmentInstructionId ||
-      proformaId ||
-      contractId ||
-      confirmationId;
-    if (!activeId || isDirty || hasDraftChanges || !isDraftSavedToBackendRef.current) {
-      setIsSavingDraft(true);
-      try {
-        const formDataPayload = getCustomInvoiceFormData();
-        let res: any;
-        if (onSaveDraft) {
-          res = await onSaveDraft(formDataPayload);
-        } else {
-          res = await saveCustomInvoiceDraftAction(formDataPayload, lang, activeId || undefined);
-        }
-        if (res?.success) {
-          const newId = res?.id || res?.data?.id || res?.data?.custom_invoice_id || res?.data?.invoice_id;
-          if (newId && isCandidateValid(String(newId))) {
-            const cleanNewId = String(newId);
-            setDraftId(cleanNewId);
-            activeId = cleanNewId;
-            isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            setIsDirty(false);
-            if (onSaveSuccess) onSaveSuccess(cleanNewId, res.data);
-            if (onUpdateSteps && steps && steps.length > 0) {
-              onUpdateSteps(
-                steps.map((s) =>
-                  isCustomInvoiceStep(s)
-                    ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                    : s
-                )
-              );
-            }
-          }
-          // Synchronize fresh signature URL from backend response
-          const sSellerSig =
-            res?.data?.seller_signature ||
-            res?.data?.seller_signature_url ||
-            res?.data?.signature ||
-            res?.data?.stamp_image_url ||
-            res?.seller_signature;
-          if (hasUserClearedSignatureRef.current || !stampImageUrl) {
-            setStampImageUrl('');
-          } else if (sSellerSig) {
-            setStampImageUrl(formatSignatureUrl(sSellerSig));
-          }
-        }
-      } catch (saveErr) {
-        console.warn('[CustomInvoiceDocumentForm] Auto-save before download failed:', saveErr);
-      } finally {
-        setIsSavingDraft(false);
-      }
-    }
-
-    if (!activeId) {
-      toast.error('Please save document first to download PDF.');
-      return;
-    }
-
+    if (busy) return;
     setIsDownloadingPdf(true);
     try {
-      const res = await downloadDocPdfAction({
+      const id = await ensureInvoiceForPdf();
+      if (!id) return;
+      const result = await downloadDocPdfAction({
         prefix: 'custom_invoice',
-        id: activeId,
-        candidateIds: [
-          activeId,
-          draftId,
-          cleanSelfId,
-          effectiveCustomInvoiceId,
-          shipmentInstructionId,
-          proformaId,
-          contractId,
-          confirmationId,
-        ].filter((x): x is string => Boolean(x && isCandidateValid(x))),
+        id,
+        candidateIds: pdfCandidateIds,
         lang,
-        customInvoiceId: activeId,
-        shipmentInstructionId,
-        proformaId,
-        contractId,
-        confirmationId,
       });
-
-      if (res.success) {
-        downloadPdfFromActionResponse(res, `custom-invoice-${invoiceNumber || activeId}.pdf`);
+      if (result.success) {
+        downloadPdfFromActionResponse(result, `custom-invoice-${invoiceNumber || id}.pdf`);
         toast.success('Custom invoice PDF downloaded successfully!');
       } else {
-        toast.error(res.message || res.error || 'Failed to download PDF.');
+        toast.error(result.message || result.error || 'Failed to download PDF.');
       }
-    } catch (err: any) {
-      toast.error(err?.message || 'An error occurred while downloading PDF.');
+    } catch (error) {
+      showInvoiceError(error, 'An error occurred while downloading PDF.');
     } finally {
       setIsDownloadingPdf(false);
     }
@@ -3398,7 +2412,7 @@ export function CustomInvoiceDocumentForm({
                 title: '',
               }));
             }}
-            disabled={readOnly}
+            disabled={readOnly || busy}
             placeholder="CUSTOM INVOICE"
             ariaLabel="Document Title"
             error={
@@ -3427,7 +2441,7 @@ export function CustomInvoiceDocumentForm({
                   watermark: '',
                 }));
               }}
-              disabled={readOnly}
+              disabled={readOnly || busy}
             />
             {(errors.is_watermark_enabled || errors.watermark_enabled || errors.watermark) && (
               <span className="text-[11px] text-brand-red font-semibold mt-1 px-0.5 tracking-tight animate-in fade-in duration-200 flex items-center gap-1.5">
@@ -3491,7 +2505,7 @@ export function CustomInvoiceDocumentForm({
                       }}
                       placeholder="Enter Invoice No"
                       icon="fa-solid fa-pencil"
-                      disabled={readOnly}
+                      disabled={readOnly || busy}
                       error={errors.invoice_number || errors.invoice_no}
                       inputClassName="text-[14px] font-semibold text-foreground tracking-wide"
                     />
@@ -3514,7 +2528,7 @@ export function CustomInvoiceDocumentForm({
                         setInvoiceDate(val);
                         setErrors((prev) => ({ ...prev, invoice_date: '', date: '' }));
                       }}
-                      disabled={readOnly}
+                      disabled={readOnly || busy}
                       icon="fa-regular fa-calendar-days"
                       error={errors.invoice_date || errors.date}
                       inputClassName="text-[14px] font-semibold text-foreground"
@@ -3853,7 +2867,7 @@ export function CustomInvoiceDocumentForm({
                             setGrossWeight(val);
                             setErrors((prev) => ({ ...prev, gross_weight: '' }));
                           }}
-                          disabled={readOnly}
+                          disabled={readOnly || busy}
                           placeholder="0.000"
                           icon="fa-solid fa-pencil"
                           error={errors.gross_weight}
@@ -3956,11 +2970,11 @@ export function CustomInvoiceDocumentForm({
                               setBankAccountDetails('');
                             }
                           }}
-                          disabled={readOnly}
+                          disabled={readOnly || busy}
                           error={errors.selectedBankId || errors.bank_details_id || errors.bank_account_id}
                           placeholder="Select Bank Account"
                           className="w-full font-bold text-foreground text-[14px]"
-                          showEditOption={!readOnly && !!(sellerObj?.instruction_id || sellerObj?.seller_instruction_id || extractSellerInstructionId(initialData, sellers) || initialData?.seller_instruction_id || initialData?.seller_id || sellerObj?.id)}
+                          showEditOption={!readOnly && !busy && Boolean(effectiveInstructionId)}
                           onEditOption={(opt) => {
                             const matched = sellerBankAccounts.find(
                               (b: any) =>
@@ -3979,7 +2993,7 @@ export function CustomInvoiceDocumentForm({
                             setBankModalMode('edit');
                             setBankModalOpen(true);
                           }}
-                          showAddNew={!readOnly && !!(sellerObj?.instruction_id || sellerObj?.seller_instruction_id || extractSellerInstructionId(initialData, sellers) || initialData?.seller_instruction_id || initialData?.seller_id || sellerObj?.id)}
+                          showAddNew={!readOnly && !busy && Boolean(effectiveInstructionId)}
                           addNewLabel="Add Bank"
                           onAddNew={() => {
                             setEditingBankItem(null);
@@ -4037,7 +3051,7 @@ export function CustomInvoiceDocumentForm({
                                       setFobRate(val);
                                       setErrors((prev) => ({ ...prev, fob_rate: '', fob: '' }));
                                     }}
-                                    disabled={readOnly}
+                                    disabled={readOnly || busy}
                                     placeholder="0.00"
                                     icon="fa-solid fa-pencil"
                                     error={errors.fob_rate || errors.fob}
@@ -4075,7 +3089,7 @@ export function CustomInvoiceDocumentForm({
                                         setFreightRate(val);
                                         setErrors((prev) => ({ ...prev, freight_rate: '', freight: '' }));
                                       }}
-                                      disabled={readOnly}
+                                      disabled={readOnly || busy}
                                       placeholder="0.00"
                                       icon="fa-solid fa-pencil"
                                       error={errors.freight_rate || errors.freight}
@@ -4114,7 +3128,7 @@ export function CustomInvoiceDocumentForm({
                                         setInsuranceRate(val);
                                         setErrors((prev) => ({ ...prev, insurance_rate: '', insurance: '' }));
                                       }}
-                                      disabled={readOnly}
+                                      disabled={readOnly || busy}
                                       placeholder="0.00"
                                       icon="fa-solid fa-pencil"
                                       error={errors.insurance_rate || errors.insurance}
@@ -4152,7 +3166,7 @@ export function CustomInvoiceDocumentForm({
                                       setCommissionRate(val);
                                       setErrors((prev) => ({ ...prev, commission_rate: '', commission: '' }));
                                     }}
-                                    disabled={readOnly}
+                                    disabled={readOnly || busy}
                                     placeholder="0.00"
                                     icon="fa-solid fa-pencil"
                                     error={errors.commission_rate || errors.commission}
@@ -4214,7 +3228,7 @@ export function CustomInvoiceDocumentForm({
                                 ratePerBag: '',
                               }));
                             }}
-                            disabled={readOnly}
+                            disabled={readOnly || busy}
                             placeholder="0.00"
                             icon="fa-solid fa-pencil"
                             error={
@@ -4279,12 +3293,14 @@ export function CustomInvoiceDocumentForm({
                             stampImageUrl: '',
                           }));
                         }}
-                        readOnly={readOnly}
+                        readOnly={readOnly || busy}
                         authorityTitle={authoritySignatureTitle}
                         onAuthorityTitleChange={(val) => {
                           markDirty();
                           setAuthoritySignatureTitle(val);
+                          setErrors((previous) => ({ ...previous, authority_signature_title: '' }));
                         }}
+                        authorityError={errors.authority_signature_title}
                         authorityPlaceholder="AUTHORITY SIGNATURE"
                         error={errors.seller_signature || errors.sellerSignature}
                       />
@@ -4303,7 +3319,7 @@ export function CustomInvoiceDocumentForm({
                           setDisclaimer(val);
                           setErrors((prev) => ({ ...prev, disclaimer: '' }));
                         }}
-                        disabled={readOnly}
+                        disabled={readOnly || busy}
                         placeholder="Enter Disclaimer"
                         ariaLabel="Disclaimer"
                         icon="fa-solid fa-pencil"
@@ -4341,7 +3357,6 @@ export function CustomInvoiceDocumentForm({
                 setNotesTitle(val.slice(0, 20));
                 setErrors((prev) => ({
                   ...prev,
-                  title: '',
                   extra_title: '',
                   notes_title: '',
                   comment_label: '',
@@ -4349,7 +3364,7 @@ export function CustomInvoiceDocumentForm({
                   commentLabel: '',
                 }));
               }}
-              disabled={readOnly}
+              disabled={readOnly || busy}
               placeholder={
                 dict?.smart_docs?.confirmation_form?.enter_title ||
                 dict?.smart_docs?.contract_form?.enter_title ||
@@ -4358,7 +3373,6 @@ export function CustomInvoiceDocumentForm({
               icon="fa-solid fa-pen"
               uppercase={false}
               error={
-                errors.title ||
                 errors.extra_title ||
                 errors.notes_title ||
                 errors.comment_label ||
@@ -4393,7 +3407,7 @@ export function CustomInvoiceDocumentForm({
                   commentValue: '',
                 }));
               }}
-              disabled={readOnly}
+              disabled={readOnly || busy}
               placeholder={
                 dict?.smart_docs?.confirmation_form?.enter_comment ||
                 dict?.smart_docs?.contract_form?.enter_comment ||
@@ -4432,7 +3446,7 @@ export function CustomInvoiceDocumentForm({
           <button
             type="button"
             onClick={handleOpenPrintPreview}
-            disabled={isSavingDraft || isSubmitting}
+            disabled={busy}
             title="Print Preview"
             className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-destructive/20 disabled:opacity-50 disabled:cursor-not-allowed"
           >
@@ -4444,7 +3458,7 @@ export function CustomInvoiceDocumentForm({
           <button
             type="button"
             onClick={handleDownloadPdf}
-            disabled={isDownloadingPdf}
+            disabled={busy}
             title="Download PDF"
             className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-semibold border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive active:scale-[0.98] transition-all duration-150 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-destructive/20"
           >
@@ -4471,7 +3485,7 @@ export function CustomInvoiceDocumentForm({
           ) : docStatus !== 'COMPLETED' ? (
             <button
               type="button"
-              disabled={isSavingDraft || isSubmitting || readOnly || !hasDraftChanges}
+              disabled={busy || readOnly || !hasDraftChanges}
               onClick={handleSaveDraft}
               title={!hasDraftChanges ? 'No changes to save as draft' : undefined}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-md text-xs font-semibold border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary active:scale-[0.98] transition-all duration-150 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/20 animate-in fade-in"
@@ -4492,12 +3506,10 @@ export function CustomInvoiceDocumentForm({
           {/* Submit */}
           <button
             type="button"
-            disabled={isSubmitting || isSavingDraft || readOnly || (docStatus === 'COMPLETED' && !hasSubmitChanges)}
+            disabled={busy || readOnly || !canSubmit}
             onClick={handleSubmit}
             title={
-              docStatus === 'COMPLETED' && !hasSubmitChanges
-                ? 'Custom Invoice already submitted'
-                : undefined
+              !canSubmit ? (docStatus === 'COMPLETED' ? 'Custom Invoice already submitted' : 'No changes to submit') : undefined
             }
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 group ${
               docStatus === 'COMPLETED' ? 'w-full sm:w-auto' : ''
@@ -4521,31 +3533,20 @@ export function CustomInvoiceDocumentForm({
       <BankDetailManageModal
         isOpen={bankModalOpen}
         onClose={() => setBankModalOpen(false)}
-        sellerId={
-          sellerObj?.instruction_id ||
-          sellerObj?.seller_instruction_id ||
-          extractSellerInstructionId(initialData, sellers) ||
-          initialData?.seller_instruction_id ||
-          initialData?.seller_id ||
-          sellerObj?.id ||
-          ''
-        }
+        sellerId={effectiveInstructionId}
         lang={lang}
         mode={bankModalMode}
         initialBank={editingBankItem}
         existingBanks={sellerBankAccounts}
         onSaved={(savedBank, allBanks) => {
-          const activeSellerId =
-            sellerObj?.instruction_id ||
-            sellerObj?.seller_instruction_id ||
-            extractSellerInstructionId(initialData, sellers) ||
-            initialData?.seller_instruction_id ||
-            initialData?.seller_id ||
-            sellerObj?.id ||
-            '';
-          const updatedList = Array.isArray(allBanks) && allBanks.length > 0 ? allBanks : sellerBankAccounts;
+          const activeSellerId = effectiveInstructionId;
+          const banks = Array.isArray(allBanks) && allBanks.length > 0 ? allBanks : sellerBankAccounts;
+          const updatedList = [
+            ...banks.filter((bank) => sanitizeDocId(bank.bank_details_id || bank.id || bank._id) !== savedBank.id),
+            savedBank,
+          ];
           if (activeSellerId) {
-            sellerBankAccountsCache.set(activeSellerId, updatedList);
+            sellerBankAccountsCache.set(JSON.stringify([lang, activeSellerId]), updatedList);
           }
           setSellerBankAccounts(updatedList);
           markDirty();
@@ -4565,21 +3566,8 @@ export function CustomInvoiceDocumentForm({
         isOpen={isPrintPreviewOpen}
         onClose={() => setIsPrintPreviewOpen(false)}
         prefix="custom_invoice"
-        docId={draftId || cleanSelfId || effectiveCustomInvoiceId || shipmentInstructionId || proformaId || contractId || confirmationId || ''}
-        candidateIds={[
-          draftId,
-          cleanSelfId,
-          effectiveCustomInvoiceId,
-          shipmentInstructionId,
-          proformaId,
-          contractId,
-          confirmationId,
-        ].filter((x): x is string => Boolean(x && isCandidateValid(x)))}
-        customInvoiceId={draftId || cleanSelfId || effectiveCustomInvoiceId}
-        shipmentInstructionId={shipmentInstructionId}
-        contractId={contractId}
-        confirmationId={confirmationId}
-        proformaId={proformaId}
+        docId={previewId}
+        candidateIds={pdfCandidateIds}
         docNumber={invoiceNumber || draftId || cleanSelfId || ''}
         lang={lang}
         dict={dict}

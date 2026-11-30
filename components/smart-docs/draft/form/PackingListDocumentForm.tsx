@@ -1,5 +1,6 @@
 'use client';
 
+import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
@@ -93,6 +94,7 @@ export interface PackingListDocumentFormProps {
   lang?: string;
   dict?: any;
   readOnly?: boolean;
+  onDraftChanges?: (hasChanges: boolean) => void;
 }
 
 const RAW_ID_REGEX =
@@ -495,6 +497,7 @@ export function PackingListDocumentForm({
   lang = 'en',
   dict,
   readOnly = false,
+  onDraftChanges,
 }: PackingListDocumentFormProps) {
   // Refs
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -535,19 +538,11 @@ export function PackingListDocumentForm({
   });
 
   // User interaction & dirty state tracking
-  const [hasDraftChanges, setHasDraftChanges] = useState<boolean>(false);
-  const [hasSubmitChanges, setHasSubmitChanges] = useState<boolean>(() => {
-    const statusFromData = extractPackingListDocumentStatus(initialData, packingStepItem);
-    return statusFromData !== 'COMPLETED';
-  });
+  const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
 
   const isUserDirtyRef = useRef<boolean>(false);
-  const [, setIsDirty] = useState(false);
   const markDirty = useCallback(() => {
-    isUserDirtyRef.current = true;
-    setIsDirty(true);
-    setHasDraftChanges(true);
-    setHasSubmitChanges(true);
+    setDraftEdit(Symbol());
   }, []);
 
   // Operation States & Draft ID
@@ -1118,6 +1113,14 @@ export function PackingListDocumentForm({
     )
   );
 
+  const { hasDraftChanges, markDraftSaved } = useDraftChanges([
+    documentTitle, letterhead, watermark, sellerInstructionId, sellerId, companyLogoUrl, companyName,
+    sellerDetails, buyerName, buyerDetails, invoiceNumber, invoiceDate, gstNumber, buyerOrderNoDate,
+    purchaseOrderNo, contractDate, otherReferences, placeOfReceipt, countryOfOrigin,
+    countryOfDestination, vesselVoyageNo, portOfLoading, termsDeliveryPayment, portOfDestination,
+    finalDestination, containers, stampImageUrl, authoritySignatureTitle, commentLabel, commentValue,
+  ], draftEdit, setDraftEdit, onDraftChanges, isUserDirtyRef);
+
   // Hydrate form state when initialData arrives or dataVersion bumps
   useEffect(() => {
     const isDataVersionTriggered = Boolean(
@@ -1160,7 +1163,6 @@ export function PackingListDocumentForm({
     const needsUpgrade = isIncomingRealPacking && !hasLoadedRealPackingRef.current;
 
     if (needsUpgrade || hasDocChanged || isDataVersionTriggered) {
-      isUserDirtyRef.current = false;
       if (hasDocChanged || isDataVersionTriggered) {
         isSavingOrSubmittingRef.current = false;
       }
@@ -1171,9 +1173,8 @@ export function PackingListDocumentForm({
     if (
       !isDataVersionTriggered &&
       !hasDocChanged &&
-      (isUserDirtyRef.current ||
-        isSavingOrSubmittingRef.current ||
-        (isFormInitializedRef.current && hasDraftChanges))
+      (isSavingOrSubmittingRef.current ||
+        (hasDraftChanges && (isFormInitializedRef.current || !needsUpgrade)))
     ) {
       return;
     }
@@ -1184,6 +1185,7 @@ export function PackingListDocumentForm({
     } else if (!isIncomingRealPacking) {
       setDraftId('');
     }
+    setDraftEdit(null);
     isFormInitializedRef.current = true;
     lastLoadedDocIdRef.current =
       currentIncomingDocId || sanitizeDocId(draftId || packingListId) || '';
@@ -1517,7 +1519,7 @@ export function PackingListDocumentForm({
   };
 
   const handleSaveDraft = async () => {
-    if (isSavingDraft || isSubmitting || readOnly) return;
+    if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     if (!validateSellerSignature()) return;
     isSavingOrSubmittingRef.current = true;
     setIsSavingDraft(true);
@@ -1549,11 +1551,8 @@ export function PackingListDocumentForm({
           }
         }
         isFormInitializedRef.current = true;
-        isUserDirtyRef.current = false;
         isDraftSavedToBackendRef.current = true;
-        setIsDirty(false);
-        setHasDraftChanges(false);
-        setHasSubmitChanges(true);
+        markDraftSaved();
         setErrors({});
 
         // Synchronize fresh signature URL from backend response
@@ -1613,8 +1612,10 @@ export function PackingListDocumentForm({
   };
 
   // Handle Submit
+  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(getOwnPackingListId()));
+
   const handleSubmit = async () => {
-    if (isSubmitting || isSavingDraft || readOnly) return;
+    if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
     if (!validateSellerSignature()) return;
 
     const submitTargetInfo = getWorkflowSubmitButtonInfo({
@@ -1633,7 +1634,7 @@ export function PackingListDocumentForm({
 
     try {
       let currentId = getOwnPackingListId() || getEffectivePackingListId();
-      if (!currentId || hasDraftChanges || isUserDirtyRef.current || !isDraftSavedToBackendRef.current) {
+      if (!currentId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
         try {
           const payloadToSave = getPackingListFormData();
           let saveRes: any;
@@ -1649,9 +1650,7 @@ export function PackingListDocumentForm({
               setDraftId(cleanNewId);
               currentId = cleanNewId;
               isDraftSavedToBackendRef.current = true;
-              setIsDirty(false);
-              setHasDraftChanges(false);
-              setHasSubmitChanges(true);
+              markDraftSaved();
               if (onSaveSuccess) {
                 const cleanCLabel = safeString(commentLabel).trim().slice(0, 20);
                 const cleanCVal = safeString(commentValue).trim();
@@ -1698,11 +1697,8 @@ export function PackingListDocumentForm({
           }
         }
         isFormInitializedRef.current = true;
-        isUserDirtyRef.current = false;
         isDraftSavedToBackendRef.current = true;
-        setIsDirty(false);
-        setHasDraftChanges(false);
-        setHasSubmitChanges(false);
+        markDraftSaved();
         setDocStatus('COMPLETED');
         setErrors({});
 
@@ -1795,9 +1791,7 @@ export function PackingListDocumentForm({
             setDraftId(newId);
             effectiveId = newId;
             isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            setIsDirty(false);
+            markDraftSaved();
             if (onSaveSuccess) onSaveSuccess(newId, res.data);
           }
         }
@@ -1845,9 +1839,7 @@ export function PackingListDocumentForm({
             setDraftId(newId);
             effectiveId = newId;
             isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            setIsDirty(false);
+            markDraftSaved();
             if (onSaveSuccess) onSaveSuccess(newId, res.data);
           }
         }
@@ -2817,13 +2809,11 @@ export function PackingListDocumentForm({
               isSubmitting ||
               isSavingDraft ||
               readOnly ||
-              (docStatus === 'COMPLETED' && !hasSubmitChanges)
+              !canSubmit
             }
             onClick={handleSubmit}
             title={
-              docStatus === 'COMPLETED' && !hasSubmitChanges
-                ? 'Packing List already submitted'
-                : undefined
+              !canSubmit ? (docStatus === 'COMPLETED' ? 'Packing List already submitted' : 'No changes to submit') : undefined
             }
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 group ${
               docStatus === 'COMPLETED' ? 'w-full sm:w-auto' : ''

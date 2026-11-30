@@ -3942,19 +3942,10 @@ export async function getCustomInvoiceAction(
       token
     );
 
-    if (!rawRes) {
-      return {
-        success: false,
-        error: "Failed to fetch custom invoice details",
-        data: null,
-      };
-    }
-
-    const extData = extractCustomInvoiceData(rawRes);
-    return {
-      success: true,
-      data: extData || rawRes.data || rawRes,
-    };
+    const data = extractCustomInvoiceData(rawRes);
+    return data
+      ? { success: true, data }
+      : { success: false, error: "Failed to fetch custom invoice details", data: null };
   } catch (error: any) {
     console.error("[getCustomInvoiceAction] Error:", error);
     return {
@@ -3977,621 +3968,63 @@ export interface SaveCustomInvoiceDraftActionResult {
   raw?: any;
 }
 
+type CustomInvoiceActionPayload = Parameters<typeof smartDocsService.saveCustomInvoiceDraft>[0];
+
 export async function saveCustomInvoiceDraftAction(
-  payload: any,
+  payload: CustomInvoiceActionPayload,
   lang: string = "en",
   id?: string
 ): Promise<SaveCustomInvoiceDraftActionResult> {
-  try {
-    let token = await getActionToken();
-
-    if (!token) {
-      return {
-        success: false,
-        error: "Unauthorized: Please sign in again",
-        message: "Authentication token missing",
-      };
-    }
-
-    let isFormData =
-      (typeof FormData !== "undefined" && payload instanceof FormData) ||
-      (payload && typeof payload.get === "function" && typeof payload.append === "function");
-
-    // Convert object payload containing base64 data URL signature to FormData to prevent HTTP 413 "Request Entity Too Large"
-    if (!isFormData && payload && typeof payload === "object") {
-      const sigData =
-        payload.seller_signature ||
-        payload.seller_signature_url ||
-        payload.signature ||
-        payload.stamp_image_url ||
-        payload.stamp;
-
-      if (typeof sigData === "string" && sigData.trim().startsWith("data:")) {
-        const convertedBlob = convertDataUrlToBlob(sigData.trim());
-        if (convertedBlob) {
-          const fd = new FormData();
-          for (const [k, v] of Object.entries(payload)) {
-            if (v === undefined || v === null) continue;
-            if (
-              k === "seller_signature" ||
-              k === "seller_signature_url" ||
-              k === "signature" ||
-              k === "stamp_image_url" ||
-              k === "stamp"
-            ) {
-              continue;
-            }
-            if (typeof v === "object" && !(typeof Blob !== "undefined" && v instanceof Blob)) {
-              fd.append(k, JSON.stringify(v));
-            } else {
-              fd.append(k, String(v));
-            }
-          }
-          fd.append("seller_signature", convertedBlob, "seller_signature.png");
-          fd.append("remove_seller_signature", "false");
-          payload = fd;
-          isFormData = true;
-        }
-      }
-    }
-
-    const contractIdInPayload = isFormData ? payload.get("contract_id") : payload?.contract_id;
-    const confIdInPayload = isFormData ? payload.get("confirmation_id") : payload?.confirmation_id;
-    const proformaIdInPayload = isFormData ? payload.get("proforma_id") : payload?.proforma_id;
-    const shipmentIdInPayload = isFormData ? payload.get("shipment_instruction_id") : payload?.shipment_instruction_id;
-
-    const directCustomId = sanitizeDocId(
-      isFormData
-        ? (payload.get("custom_invoice_id") || payload.get("invoice_id") || payload.get("id") || "")
-        : (payload?.custom_invoice_id || payload?.invoice_id || payload?.id || "")
-    );
-
-    const isParentId = (val?: string) =>
-      Boolean(
-        val &&
-        (val === String(shipmentIdInPayload) ||
-          val === String(proformaIdInPayload) ||
-          val === String(contractIdInPayload) ||
-          val === String(confIdInPayload))
-      );
-
-    const cleanPassedId = sanitizeDocId(id);
-    const cleanDirectId = sanitizeDocId(directCustomId);
-    const rawEffectiveId =
-      (cleanPassedId && !isParentId(cleanPassedId) ? cleanPassedId : "") ||
-      (cleanDirectId && !isParentId(cleanDirectId) ? cleanDirectId : "");
-
-    const isPlaceholder =
-      !rawEffectiveId ||
-      /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(
-        rawEffectiveId
-      );
-
-    const effectiveId = !isPlaceholder ? rawEffectiveId : undefined;
-
-    const watermarkVal = isFormData
-      ? (payload.get("is_watermark_enabled") ?? payload.get("watermark_enabled") ?? payload.get("watermark") ?? "true")
-      : (payload?.is_watermark_enabled ?? payload?.watermark_enabled ?? payload?.watermark ?? true);
-    const isWatermarkBool = typeof watermarkVal === "string" ? watermarkVal !== "false" && watermarkVal !== "0" : Boolean(watermarkVal);
-
-    const titleVal = isFormData
-      ? (payload.get("pdf_title") ?? payload.get("document_title") ?? payload.get("custom_doc_title") ?? payload.get("title") ?? "CUSTOM INVOICE")
-      : (payload?.pdf_title ?? payload?.document_title ?? payload?.custom_doc_title ?? payload?.title ?? "CUSTOM INVOICE");
-    const safeTitle = String(titleVal || "").trim() || "CUSTOM INVOICE";
-
-    const cLabel = isFormData
-      ? (payload.get("comment_label") ?? payload.get("comment_title") ?? payload.get("notes_title") ?? payload.get("title") ?? "")
-      : (payload?.comment_label ?? payload?.comment_title ?? payload?.notes_title ?? payload?.title ?? "");
-    const cValue = isFormData
-      ? (payload.get("comment_value") ?? payload.get("comment_text") ?? payload.get("notes_comment") ?? payload.get("comment") ?? "")
-      : (payload?.comment_value ?? payload?.comment_text ?? payload?.notes_comment ?? payload?.comment ?? "");
-    const safeCLabel = String(cLabel || "").trim();
-    const safeCValue = String(cValue || "").trim();
-    const effectiveCLabel = safeCLabel || (safeCValue ? "Comments" : "");
-
-    if (isFormData) {
-      if (effectiveId) {
-        payload.set("custom_invoice_id", effectiveId);
-        payload.set("id", effectiveId);
-      } else {
-        payload.delete("id");
-        payload.delete("custom_invoice_id");
-        payload.delete("invoice_id");
-      }
-      if (shipmentIdInPayload) payload.set("shipment_instruction_id", String(shipmentIdInPayload));
-      if (proformaIdInPayload) payload.set("proforma_id", String(proformaIdInPayload));
-      if (contractIdInPayload) payload.set("contract_id", String(contractIdInPayload));
-      if (confIdInPayload) payload.set("confirmation_id", String(confIdInPayload));
-      payload.set("is_watermark_enabled", String(isWatermarkBool));
-      payload.set("watermark_enabled", String(isWatermarkBool));
-      payload.set("watermark", String(isWatermarkBool));
-      payload.set("pdf_title", safeTitle);
-      payload.set("document_title", safeTitle);
-      payload.set("custom_doc_title", safeTitle);
-      payload.set("comment_label", effectiveCLabel);
-      payload.set("comment_title", effectiveCLabel);
-      payload.set("notes_title", effectiveCLabel);
-      payload.set("comment_value", safeCValue);
-      payload.set("comment_text", safeCValue);
-      payload.set("notes_comment", safeCValue);
-      payload.set("comment", safeCValue);
-      const rawPricePerBag = payload.get("price_per_bag") ?? payload.get("rate_per_bag") ?? payload.get("rate_bag");
-      if (rawPricePerBag !== undefined && rawPricePerBag !== null && String(rawPricePerBag).trim() !== "") {
-        payload.set("price_per_bag", String(rawPricePerBag).trim());
-        payload.set("rate_per_bag", String(rawPricePerBag).trim());
-      }
-    } else if (payload && typeof payload === "object") {
-      if (effectiveId) {
-        payload.custom_invoice_id = effectiveId;
-        payload.id = effectiveId;
-      } else {
-        delete payload.id;
-        delete payload.custom_invoice_id;
-        delete payload.invoice_id;
-      }
-      if (shipmentIdInPayload) payload.shipment_instruction_id = String(shipmentIdInPayload);
-      if (proformaIdInPayload) payload.proforma_id = String(proformaIdInPayload);
-      if (contractIdInPayload) payload.contract_id = String(contractIdInPayload);
-      if (confIdInPayload) payload.confirmation_id = String(confIdInPayload);
-      payload.is_watermark_enabled = isWatermarkBool;
-      payload.watermark_enabled = isWatermarkBool;
-      payload.watermark = isWatermarkBool;
-      payload.pdf_title = safeTitle;
-      payload.document_title = safeTitle;
-      payload.custom_doc_title = safeTitle;
-      payload.comment_label = effectiveCLabel;
-      payload.comment_title = effectiveCLabel;
-      payload.notes_title = effectiveCLabel;
-      payload.comment_value = safeCValue;
-      payload.comment_text = safeCValue;
-      payload.notes_comment = safeCValue;
-      payload.comment = safeCValue;
-      const rawPricePerBag = payload.price_per_bag ?? payload.rate_per_bag ?? payload.rate_bag;
-      if (rawPricePerBag !== undefined && rawPricePerBag !== null && String(rawPricePerBag).trim() !== "") {
-        const numPrice = Number(rawPricePerBag);
-        payload.price_per_bag = !isNaN(numPrice) ? numPrice : rawPricePerBag;
-        payload.rate_per_bag = !isNaN(numPrice) ? numPrice : rawPricePerBag;
-      }
-    }
-
-    const safeLang = getSafeLang(lang || "en");
-    const passedCandidateId = effectiveId || undefined;
-
-    let rawRes = await smartDocsService.saveCustomInvoiceDraft(
-      payload,
-      {
-        lang: safeLang,
-        source: "web",
-        id: passedCandidateId,
-      },
-      token
-    );
-
-    if (
-      rawRes &&
-      (rawRes.message === "Unauthorized" ||
-        rawRes.error_code === "UNAUTHORIZED" ||
-        rawRes.status === 401)
-    ) {
-      try {
-        const refreshRes = await refreshTokensAction();
-        if (refreshRes.success && refreshRes.access_token) {
-          token = refreshRes.access_token;
-          rawRes = await smartDocsService.saveCustomInvoiceDraft(
-            payload,
-            {
-              lang: safeLang,
-              source: "web",
-              id: effectiveId,
-            },
-            refreshRes.access_token
-          );
-        }
-      } catch (refErr) {
-        console.warn("[saveCustomInvoiceDraftAction] Retry token refresh failed:", refErr);
-      }
-    }
-
-    if (!rawRes) {
-      return {
-        success: false,
-        error: "Failed to save custom invoice draft",
-        message: "No response from server",
-      };
-    }
-
-    const isSuccess = Boolean(
-      rawRes.success === 1 ||
-      rawRes.success === true ||
-      rawRes.status === true ||
-      rawRes.status === 200 ||
-      rawRes.status === 201 ||
-      rawRes.status === "success" ||
-      (rawRes.data && !rawRes.error && rawRes.success !== 0 && rawRes.success !== false)
-    );
-
-    const generatedId =
-      rawRes?.data?.custom_invoice_id ||
-      rawRes?.custom_invoice_id ||
-      rawRes?.data?.invoice_id ||
-      rawRes?.invoice_id ||
-      rawRes?.data?.id ||
-      rawRes?.data?._id ||
-      rawRes?.id ||
-      rawRes?._id ||
-      effectiveId;
-
-    if (isSuccess) {
-      try {
-        revalidatePath(`/${safeLang}/smart-docs`, "page");
-      } catch {}
-
-      return {
-        success: true,
-        message: rawRes.message || "Custom Invoice draft saved successfully!",
-        data: rawRes.data || rawRes,
-        id: generatedId ? String(generatedId) : effectiveId,
-        raw: rawRes.raw || rawRes,
-      };
-    }
-
-    let errorFields =
-      rawRes.error_fields ||
-      rawRes.data?.error_fields ||
-      rawRes.errors ||
-      rawRes.data?.errors ||
-      rawRes.raw?.error_fields ||
-      rawRes.raw?.errors ||
-      null;
-
-    if (!errorFields) {
-      const extracted = extractApiValidationErrors(rawRes);
-      if (extracted.length > 0) {
-        const errMap: Record<string, string> = {};
-        extracted.forEach((e) => {
-          if (e.field) errMap[e.field] = e.message;
-        });
-        errorFields = errMap;
-      }
-    }
-
-    const sanitizedError = sanitizeActionErrorMessage(
-      rawRes?.message || rawRes?.error,
-      rawRes,
-      "Failed to save custom invoice draft. Please check highlighted fields."
-    );
-
-    return {
-      success: false,
-      message: sanitizedError,
-      errors: errorFields,
-      error_fields: errorFields,
-      raw: rawRes.raw || rawRes,
-      id: generatedId ? String(generatedId) : effectiveId,
-      error: sanitizedError,
-    };
-  } catch (error: any) {
-    console.error("[saveCustomInvoiceDraftAction] Error:", error);
-    return {
-      success: false,
-      error: error?.message || "Internal error occurred while saving custom invoice draft",
-      message: error?.message || "Internal error occurred while saving custom invoice draft",
-    };
-  }
+  return runCustomInvoiceMutation("save", payload, lang, id);
 }
 
-export interface SubmitCustomInvoiceActionResult {
-  success: boolean;
-  message?: string;
-  data?: any;
-  error?: string;
-  errors?: any;
-  error_fields?: any;
-  id?: string;
-  next_doc?: any;
-  raw?: any;
-}
+export type SubmitCustomInvoiceActionResult = SaveCustomInvoiceDraftActionResult;
 
 export async function submitCustomInvoiceAction(
-  payload: any,
+  payload: CustomInvoiceActionPayload,
   lang: string = "en",
   id?: string
 ): Promise<SubmitCustomInvoiceActionResult> {
+  return runCustomInvoiceMutation("submit", payload, lang, id);
+}
+
+async function runCustomInvoiceMutation(
+  operation: "save" | "submit",
+  payload: CustomInvoiceActionPayload,
+  lang: string,
+  id?: string
+): Promise<SaveCustomInvoiceDraftActionResult> {
+  const fallback = operation === "save" ? "Failed to save custom invoice draft" : "Failed to submit custom invoice";
+
   try {
-    let token = await getActionToken();
+    const token = await getActionToken();
+    if (!token) return { success: false, error: "Unauthorized: Please sign in again" };
 
-    if (!token) {
-      return {
-        success: false,
-        error: "Unauthorized: Please sign in again",
-        message: "Authentication token missing",
-      };
-    }
+    const safeLang = getSafeLang(lang);
+    const mutate = operation === "save" ? smartDocsService.saveCustomInvoiceDraft : smartDocsService.submitCustomInvoice;
+    const result = await mutate(payload, { lang: safeLang, source: "web", id }, token);
 
-    let isFormData =
-      (typeof FormData !== "undefined" && payload instanceof FormData) ||
-      (payload && typeof payload.get === "function" && typeof payload.append === "function");
-
-    // Convert object payload containing base64 data URL signature to FormData to prevent HTTP 413 "Request Entity Too Large"
-    if (!isFormData && payload && typeof payload === "object") {
-      const sigData =
-        payload.seller_signature ||
-        payload.seller_signature_url ||
-        payload.signature ||
-        payload.stamp_image_url ||
-        payload.stamp;
-
-      if (typeof sigData === "string" && sigData.trim().startsWith("data:")) {
-        const convertedBlob = convertDataUrlToBlob(sigData.trim());
-        if (convertedBlob) {
-          const fd = new FormData();
-          for (const [k, v] of Object.entries(payload)) {
-            if (v === undefined || v === null) continue;
-            if (
-              k === "seller_signature" ||
-              k === "seller_signature_url" ||
-              k === "signature" ||
-              k === "stamp_image_url" ||
-              k === "stamp"
-            ) {
-              continue;
-            }
-            if (typeof v === "object" && !(typeof Blob !== "undefined" && v instanceof Blob)) {
-              fd.append(k, JSON.stringify(v));
-            } else {
-              fd.append(k, String(v));
-            }
-          }
-          fd.append("seller_signature", convertedBlob, "seller_signature.png");
-          fd.append("remove_seller_signature", "false");
-          payload = fd;
-          isFormData = true;
-        }
-      }
-    }
-
-    const contractIdInPayload = isFormData ? payload.get("contract_id") : payload?.contract_id;
-    const confIdInPayload = isFormData ? payload.get("confirmation_id") : payload?.confirmation_id;
-    const proformaIdInPayload = isFormData ? payload.get("proforma_id") : payload?.proforma_id;
-    const shipmentIdInPayload = isFormData ? payload.get("shipment_instruction_id") : payload?.shipment_instruction_id;
-
-    const directCustomId = sanitizeDocId(
-      isFormData
-        ? (payload.get("custom_invoice_id") || payload.get("invoice_id") || payload.get("id") || "")
-        : (payload?.custom_invoice_id || payload?.invoice_id || payload?.id || "")
-    );
-
-    const isParentId = (val?: string) =>
-      Boolean(
-        val &&
-        (val === String(shipmentIdInPayload) ||
-          val === String(proformaIdInPayload) ||
-          val === String(contractIdInPayload) ||
-          val === String(confIdInPayload))
-      );
-
-    const cleanPassedId = sanitizeDocId(id);
-    const cleanDirectId = sanitizeDocId(directCustomId);
-    const rawEffectiveId =
-      (cleanPassedId && !isParentId(cleanPassedId) ? cleanPassedId : "") ||
-      (cleanDirectId && !isParentId(cleanDirectId) ? cleanDirectId : "");
-
-    const isPlaceholder =
-      !rawEffectiveId ||
-      /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(
-        rawEffectiveId
-      );
-
-    const effectiveId = !isPlaceholder ? rawEffectiveId : undefined;
-
-    const watermarkVal = isFormData
-      ? (payload.get("is_watermark_enabled") ?? payload.get("watermark_enabled") ?? payload.get("watermark") ?? "true")
-      : (payload?.is_watermark_enabled ?? payload?.watermark_enabled ?? payload?.watermark ?? true);
-    const isWatermarkBool = typeof watermarkVal === "string" ? watermarkVal !== "false" && watermarkVal !== "0" : Boolean(watermarkVal);
-
-    const titleVal = isFormData
-      ? (payload.get("pdf_title") ?? payload.get("document_title") ?? payload.get("custom_doc_title") ?? payload.get("title") ?? "CUSTOM INVOICE")
-      : (payload?.pdf_title ?? payload?.document_title ?? payload?.custom_doc_title ?? payload?.title ?? "CUSTOM INVOICE");
-    const safeTitle = String(titleVal || "").trim() || "CUSTOM INVOICE";
-
-    const cLabel = isFormData
-      ? (payload.get("comment_label") ?? payload.get("comment_title") ?? payload.get("notes_title") ?? payload.get("title") ?? "")
-      : (payload?.comment_label ?? payload?.comment_title ?? payload?.notes_title ?? payload?.title ?? "");
-    const cValue = isFormData
-      ? (payload.get("comment_value") ?? payload.get("comment_text") ?? payload.get("notes_comment") ?? payload.get("comment") ?? "")
-      : (payload?.comment_value ?? payload?.comment_text ?? payload?.notes_comment ?? payload?.comment ?? "");
-    const safeCLabel = String(cLabel || "").trim();
-    const safeCValue = String(cValue || "").trim();
-    const effectiveCLabel = safeCLabel || (safeCValue ? "Comments" : "");
-
-    if (isFormData) {
-      if (effectiveId) {
-        payload.set("custom_invoice_id", effectiveId);
-        payload.set("id", effectiveId);
-      } else {
-        payload.delete("id");
-        payload.delete("custom_invoice_id");
-        payload.delete("invoice_id");
-      }
-      if (shipmentIdInPayload) payload.set("shipment_instruction_id", String(shipmentIdInPayload));
-      if (proformaIdInPayload) payload.set("proforma_id", String(proformaIdInPayload));
-      if (contractIdInPayload) payload.set("contract_id", String(contractIdInPayload));
-      if (confIdInPayload) payload.set("confirmation_id", String(confIdInPayload));
-      payload.set("is_watermark_enabled", String(isWatermarkBool));
-      payload.set("watermark_enabled", String(isWatermarkBool));
-      payload.set("watermark", String(isWatermarkBool));
-      payload.set("pdf_title", safeTitle);
-      payload.set("document_title", safeTitle);
-      payload.set("custom_doc_title", safeTitle);
-      payload.set("comment_label", effectiveCLabel);
-      payload.set("comment_title", effectiveCLabel);
-      payload.set("notes_title", effectiveCLabel);
-      payload.set("comment_value", safeCValue);
-      payload.set("comment_text", safeCValue);
-      payload.set("notes_comment", safeCValue);
-      payload.set("comment", safeCValue);
-      const rawPricePerBag = payload.get("price_per_bag") ?? payload.get("rate_per_bag") ?? payload.get("rate_bag");
-      if (rawPricePerBag !== undefined && rawPricePerBag !== null && String(rawPricePerBag).trim() !== "") {
-        payload.set("price_per_bag", String(rawPricePerBag).trim());
-        payload.set("rate_per_bag", String(rawPricePerBag).trim());
-      }
-    } else if (payload && typeof payload === "object") {
-      if (effectiveId) {
-        payload.custom_invoice_id = effectiveId;
-        payload.id = effectiveId;
-      } else {
-        delete payload.id;
-        delete payload.custom_invoice_id;
-        delete payload.invoice_id;
-      }
-      if (shipmentIdInPayload) payload.shipment_instruction_id = String(shipmentIdInPayload);
-      if (proformaIdInPayload) payload.proforma_id = String(proformaIdInPayload);
-      if (contractIdInPayload) payload.contract_id = String(contractIdInPayload);
-      if (confIdInPayload) payload.confirmation_id = String(confIdInPayload);
-      payload.is_watermark_enabled = isWatermarkBool;
-      payload.watermark_enabled = isWatermarkBool;
-      payload.watermark = isWatermarkBool;
-      payload.pdf_title = safeTitle;
-      payload.document_title = safeTitle;
-      payload.custom_doc_title = safeTitle;
-      payload.comment_label = effectiveCLabel;
-      payload.comment_title = effectiveCLabel;
-      payload.notes_title = effectiveCLabel;
-      payload.comment_value = safeCValue;
-      payload.comment_text = safeCValue;
-      payload.notes_comment = safeCValue;
-      payload.comment = safeCValue;
-      const rawPricePerBag = payload.price_per_bag ?? payload.rate_per_bag ?? payload.rate_bag;
-      if (rawPricePerBag !== undefined && rawPricePerBag !== null && String(rawPricePerBag).trim() !== "") {
-        const numPrice = Number(rawPricePerBag);
-        payload.price_per_bag = !isNaN(numPrice) ? numPrice : rawPricePerBag;
-        payload.rate_per_bag = !isNaN(numPrice) ? numPrice : rawPricePerBag;
-      }
-    }
-
-    const safeLang = getSafeLang(lang || "en");
-    const passedCandidateId = effectiveId || undefined;
-
-    let rawRes = await smartDocsService.submitCustomInvoice(
-      payload,
-      {
-        lang: safeLang,
-        source: "web",
-        id: passedCandidateId,
-      },
-      token
-    );
-
-    if (
-      rawRes &&
-      (rawRes.message === "Unauthorized" ||
-        rawRes.error_code === "UNAUTHORIZED" ||
-        rawRes.status === 401)
-    ) {
-      try {
-        const refreshRes = await refreshTokensAction();
-        if (refreshRes.success && refreshRes.access_token) {
-          token = refreshRes.access_token;
-          rawRes = await smartDocsService.submitCustomInvoice(
-            payload,
-            {
-              lang: safeLang,
-              source: "web",
-              id: effectiveId,
-            },
-            refreshRes.access_token
-          );
-        }
-      } catch (refErr) {
-        console.warn("[submitCustomInvoiceAction] Retry token refresh failed:", refErr);
-      }
-    }
-
-    if (!rawRes) {
-      return {
-        success: false,
-        error: "Failed to submit custom invoice",
-        message: "No response from server",
-      };
-    }
-
-    const isSuccess = Boolean(
-      rawRes.success === 1 ||
-      rawRes.success === true ||
-      rawRes.status === true ||
-      rawRes.status === 200 ||
-      rawRes.status === 201 ||
-      rawRes.status === "success" ||
-      (rawRes.data && !rawRes.error && rawRes.success !== 0 && rawRes.success !== false)
-    );
-
-    const generatedId =
-      rawRes?.data?.custom_invoice_id ||
-      rawRes?.custom_invoice_id ||
-      rawRes?.data?.invoice_id ||
-      rawRes?.invoice_id ||
-      rawRes?.data?.id ||
-      rawRes?.data?._id ||
-      rawRes?.id ||
-      rawRes?._id ||
-      effectiveId;
-
-    if (isSuccess) {
+    if (result.success) {
       try {
         revalidatePath(`/${safeLang}/smart-docs`, "page");
-      } catch {}
-
+      } catch (error) {
+        console.warn("[Custom Invoice] Could not revalidate the document list", error);
+      }
       return {
         success: true,
-        message: rawRes.message || "Custom Invoice submitted successfully!",
-        data: rawRes.data || rawRes,
-        id: generatedId ? String(generatedId) : effectiveId,
-        raw: rawRes.raw || rawRes,
+        id: result.id,
+        message: result.message,
+        data: result.data,
+        next_doc: result.next_doc,
+        raw: result.raw,
       };
     }
 
-    let errorFields =
-      rawRes.error_fields ||
-      rawRes.data?.error_fields ||
-      rawRes.errors ||
-      rawRes.data?.errors ||
-      rawRes.raw?.error_fields ||
-      rawRes.raw?.errors ||
-      null;
-
-    if (!errorFields) {
-      const extracted = extractApiValidationErrors(rawRes);
-      if (extracted.length > 0) {
-        const errMap: Record<string, string> = {};
-        extracted.forEach((e) => {
-          if (e.field) errMap[e.field] = e.message;
-        });
-        errorFields = errMap;
-      }
-    }
-
-    const sanitizedError = sanitizeActionErrorMessage(
-      rawRes?.message || rawRes?.error,
-      rawRes,
-      "Failed to submit custom invoice. Please check highlighted fields."
-    );
-
-    return {
-      success: false,
-      message: sanitizedError,
-      errors: errorFields,
-      error_fields: errorFields,
-      raw: rawRes.raw || rawRes,
-      id: generatedId ? String(generatedId) : effectiveId,
-      error: sanitizedError,
-    };
-  } catch (error: any) {
-    console.error("[submitCustomInvoiceAction] Error:", error);
-    return {
-      success: false,
-      error: error?.message || "Internal error occurred while submitting custom invoice",
-      message: error?.message || "Internal error occurred while submitting custom invoice",
-    };
+    const message = sanitizeActionErrorMessage(result.message, result, fallback);
+    return { ...result, message, error: message };
+  } catch (error) {
+    console.error(`[Custom Invoice ${operation}]`, error);
+    return { success: false, error: fallback };
   }
 }
 

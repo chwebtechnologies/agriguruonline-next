@@ -1,11 +1,13 @@
 'use client';
 
+import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
 import DocTitleInput from './DocTitleInput';
 import DocToggle from './DocToggle';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
+import CertificateNotifyPartiesRow from './CertificateNotifyPartiesRow';
 import {
   safeString,
   dedupePartyDetails,
@@ -66,6 +68,7 @@ export interface FumigationCertificateDocumentFormProps {
   lang?: string;
   dict?: any;
   readOnly?: boolean;
+  onDraftChanges?: (hasChanges: boolean) => void;
 }
 
 export interface NoteRowItem {
@@ -310,6 +313,7 @@ export function FumigationCertificateDocumentForm({
   lang = 'en',
   dict,
   readOnly = false,
+  onDraftChanges,
 }: FumigationCertificateDocumentFormProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -362,11 +366,6 @@ export function FumigationCertificateDocumentForm({
   ]);
 
   // Document status
-  const docStatus = useMemo(() => {
-    const step = getFumigationCertificateStep(steps, selectedStep);
-    return extractFumigationCertificateDocumentStatus(initialData, step);
-  }, [initialData, steps, selectedStep]);
-
   // Form States matching Canva UI
   const [documentTitle, setDocumentTitle] = useState('FUMIGATION CERTIFICATE');
   const [watermark, setWatermark] = useState(false);
@@ -505,9 +504,15 @@ export function FumigationCertificateDocumentForm({
   );
 
   // Dirty and submission state
-  const [isDirty, setIsDirty] = useState(false);
-  const [hasDraftChanges, setHasDraftChanges] = useState(false);
-  const [hasSubmitChanges, setHasSubmitChanges] = useState(false);
+  const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
+  const { hasDraftChanges, markDraftSaved } = useDraftChanges([
+    documentTitle, watermark, sellerName, sellerDetails, consigneeName, consigneeDetails,
+    notifyParty1Name, notifyParty1Details, notifyParty2, notifyParty3, productName, hsnCode,
+    originCountry, fclType, packingType, portOfLoading, portOfDischarge, fclQuantity, fclCapacity,
+    mtQty, bagQty, markingBrand, preCarriageBy, invoiceNumber, invoiceDate, blNumber, shippingBillNo,
+    netWeight, grossWeight, transitClause, commentLabel, commentValue,
+  ], draftEdit, setDraftEdit, onDraftChanges);
+
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
@@ -515,17 +520,11 @@ export function FumigationCertificateDocumentForm({
   const [previewDocId, setPreviewDocId] = useState<string>('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const isFormInitializedRef = useRef(false);
-  const isUserDirtyRef = useRef(false);
   const isDraftSavedToBackendRef = useRef<boolean>(false);
   const lastLoadedDocIdRef = useRef<string>('');
 
   const markDirty = useCallback(() => {
-    if (!isFormInitializedRef.current) return;
-    isUserDirtyRef.current = true;
-    setIsDirty(true);
-    setHasDraftChanges(true);
-    setHasSubmitChanges(true);
+    setDraftEdit(Symbol());
   }, []);
 
   // Initialize or re-synchronize form from initialData
@@ -548,7 +547,7 @@ export function FumigationCertificateDocumentForm({
     ).trim();
 
     // Prevent clobbering user dirty edits unless dataVersion or currentDocId changed meaningfully
-    if (isUserDirtyRef.current && lastLoadedDocIdRef.current === currentDocId && dataVersion === 0) {
+    if (hasDraftChanges && lastLoadedDocIdRef.current === currentDocId && dataVersion === 0) {
       return;
     }
 
@@ -804,11 +803,8 @@ export function FumigationCertificateDocumentForm({
     );
     setCommentValue(cVal);
 
-    isFormInitializedRef.current = true;
-    isUserDirtyRef.current = false;
     isDraftSavedToBackendRef.current = true;
-    setIsDirty(false);
-    setHasDraftChanges(false);
+    setDraftEdit(null);
   }, [initialData, dataVersion, fumigationCertificateId]);
 
   // Construct Payload
@@ -945,7 +941,7 @@ export function FumigationCertificateDocumentForm({
 
   // Handle Save Draft
   const handleSaveDraft = async () => {
-    if (isSavingDraft || isSubmitting || readOnly) return;
+    if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     setIsSavingDraft(true);
     setErrors({});
 
@@ -974,12 +970,8 @@ export function FumigationCertificateDocumentForm({
             window.history.replaceState(null, '', url.toString());
           }
         }
-        isFormInitializedRef.current = true;
-        isUserDirtyRef.current = false;
         isDraftSavedToBackendRef.current = true;
-        setIsDirty(false);
-        setHasDraftChanges(false);
-        setHasSubmitChanges(true);
+        markDraftSaved();
 
         toast.success(res?.message || 'Fumigation Certificate draft saved successfully!');
 
@@ -1027,14 +1019,26 @@ export function FumigationCertificateDocumentForm({
   }, [steps, selectedStep, isSubmitting, dict]);
 
   // Handle Submit
+  const loadedDocStatus = useMemo(() => {
+    const step = getFumigationCertificateStep(steps, selectedStep);
+    return extractFumigationCertificateDocumentStatus(initialData, step);
+  }, [initialData, steps, selectedStep]);
+
+  const ownDocumentId = getOwnFumigationId();
+  const [submittedDocumentId, setSubmittedDocumentId] = useState('');
+  const docStatus = ownDocumentId && ownDocumentId === submittedDocumentId
+    ? 'COMPLETED'
+    : loadedDocStatus;
+  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(ownDocumentId));
+
   const handleSubmit = async () => {
-    if (isSubmitting || isSavingDraft || readOnly) return;
+    if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
     setIsSubmitting(true);
     setErrors({});
 
     try {
       let currentId = getOwnFumigationId() || getEffectiveFumigationId();
-      if (!currentId || isDirty || hasDraftChanges) {
+      if (!currentId || hasDraftChanges) {
         try {
           const payloadToSave = getFumigationPayload();
           let saveRes: any;
@@ -1049,9 +1053,7 @@ export function FumigationCertificateDocumentForm({
               const cleanNewId = String(newId);
               setDraftId(cleanNewId);
               currentId = cleanNewId;
-              setIsDirty(false);
-              setHasDraftChanges(false);
-              setHasSubmitChanges(true);
+              markDraftSaved();
               if (onSaveSuccess) onSaveSuccess(cleanNewId, saveRes.data);
             }
           }
@@ -1073,15 +1075,12 @@ export function FumigationCertificateDocumentForm({
         const submittedId = String(
           res.id || res.data?.id || res.data?._id || res.data?.fumigation_certificate_id || currentId || ''
         );
+        setSubmittedDocumentId(sanitizeDocId(submittedId));
         if (submittedId) {
           lastLoadedDocIdRef.current = submittedId;
           setDraftId(submittedId);
         }
-        isFormInitializedRef.current = true;
-        isUserDirtyRef.current = false;
-        setIsDirty(false);
-        setHasDraftChanges(false);
-        setHasSubmitChanges(false);
+        markDraftSaved();
 
         toast.success(res?.message || 'Fumigation Certificate submitted successfully!');
 
@@ -1143,9 +1142,7 @@ export function FumigationCertificateDocumentForm({
             setDraftId(newId);
             effectiveId = newId;
             isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            setIsDirty(false);
+            markDraftSaved();
             if (onSaveSuccess) onSaveSuccess(newId, res.data);
           }
         }
@@ -1193,9 +1190,7 @@ export function FumigationCertificateDocumentForm({
             setDraftId(newId);
             effectiveId = newId;
             isDraftSavedToBackendRef.current = true;
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
-            setIsDirty(false);
+            markDraftSaved();
             if (onSaveSuccess) onSaveSuccess(newId, res.data);
           }
         }
@@ -1361,7 +1356,7 @@ export function FumigationCertificateDocumentForm({
           </div>
 
           {/*
-            ROW 2: NOTIFY PARTIES (3 Columns: Notify 1, Notify 2, Notify 3)
+            ROW 2: NOTIFY PARTIES
           */}
           <div className="flex flex-col divide-y divide-border">
             {/* Header Row */}
@@ -1402,6 +1397,7 @@ export function FumigationCertificateDocumentForm({
                 </div>
               </div>
             </div>
+            <CertificateNotifyPartiesRow data={initialData} formatParty={formatStructuredParty} />
           </div>
 
           {/*
@@ -1821,13 +1817,11 @@ export function FumigationCertificateDocumentForm({
               isSubmitting ||
               isSavingDraft ||
               readOnly ||
-              (docStatus === 'COMPLETED' && !hasSubmitChanges)
+              !canSubmit
             }
             onClick={handleSubmit}
             title={
-              docStatus === 'COMPLETED' && !hasSubmitChanges
-                ? 'Fumigation Certificate already submitted'
-                : undefined
+              !canSubmit ? (docStatus === 'COMPLETED' ? 'Fumigation Certificate already submitted' : 'No changes to submit') : undefined
             }
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 group ${
               docStatus === 'COMPLETED' ? 'w-full sm:w-auto' : ''

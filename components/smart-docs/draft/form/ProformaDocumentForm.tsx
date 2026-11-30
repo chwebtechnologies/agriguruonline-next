@@ -1,5 +1,6 @@
 'use client';
 
+import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
@@ -74,6 +75,7 @@ export interface ProformaDocumentFormProps {
   lang?: string;
   dict?: any;
   readOnly?: boolean;
+  onDraftChanges?: (hasChanges: boolean) => void;
 }
 
 const DEFAULT_BANK_CHARGES_NOTE =
@@ -2144,6 +2146,7 @@ export function ProformaDocumentForm({
   lang = 'en',
   dict,
   readOnly = false,
+  onDraftChanges,
 }: ProformaDocumentFormProps) {
   // Refs
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -2184,24 +2187,13 @@ export function ProformaDocumentForm({
   });
 
   // User interaction & dirty state tracking:
-  // - hasDraftChanges: enabled only if user made edits since opening or since last successful draft save
-  // - hasSubmitChanges: enabled if user made edits, or if an unconfirmed proforma draft is already available to submit
-  const [hasDraftChanges, setHasDraftChanges] = useState<boolean>(false);
-  const [hasSubmitChanges, setHasSubmitChanges] = useState<boolean>(() => {
-    const statusFromData = extractProformaDocumentStatus(initialData, proformaStepItem);
-    const isCompleted = statusFromData === 'COMPLETED';
-    return !isCompleted;
-  });
+  const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
 
   // Dirty State Tracking & User edit protection
   const isUserDirtyRef = useRef<boolean>(false);
-  const [isDirty, setIsDirty] = useState(false);
   const markDirty = useCallback((event?: React.SyntheticEvent) => {
     if (event?.target instanceof HTMLElement && event.target.hasAttribute('data-smart-docs-search')) return;
-    isUserDirtyRef.current = true;
-    setIsDirty(true);
-    setHasDraftChanges(true);
-    setHasSubmitChanges(true);
+    setDraftEdit(Symbol());
   }, []);
 
   // Operation States & Draft ID
@@ -2920,6 +2912,16 @@ export function ProformaDocumentForm({
     );
   });
 
+  const { hasDraftChanges, markDraftSaved } = useDraftChanges([
+    documentTitle, letterhead, watermark, sellerInstructionId, sellerId, companyLogoUrl, companyName,
+    sellerDetails, buyerId, buyerName, buyerDetails, invoiceNumber, invoiceDate, gstNumber,
+    buyerOrderNoDate, purchaseOrderNo, contractDate, otherReferences, preCarriageBy, placeOfReceipt,
+    countryOfOrigin, countryOfDestination, vesselVoyageNo, portOfLoading, termsDeliveryPayment,
+    shippingTerm, portOfDestination, finalDestination, countVessel, goodsDescription, quantityMt,
+    currency, ratePrice, advancePayment, selectedBankId, bankAccountDetails, stampImageUrl,
+    authoritySignatureTitle, bankChargesNote, commentLabel, commentValue,
+  ], draftEdit, setDraftEdit, onDraftChanges, isUserDirtyRef);
+
   // Synchronize state when initialData loads asynchronously or updates on refresh
   useEffect(() => {
     const isDataVersionTriggered = Boolean(
@@ -2971,7 +2973,6 @@ export function ProformaDocumentForm({
     // When genuine proforma data arrives (e.g. upgrading from ancestor contract fallback), when stepper navigation triggers, or when document ID changes,
     // we MUST reset dirty flags so that the actual proforma data populates all form states cleanly!
     if (needsProformaUpgrade || hasDocChanged || isDataVersionTriggered) {
-      isUserDirtyRef.current = false;
       isSavingOrSubmittingRef.current = false;
       hasLoadedRealProformaRef.current = true;
       if (dataVersion !== undefined) {
@@ -2980,7 +2981,7 @@ export function ProformaDocumentForm({
     }
 
     // Protect user edits and prevent overwriting active entries when user has typed in the form
-    if (!isDataVersionTriggered && !hasDocChanged && (isUserDirtyRef.current || isSavingOrSubmittingRef.current || (isFormInitializedRef.current && hasDraftChanges))) {
+    if (!isDataVersionTriggered && !hasDocChanged && (isSavingOrSubmittingRef.current || (hasDraftChanges && (isFormInitializedRef.current || !needsProformaUpgrade)))) {
       // Still update fresh signature / logo from backend if available and not cleared by user
       const resolvedSig = resolveSignatureValue(initialData, sellers, sellerId);
       if (resolvedSig && !hasUserClearedSignatureRef.current && !stampImageUrl) {
@@ -3006,6 +3007,7 @@ export function ProformaDocumentForm({
     } else if (!isIncomingRealProforma) {
       setDraftId('');
     }
+    setDraftEdit(null);
     isFormInitializedRef.current = true;
     lastLoadedDocIdRef.current = currentIncomingDocId || sanitizeDocId(draftId || proformaId) || '';
 
@@ -3852,9 +3854,11 @@ export function ProformaDocumentForm({
     return true;
   };
 
+  const [hasSavedDraft, setHasSavedDraft] = useState(false);
+
   // Handle Save As Draft
   const handleSaveDraft = async () => {
-    if (isSavingDraft || isSubmitting) return;
+    if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     if (!invoiceNumber.trim()) {
       const fieldErrors = { invoiceNumber: 'Invoice number is required' };
       setErrors(fieldErrors);
@@ -3928,11 +3932,8 @@ export function ProformaDocumentForm({
         }
       }
       isFormInitializedRef.current = true;
-      isUserDirtyRef.current = false;
       setHasSavedDraft(true);
-      setIsDirty(false);
-      setHasDraftChanges(false);
-      setHasSubmitChanges(true);
+      markDraftSaved();
       const statusFromRes = extractDocumentStatus(res?.data) || extractDocumentStatus(res);
       if (statusFromRes) {
         setDocStatus(statusFromRes);
@@ -4034,8 +4035,10 @@ export function ProformaDocumentForm({
   };
 
   // Handle Submit Proforma
+  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(hasSavedDraft || getEffectiveProformaId()));
+
   const handleSubmit = async () => {
-    if (isSubmitting || isSavingDraft) return;
+    if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
 
     if (!validateForm()) {
       return;
@@ -4118,11 +4121,8 @@ export function ProformaDocumentForm({
         }
       }
       isFormInitializedRef.current = true;
-      isUserDirtyRef.current = false;
       setHasSavedDraft(true);
-      setIsDirty(false);
-      setHasDraftChanges(false);
-      setHasSubmitChanges(false);
+      markDraftSaved();
       setDocStatus('COMPLETED');
       setErrors({});
       const successToast = getWorkflowSubmitToastMessage({
@@ -4228,7 +4228,6 @@ export function ProformaDocumentForm({
     }
   };
 
-  const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const linkedConfirmationId = sanitizeDocId(confirmationId);
   const pdfDocumentId = getEffectiveProformaId() ||
     ((hasSavedDraft || initialData?._is_proforma_loaded) && linkedConfirmationId
@@ -5422,9 +5421,9 @@ export function ProformaDocumentForm({
           {/* Submit */}
           <button
             type="button"
-            disabled={isSubmitting || isSavingDraft || readOnly || (docStatus === 'COMPLETED' && !hasSubmitChanges)}
+            disabled={isSubmitting || isSavingDraft || readOnly || !canSubmit}
             onClick={handleSubmit}
-            title={docStatus === 'COMPLETED' && !hasSubmitChanges ? 'Proforma Invoice already submitted' : undefined}
+            title={!canSubmit ? (docStatus === 'COMPLETED' ? 'Proforma Invoice already submitted' : 'No changes to submit') : undefined}
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 group ${
               docStatus === 'COMPLETED' ? 'w-full sm:w-auto' : ''
             }`}

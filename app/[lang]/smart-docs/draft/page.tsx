@@ -496,11 +496,7 @@ async function DraftPageDataLoader({
       !billOfLadingRes.error
         ? { ...billOfLadingRes.data, _is_lading_loaded: true }
         : null);
-    let initialCustomInvoiceData: any =
-      extractCustomInvoiceData(customInvoiceRes) ||
-      (customInvoiceRes?.data && typeof customInvoiceRes.data === 'object' && !Array.isArray(customInvoiceRes.data) && customInvoiceRes.success !== false
-        ? { ...customInvoiceRes.data, _is_custom_invoice_loaded: true }
-        : null);
+    let initialCustomInvoiceData = extractCustomInvoiceData(customInvoiceRes);
     let initialCommercialInvoiceData: any =
       extractCommercialInvoiceData(commercialInvoiceRes) ||
       (commercialInvoiceRes?.data && typeof commercialInvoiceRes.data === 'object' && !Array.isArray(commercialInvoiceRes.data) && commercialInvoiceRes.success !== false
@@ -999,12 +995,7 @@ async function DraftPageDataLoader({
       if (ext) initialBillOfLadingData = ext;
     }
     if (missingCustomInvoiceRes) {
-      const ext =
-        extractCustomInvoiceData(missingCustomInvoiceRes) ||
-        (missingCustomInvoiceRes?.data && typeof missingCustomInvoiceRes.data === 'object'
-          ? { ...missingCustomInvoiceRes.data, _is_custom_invoice_loaded: true }
-          : null);
-      if (ext) initialCustomInvoiceData = ext;
+      initialCustomInvoiceData = extractCustomInvoiceData(missingCustomInvoiceRes) || initialCustomInvoiceData;
     }
     if (missingCommercialInvoiceRes) {
       const ext =

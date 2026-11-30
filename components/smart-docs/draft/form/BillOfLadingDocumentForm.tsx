@@ -1,5 +1,6 @@
 'use client';
 
+import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import DocUnderlineInput from './DocUnderlineInput';
 import DocTitleInput from './DocTitleInput';
@@ -28,6 +29,7 @@ import {
   getWorkflowSubmitButtonInfo,
   isSameWorkflowStep,
   isValidCuidOrId,
+  normalizeStepStatus,
 } from '@/lib/api/smart-docs.service';
 import { extractPortDisplayName } from './ProformaDocumentForm';
 
@@ -72,6 +74,7 @@ export interface BillOfLadingDocumentFormProps {
   lang?: string;
   dict?: any;
   readOnly?: boolean;
+  onDraftChanges?: (hasChanges: boolean) => void;
 }
 
 export function safeString(val: any, fallback = ''): string {
@@ -1167,6 +1170,7 @@ export default function BillOfLadingDocumentForm({
   lang = 'en',
   dict,
   readOnly = false,
+  onDraftChanges,
 }: BillOfLadingDocumentFormProps) {
   // Stepper & Active IDs Resolution
   const selfStep = useMemo(() => getBillOfLadingStep(steps, selectedStep), [steps, selectedStep]);
@@ -1215,9 +1219,7 @@ export default function BillOfLadingDocumentForm({
   }, [billOfLadingId, cleanSelfId, initialData, selfStep, shipmentInstructionId, confirmationId, customInvoiceId, proformaId, contractId]);
 
   const [draftId, setDraftId] = useState<string>(() => sanitizeDocId(effectiveBLId) || '');
-  const [isDirty, setIsDirty] = useState(false);
-  const [hasDraftChanges, setHasDraftChanges] = useState(false);
-  const [hasSubmitChanges, setHasSubmitChanges] = useState(false);
+  const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
 
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1756,10 +1758,14 @@ export default function BillOfLadingDocumentForm({
 
   // Mark form as dirty when user edits
   const markDirty = useCallback(() => {
-    setIsDirty(true);
-    setHasDraftChanges(true);
-    setHasSubmitChanges(true);
+    setDraftEdit(Symbol());
   }, []);
+
+  const { hasDraftChanges, markDraftSaved } = useDraftChanges([
+    customDocTitle, watermarkEnabled, vesselName, shippingLine, voyageNo, blNo, sailingDate,
+    arrivalDate, bookingNo, trackingLink, portOfLoading, sbNo, ectnNumber, containers, grossWeight,
+    netWeight, notesTitle, notesComment,
+  ], draftEdit, setDraftEdit, onDraftChanges);
 
   const isFormInitializedRef = useRef(false);
   const lastDataVersionRef = useRef<number | undefined>(dataVersion);
@@ -1788,10 +1794,11 @@ export default function BillOfLadingDocumentForm({
       return;
     }
 
-    if (isFormInitializedRef.current && (isDirty || hasDraftChanges) && !isDataVersionTriggered) {
+    if (isFormInitializedRef.current && hasDraftChanges && !isDataVersionTriggered) {
       return;
     }
 
+    setDraftEdit(null);
     isFormInitializedRef.current = true;
     if (dataVersion !== undefined) {
       lastDataVersionRef.current = dataVersion;
@@ -2064,7 +2071,7 @@ export default function BillOfLadingDocumentForm({
 
   // Save Draft Handler
   const handleSaveDraft = async () => {
-    if (isSavingDraft || isSubmitting || readOnly) return;
+    if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     if (!validateBillOfLading(false)) return;
     setIsSavingDraft(true);
     setErrors({});
@@ -2106,9 +2113,7 @@ export default function BillOfLadingDocumentForm({
             );
           }
         }
-        setIsDirty(false);
-        setHasDraftChanges(false);
-        setHasSubmitChanges(true);
+        markDraftSaved();
         toast.success(res?.message || 'Bill of Lading draft saved successfully!');
       } else {
         const { fieldErrors, unmatchedErrors: unmapped, generalError } = parseBillOfLadingBackendErrors(
@@ -2156,9 +2161,22 @@ export default function BillOfLadingDocumentForm({
     }
   };
 
+  const loadedDocStatus = useMemo(() => {
+    const status = selfStep?.status || selfStep?.document_status || selfStep?.step_status ||
+      initialData?.status || initialData?.document_status;
+    return normalizeStepStatus(status, selfStep) === 'completed' ? 'COMPLETED' : 'PENDING';
+  }, [selfStep, initialData]);
+
+  const ownDocumentId = draftId || effectiveBLId;
+  const [submittedDocumentId, setSubmittedDocumentId] = useState('');
+  const docStatus = ownDocumentId && ownDocumentId === submittedDocumentId
+    ? 'COMPLETED'
+    : loadedDocStatus;
+  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(ownDocumentId));
+
   // Submit Handler
   const executeSubmit = async () => {
-    if (isSubmitting || isSavingDraft || readOnly) return;
+    if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
 
     const submitTargetInfo = getWorkflowSubmitButtonInfo({
       steps,
@@ -2177,7 +2195,7 @@ export default function BillOfLadingDocumentForm({
 
     try {
       let activeId = draftId || effectiveBLId;
-      if (!activeId || isDirty || hasDraftChanges || !isDraftSavedToBackendRef.current) {
+      if (!activeId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
         try {
           const payloadToSave = getBillOfLadingPayload();
           let saveRes: any;
@@ -2193,9 +2211,7 @@ export default function BillOfLadingDocumentForm({
               setDraftId(cleanNewId);
               activeId = cleanNewId;
               isDraftSavedToBackendRef.current = true;
-              setIsDirty(false);
-              setHasDraftChanges(false);
-              setHasSubmitChanges(true);
+              markDraftSaved();
               if (onSaveSuccess && !onSubmitLading) onSaveSuccess(cleanNewId, saveRes.data);
             }
           }
@@ -2239,9 +2255,8 @@ export default function BillOfLadingDocumentForm({
             }
           }
         }
-        setIsDirty(false);
-        setHasDraftChanges(false);
-        setHasSubmitChanges(false);
+        setSubmittedDocumentId(sanitizeDocId(newId || activeId));
+        markDraftSaved();
         toast.success(res?.message || 'Bill of Lading submitted successfully!');
 
         // Transition to next workflow step if available (when not already handled by onSubmitLading)
@@ -2299,7 +2314,7 @@ export default function BillOfLadingDocumentForm({
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting || isSavingDraft || readOnly) return;
+    if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
 
     if (!validateBillOfLading(true)) return;
 
@@ -2317,7 +2332,7 @@ export default function BillOfLadingDocumentForm({
   // Print Preview Handler
   const handleOpenPrintPreview = async () => {
     let activeId = draftId || effectiveBLId;
-    if (!activeId || isDirty || hasDraftChanges || !isDraftSavedToBackendRef.current) {
+    if (!activeId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
       setIsSavingDraft(true);
       try {
         const payload = getBillOfLadingPayload();
@@ -2334,9 +2349,7 @@ export default function BillOfLadingDocumentForm({
             setDraftId(cleanNewId);
             activeId = cleanNewId;
             isDraftSavedToBackendRef.current = true;
-            setIsDirty(false);
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
+            markDraftSaved();
             if (onSaveSuccess) onSaveSuccess(cleanNewId, res.data);
           }
         }
@@ -2358,7 +2371,7 @@ export default function BillOfLadingDocumentForm({
   const handleDownloadPdf = async () => {
     if (isDownloadingPdf) return;
     let activeId = draftId || effectiveBLId;
-    if (!activeId || isDirty || hasDraftChanges || !isDraftSavedToBackendRef.current) {
+    if (!activeId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
       setIsSavingDraft(true);
       try {
         const payload = getBillOfLadingPayload();
@@ -2375,9 +2388,7 @@ export default function BillOfLadingDocumentForm({
             setDraftId(cleanNewId);
             activeId = cleanNewId;
             isDraftSavedToBackendRef.current = true;
-            setIsDirty(false);
-            setHasDraftChanges(false);
-            setHasSubmitChanges(true);
+            markDraftSaved();
             if (onSaveSuccess) onSaveSuccess(cleanNewId, res.data);
           }
         }
@@ -2425,10 +2436,6 @@ export default function BillOfLadingDocumentForm({
       defaultSubmitText: dict?.smart_docs?.submit || 'Submit',
     });
   }, [steps, selectedStep, isSubmitting, dict]);
-
-  const docStatus = useMemo(() => {
-    return String(selectedStep?.status || selectedStep?.document_status || initialData?.status || '').toUpperCase();
-  }, [selectedStep, initialData]);
 
   return (
     <div
@@ -3441,12 +3448,10 @@ export default function BillOfLadingDocumentForm({
           {/* Submit */}
           <button
             type="button"
-            disabled={isSubmitting || isSavingDraft || readOnly || (docStatus === 'COMPLETED' && !hasSubmitChanges)}
+            disabled={isSubmitting || isSavingDraft || readOnly || !canSubmit}
             onClick={handleSubmit}
             title={
-              docStatus === 'COMPLETED' && !hasSubmitChanges
-                ? 'Bill of Lading already submitted'
-                : undefined
+              !canSubmit ? (docStatus === 'COMPLETED' ? 'Bill of Lading already submitted' : 'No changes to submit') : undefined
             }
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 group ${
               docStatus === 'COMPLETED' ? 'w-full sm:w-auto' : ''

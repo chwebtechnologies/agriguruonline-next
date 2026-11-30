@@ -1,11 +1,13 @@
 'use client';
 
+import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
 import DocTitleInput from './DocTitleInput';
 import DocToggle from './DocToggle';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
+import CertificateNotifyPartiesRow from './CertificateNotifyPartiesRow';
 import {
   safeString,
   dedupePartyDetails,
@@ -68,6 +70,7 @@ export interface CertificateOfOriginDocumentFormProps {
   lang?: string;
   dict?: any;
   readOnly?: boolean;
+  onDraftChanges?: (hasChanges: boolean) => void;
 }
 
 export interface NoteRowItem {
@@ -632,6 +635,7 @@ export function CertificateOfOriginDocumentForm({
   lang = 'en',
   dict,
   readOnly = false,
+  onDraftChanges,
 }: CertificateOfOriginDocumentFormProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -684,11 +688,6 @@ export function CertificateOfOriginDocumentForm({
   ]);
 
   // Document status
-  const docStatus = useMemo(() => {
-    const step = getCertificateOfOriginStep(steps, selectedStep);
-    return extractCertificateOfOriginDocumentStatus(initialData, step);
-  }, [initialData, steps, selectedStep]);
-
   // Initial values parsed from initialData
   const initialValues = useMemo(() => extractOriginValues(initialData), [initialData]);
 
@@ -744,9 +743,15 @@ export function CertificateOfOriginDocumentForm({
   const [commentValue, setCommentValue] = useState<string>(initialValues.commentValue);
 
   // Dirty and submission state
-  const [isDirty, setIsDirty] = useState(false);
-  const [hasDraftChanges, setHasDraftChanges] = useState(false);
-  const [hasSubmitChanges, setHasSubmitChanges] = useState(false);
+  const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
+  const { hasDraftChanges, markDraftSaved } = useDraftChanges([
+    documentTitle, watermark, sellerName, sellerDetails, consigneeName, consigneeDetails,
+    notifyParty1, notifyParty2, notifyParty3, productName, hsnCode, originCountry, fclType,
+    packingType, portOfLoading, portOfDischarge, fclQuantity, fclCapacity, mtQty, bagQty,
+    markingBrand, preCarriageBy, vesselName, voyageNumber, invoiceNumber, invoiceDate, blNumber,
+    shippingBillNo, netWeight, grossWeight, transitClause, commentLabel, commentValue,
+  ], draftEdit, setDraftEdit, onDraftChanges);
+
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
@@ -755,16 +760,11 @@ export function CertificateOfOriginDocumentForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const isFormInitializedRef = useRef(false);
-  const isUserDirtyRef = useRef(false);
   const isDraftSavedToBackendRef = useRef<boolean>(false);
   const lastLoadedDocIdRef = useRef<string>('');
 
   const markDirty = useCallback(() => {
-    if (!isFormInitializedRef.current) return;
-    isUserDirtyRef.current = true;
-    setIsDirty(true);
-    setHasDraftChanges(true);
-    setHasSubmitChanges(true);
+    setDraftEdit(Symbol());
   }, []);
 
   // Initialize or re-synchronize form from initialData
@@ -787,7 +787,7 @@ export function CertificateOfOriginDocumentForm({
     ).trim();
 
     // Prevent clobbering user dirty edits unless dataVersion or currentDocId changed meaningfully
-    if (isUserDirtyRef.current && lastLoadedDocIdRef.current === currentDocId && dataVersion === 0) {
+    if (hasDraftChanges && lastLoadedDocIdRef.current === currentDocId && dataVersion === 0) {
       return;
     }
 
@@ -844,10 +844,8 @@ export function CertificateOfOriginDocumentForm({
     if (extracted.commentValue !== undefined) setCommentValue(extracted.commentValue);
 
     isFormInitializedRef.current = true;
-    isUserDirtyRef.current = false;
     isDraftSavedToBackendRef.current = true;
-    setIsDirty(false);
-    setHasDraftChanges(false);
+    setDraftEdit(null);
   }, [initialData, dataVersion, certificateOfOriginId]);
 
   // Construct Payload
@@ -990,7 +988,7 @@ export function CertificateOfOriginDocumentForm({
 
   // Handle Save Draft
   const handleSaveDraft = async () => {
-    if (isSavingDraft || isSubmitting || readOnly) return;
+    if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     setIsSavingDraft(true);
     setErrors({});
 
@@ -1011,9 +1009,7 @@ export function CertificateOfOriginDocumentForm({
             dict?.smart_docs?.draft_saved_success ||
             'Certificate of Origin saved as draft successfully!'
         );
-        isUserDirtyRef.current = false;
-        setIsDirty(false);
-        setHasDraftChanges(false);
+        markDraftSaved();
 
         const newId = sanitizeDocId(
           res.id ||
@@ -1056,8 +1052,20 @@ export function CertificateOfOriginDocumentForm({
   };
 
   // Submit Handler
+  const loadedDocStatus = useMemo(() => {
+    const step = getCertificateOfOriginStep(steps, selectedStep);
+    return extractCertificateOfOriginDocumentStatus(initialData, step);
+  }, [initialData, steps, selectedStep]);
+
+  const ownDocumentId = getOwnCertificateOfOriginId();
+  const [submittedDocumentId, setSubmittedDocumentId] = useState('');
+  const docStatus = ownDocumentId && ownDocumentId === submittedDocumentId
+    ? 'COMPLETED'
+    : loadedDocStatus;
+  const canSubmit = hasDraftChanges || (docStatus !== 'COMPLETED' && Boolean(ownDocumentId));
+
   const handleSubmit = async () => {
-    if (isSubmitting || isSavingDraft || readOnly) return;
+    if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
 
     setIsSubmitting(true);
     setErrors({});
@@ -1079,10 +1087,7 @@ export function CertificateOfOriginDocumentForm({
             dict?.smart_docs?.submitted_success ||
             'Certificate of Origin submitted successfully!'
         );
-        isUserDirtyRef.current = false;
-        setIsDirty(false);
-        setHasDraftChanges(false);
-        setHasSubmitChanges(false);
+        markDraftSaved();
 
         const newId = sanitizeDocId(
           res.id ||
@@ -1091,6 +1096,7 @@ export function CertificateOfOriginDocumentForm({
           res.data?.certificate_of_origin_id ||
           currentOwnId
         );
+        setSubmittedDocumentId(newId);
         if (newId) {
           lastLoadedDocIdRef.current = newId;
           setDraftId(newId);
@@ -1174,7 +1180,7 @@ export function CertificateOfOriginDocumentForm({
   const handlePrintPreview = async () => {
     let effectiveId = getOwnCertificateOfOriginId();
 
-    if (!effectiveId || isDirty || hasDraftChanges) {
+    if (!effectiveId || hasDraftChanges) {
       setIsSavingDraft(true);
       try {
         const payload = getCertificateOfOriginPayload();
@@ -1205,9 +1211,7 @@ export function CertificateOfOriginDocumentForm({
               });
             }
           }
-          isUserDirtyRef.current = false;
-          setIsDirty(false);
-          setHasDraftChanges(false);
+          markDraftSaved();
         }
       } catch (saveErr) {
         console.error('[CertificateOfOriginDocumentForm] Auto-save before preview failed:', saveErr);
@@ -1233,7 +1237,7 @@ export function CertificateOfOriginDocumentForm({
 
     let effectiveId = getOwnCertificateOfOriginId();
 
-    if (!effectiveId || isDirty || hasDraftChanges) {
+    if (!effectiveId || hasDraftChanges) {
       setIsSavingDraft(true);
       try {
         const payload = getCertificateOfOriginPayload();
@@ -1264,9 +1268,7 @@ export function CertificateOfOriginDocumentForm({
               });
             }
           }
-          isUserDirtyRef.current = false;
-          setIsDirty(false);
-          setHasDraftChanges(false);
+          markDraftSaved();
         }
       } catch (saveErr) {
         console.error('[CertificateOfOriginDocumentForm] Auto-save before download failed:', saveErr);
@@ -1432,7 +1434,7 @@ export function CertificateOfOriginDocumentForm({
           </div>
 
           {/*
-            ROW 2: NOTIFY PARTIES (3 Columns: Notify 1, Notify 2, Notify 3) (Canva Image 1)
+            ROW 2: NOTIFY PARTIES
           */}
           <div className="flex flex-col divide-y divide-border">
             {/* Header Row */}
@@ -1468,6 +1470,7 @@ export function CertificateOfOriginDocumentForm({
                 </div>
               </div>
             </div>
+            <CertificateNotifyPartiesRow data={initialData} formatParty={formatStructuredParty} />
           </div>
 
           {/*
@@ -1918,13 +1921,11 @@ export function CertificateOfOriginDocumentForm({
               isSubmitting ||
               isSavingDraft ||
               readOnly ||
-              (docStatus === 'COMPLETED' && !hasSubmitChanges)
+              !canSubmit
             }
             onClick={handleSubmit}
             title={
-              docStatus === 'COMPLETED' && !hasSubmitChanges
-                ? 'Certificate of Origin already submitted'
-                : undefined
+              !canSubmit ? (docStatus === 'COMPLETED' ? 'Certificate of Origin already submitted' : 'No changes to submit') : undefined
             }
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 group ${
               docStatus === 'COMPLETED' ? 'w-full sm:w-auto' : ''
