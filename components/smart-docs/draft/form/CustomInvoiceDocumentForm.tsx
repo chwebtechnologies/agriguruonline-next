@@ -3113,7 +3113,7 @@ export function CustomInvoiceDocumentForm({
                           {isCifTerm && (
                             <tr className="divide-x divide-border" id="field-insurance_rate" data-field="insurance_rate">
                               <td className="py-2 px-3 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                                + Insurance
+                                Insurance
                               </td>
                               <td className="py-2 px-3 text-right">
                                 <div className="flex items-center justify-end gap-1.5 flex-1 min-w-0">

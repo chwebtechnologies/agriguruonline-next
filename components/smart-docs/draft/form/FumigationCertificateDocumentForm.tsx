@@ -201,12 +201,36 @@ function resolveString(val: any, fallback = ''): string {
 }
 
 /**
- * Formats FCL type to display without underscores (e.g. FCL_20_FT -> FCL 20 FT).
+ * Formats FCL type to display with FCL at the end (e.g. FCL_20_FT -> 20 FT FCL, FCL_40_FT -> 40 FT FCL, VESSEL -> VESSEL).
  */
 function formatFclType(val: any): string {
   const str = resolveString(val);
   if (!str || str === '-') return '-';
-  return str.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = str.replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+  if (
+    clean === 'FCL 20 FT' ||
+    clean === '20 FT FCL' ||
+    clean === 'FCL 20FT' ||
+    clean === '20FT FCL' ||
+    clean === '20 FT' ||
+    clean === '20FT'
+  ) {
+    return '20 FT FCL';
+  }
+  if (
+    clean === 'FCL 40 FT' ||
+    clean === '40 FT FCL' ||
+    clean === 'FCL 40FT' ||
+    clean === '40FT FCL' ||
+    clean === '40 FT' ||
+    clean === '40FT'
+  ) {
+    return '40 FT FCL';
+  }
+  if (clean === 'VESSEL') {
+    return 'VESSEL';
+  }
+  return clean;
 }
 
 /**
@@ -680,14 +704,14 @@ export function FumigationCertificateDocumentForm({
 
     const pol = resolveString(
       initialData.port_of_loading ||
-      initialData.loading_port?.name ||
+      initialData.loading_port?.name + ',' + initialData.loading_port?.country?.name ||
       initialData.loading_port
     );
     setPortOfLoading(pol);
 
     const pod = resolveString(
       initialData.port_of_discharge ||
-      initialData.destination_port?.name ||
+      initialData.destination_port?.name + ',' + initialData.destination_port?.country?.name ||
       initialData.destination_port
     );
     setPortOfDischarge(pod);
