@@ -36,7 +36,7 @@ export async function generateStaticParams() {
   return params
 }
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 import { withTimeout } from '@/lib/api-utils'
 
 export async function generateMetadata(
@@ -106,17 +106,7 @@ export async function generateMetadata(
     authors: [{ name: 'AgriGuru Market Research', url: alternates.canonical }],
     creator: 'AgriGuru Online',
     publisher: 'AgriGuru Online',
-    robots: {
-      index: true,
-      follow: true,
-      googleBot: {
-        index: true,
-        follow: true,
-        'max-video-preview': -1,
-        'max-image-preview': 'large',
-        'max-snippet': -1,
-      },
-    },
+    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description: cleanDescription,

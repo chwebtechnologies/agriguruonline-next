@@ -4,7 +4,7 @@ import DOMPurify from 'isomorphic-dompurify';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { getDictionary } from '@/app/[lang]/dictionaries';
 import { cmsService } from '@/lib/api/cms.service';
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, resolveSocialPreview } from '@/lib/seo';
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, resolveSocialPreview, getRobotsMetadata } from '@/lib/seo';
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton';
 import { resolveImageUrl } from '@/lib/image-utils';
 import type { CmsContentItem } from '@/types/cms';
@@ -152,17 +152,7 @@ export async function generateMetadata(props: {
     title: pageTitle,
     description: metaDescription,
     keywords,
-    robots: {
-      index: true,
-      follow: true,
-      googleBot: {
-        index: true,
-        follow: true,
-        'max-video-preview': -1,
-        'max-image-preview': 'large',
-        'max-snippet': -1,
-      },
-    },
+    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description: metaDescription,

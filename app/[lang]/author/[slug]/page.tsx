@@ -7,7 +7,7 @@ import AuthorNewsCard from '@/components/author/AuthorNewsCard'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { cmsService } from '@/lib/api/cms.service'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 import DOMPurify from 'isomorphic-dompurify'
 import { getAuthorInitials } from '@/components/news/NewsAuthorCard'
 
@@ -150,13 +150,7 @@ export async function generateMetadata(
       creator: '@AgriGuruOnline',
       site: '@AgriGuruOnline',
     },
-    robots: {
-      index: true,
-      follow: true,
-      'max-snippet': -1,
-      'max-image-preview': 'large',
-      'max-video-preview': -1,
-    },
+    robots: getRobotsMetadata(),
   }
 }
 

@@ -35,7 +35,7 @@ export async function generateStaticParams() {
   return params
 }
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 
 export async function generateMetadata(
   props: {
@@ -115,10 +115,7 @@ export async function generateMetadata(
       'Agriculture Conferences',
       'Global Trade Summit',
     ],
-    robots: {
-      index: true,
-      follow: true,
-    },
+    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description,

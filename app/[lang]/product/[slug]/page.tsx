@@ -72,7 +72,7 @@ interface SimilarProduct {
 }
 
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 
 export async function generateMetadata(
   props: { params: Promise<{ lang: string; slug: string }> }
@@ -114,17 +114,7 @@ export async function generateMetadata(
       'AgriGuru Online',
       'Agricultural Commodities'
     ],
-    robots: {
-      index: true,
-      follow: true,
-      googleBot: {
-        index: true,
-        follow: true,
-        'max-video-preview': -1,
-        'max-image-preview': 'large',
-        'max-snippet': -1,
-      },
-    },
+    robots: getRobotsMetadata(),
     openGraph: {
       title: `${productName} | AgriGuru Online`,
       description,

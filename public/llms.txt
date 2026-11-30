@@ -4,11 +4,11 @@
 
 ## Official Resources
 
-- [AgriGuru Online](https://agriguruonline.com/): Main platform and official website.
-- [About AgriGuru Online](https://agriguruonline.com/about-us): Company and platform information.
-- [Contact AgriGuru Online](https://agriguruonline.com/contact-us): Official contact and support information.
-- [Mobile App](https://agriguruonline.com/download-app): Mobile application download page.
-- [Sitemap](https://agriguruonline.com/sitemap.xml): Complete website sitemap.
+- [AgriGuru Online](https://www.agriguruonline.com/en): Main platform and official website.
+- [About AgriGuru Online](https://www.agriguruonline.com/en/about-us): Company and platform information.
+- [Contact AgriGuru Online](https://www.agriguruonline.com/en/contact-us): Official contact and support information.
+- [Mobile App](https://www.agriguruonline.com/en/download-application): Mobile application download page.
+- [Sitemap](https://www.agriguruonline.com/sitemap.xml): Complete website sitemap.
 
 ## Platform
 
@@ -27,24 +27,9 @@ AgriGuru Online is a B2B platform for international agricultural commodity trade
 
 AgriGuru Online covers internationally traded agricultural commodities, including rice, sugar, pulses, grains, oilseeds, edible oils, spices, feed meals, flours, and other agricultural commodities.
 
-### Rice
-
-- [Indian Rice](https://agriguruonline.com/product/rice/indian-rice)
-- [Pakistan Rice](https://agriguruonline.com/product/rice/pakistan-rice)
-- [Thailand Rice](https://agriguruonline.com/product/rice/thailand-rice)
-- [Vietnam Rice](https://agriguruonline.com/product/rice/vietnam-rice)
-- [Myanmar Rice](https://agriguruonline.com/product/rice/myanmar-rice)
-
-### Sugar
-
-- [Brazil Sugar](https://agriguruonline.com/product/sugar/brazil-sugar)
-
-### Pulses
-
-- [Indian Pulses](https://agriguruonline.com/product/pulses/indian-pulses)
-- [Myanmar Pulses](https://agriguruonline.com/product/pulses/myanmar-pulses)
-- [Australian Pulses](https://agriguruonline.com/product/pulses/australian-pulses)
-- [Canadian Pulses](https://agriguruonline.com/product/pulses/canadian-pulses)
+- [Product Directory](https://www.agriguruonline.com/en/products)
+- [Marketed Products](https://www.agriguruonline.com/en/marketed-products)
+- [Commodity Price Charts](https://www.agriguruonline.com/en/product-charts)
 
 ## Commodity Prices
 
@@ -159,8 +144,8 @@ AgriGuru Online is a B2B digital market intelligence platform for international 
 
 ## Additional Resources
 
-- [AgriGuru Online](https://agriguruonline.com/): Official website and primary source of platform information.
-- [About Us](https://agriguruonline.com/about-us): Company and platform overview.
-- [Contact Us](https://agriguruonline.com/contact-us): Official contact information.
-- [Mobile App](https://agriguruonline.com/download-app): Official mobile application access.
-- [Sitemap](https://agriguruonline.com/sitemap.xml): Website URL index.
+- [AgriGuru Online](https://www.agriguruonline.com/en): Official website and primary source of platform information.
+- [About Us](https://www.agriguruonline.com/en/about-us): Company and platform overview.
+- [Contact Us](https://www.agriguruonline.com/en/contact-us): Official contact information.
+- [Mobile App](https://www.agriguruonline.com/en/download-application): Official mobile application access.
+- [Sitemap](https://www.agriguruonline.com/sitemap.xml): Website URL index.

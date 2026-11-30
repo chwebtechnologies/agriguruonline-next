@@ -55,7 +55,7 @@ export async function generateStaticParams() {
   }
 }
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 
 export async function generateMetadata(
   props: { params: Promise<{ lang: string; slug: string }> }
@@ -105,17 +105,7 @@ export async function generateMetadata(
       'AgriGuru Online',
       'B2B Agriculture'
     ],
-    robots: {
-      index: true,
-      follow: true,
-      googleBot: {
-        index: true,
-        follow: true,
-        'max-video-preview': -1,
-        'max-image-preview': 'large',
-        'max-snippet': -1,
-      },
-    },
+    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description,

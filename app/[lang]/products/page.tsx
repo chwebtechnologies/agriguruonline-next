@@ -9,7 +9,7 @@ import { ShareButton } from '@/components/ui/ShareButton'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { getCategories } from '@/lib/category'
 import { getAssetsUrl } from '@/lib/api-utils'
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 import { Suspense } from 'react'
 
 export const revalidate = 60;
@@ -52,10 +52,7 @@ export async function generateMetadata(
       'AgriGuru Online',
       'B2B Agriculture'
     ],
-    robots: {
-      index: true,
-      follow: true,
-    },
+    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description,

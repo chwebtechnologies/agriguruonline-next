@@ -1,4 +1,5 @@
 import { getSiteUrl, SUPPORTED_LANGUAGES, SupportedLanguage } from '@/lib/seo'
+import { PRIVATE_SEO_ROUTES } from '@/lib/seo-policy'
 import { cmsService } from '@/lib/api/cms.service'
 import { tradingService } from '@/lib/api/trading.service'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
@@ -29,6 +30,7 @@ export const STATIC_ROUTES_CONFIG: StaticRouteConfig[] = [
   { path: '/membership', changeFrequency: 'weekly', priority: 0.75 },
   { path: '/about-us', changeFrequency: 'monthly', priority: 0.75 },
   { path: '/contact-us', changeFrequency: 'monthly', priority: 0.75 },
+  { path: '/our-team', changeFrequency: 'monthly', priority: 0.6 },
   { path: '/founder-profile', changeFrequency: 'monthly', priority: 0.7 },
   { path: '/career', changeFrequency: 'monthly', priority: 0.6 },
   { path: '/download-application', changeFrequency: 'weekly', priority: 0.75 },
@@ -58,15 +60,10 @@ export function sanitizeCdata(str: string): string {
   return (str || '').replace(/\]\]>/g, ']]]]><![CDATA[>')
 }
 
-export function toIsoSafe(dateVal?: string): string {
-  const fallback = new Date().toISOString()
-  if (!dateVal) return fallback
-  try {
-    const d = new Date(dateVal)
-    return !isNaN(d.getTime()) ? d.toISOString() : fallback
-  } catch {
-    return fallback
-  }
+function toIsoSafe(dateVal?: string): string | undefined {
+  if (!dateVal) return undefined
+  const date = new Date(dateVal)
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
 }
 
 export function extractYouTubeId(url?: string): string | null {
@@ -77,7 +74,7 @@ export function extractYouTubeId(url?: string): string | null {
 
 export interface SitemapUrlEntry {
   path: string
-  lastModified: string
+  lastModified?: string
   changeFrequency: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
   priority: number
 }
@@ -123,39 +120,32 @@ export async function fetchSitemapRawData() {
  */
 export function generateMasterSitemapIndexXml(): string {
   const siteUrl = getSiteUrl()
-  const currentDate = new Date().toISOString()
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <!-- English Core Pages & Dynamic Content -->
   <sitemap>
     <loc>${escapeXml(`${siteUrl}/sitemap-en.xml`)}</loc>
-    <lastmod>${currentDate}</lastmod>
   </sitemap>
   <!-- Arabic Core Pages & Dynamic Content -->
   <sitemap>
     <loc>${escapeXml(`${siteUrl}/sitemap-ar.xml`)}</loc>
-    <lastmod>${currentDate}</lastmod>
   </sitemap>
   <!-- Chinese Core Pages & Dynamic Content -->
   <sitemap>
     <loc>${escapeXml(`${siteUrl}/sitemap-zh.xml`)}</loc>
-    <lastmod>${currentDate}</lastmod>
   </sitemap>
   <!-- French Core Pages & Dynamic Content -->
   <sitemap>
     <loc>${escapeXml(`${siteUrl}/sitemap-fr.xml`)}</loc>
-    <lastmod>${currentDate}</lastmod>
   </sitemap>
   <!-- Dedicated Image Media Sitemap -->
   <sitemap>
     <loc>${escapeXml(`${siteUrl}/image-sitemap.xml`)}</loc>
-    <lastmod>${currentDate}</lastmod>
   </sitemap>
   <!-- Dedicated Video Gallery & YouTube Embeds Sitemap -->
   <sitemap>
     <loc>${escapeXml(`${siteUrl}/video-sitemap.xml`)}</loc>
-    <lastmod>${currentDate}</lastmod>
   </sitemap>
 </sitemapindex>`
 }
@@ -165,7 +155,6 @@ export function generateMasterSitemapIndexXml(): string {
  */
 export async function generateLanguageSitemapXml(targetLang: SupportedLanguage): Promise<string> {
   const siteUrl = getSiteUrl()
-  const currentDate = new Date().toISOString()
   const data = await fetchSitemapRawData()
 
   const entries: SitemapUrlEntry[] = []
@@ -174,7 +163,6 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
   for (const staticRoute of STATIC_ROUTES_CONFIG) {
     entries.push({
       path: staticRoute.path,
-      lastModified: currentDate,
       changeFrequency: staticRoute.changeFrequency,
       priority: staticRoute.priority,
     })
@@ -182,34 +170,23 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
 
   // 2. Dynamic Slugs from Footer
   if (data.footerData && typeof data.footerData === 'object') {
-    const knownStaticSet = new Set(STATIC_ROUTES_CONFIG.map(r => r.path.replace(/^\//, '')))
-    const dynamicSlugs = new Set<string>()
+    const excludedSlugs = new Set([
+      ...STATIC_ROUTES_CONFIG.map(({ path }) => path.slice(1)),
+      ...PRIVATE_SEO_ROUTES,
+      'about', 'contact', 'membership-plan', 'membership-plans', 'pricing', 'pricing-plan',
+      'photo-gallery', 'download-app', 'agriguru-user-guide', 'refund-cancellation', 'privacy', 'terms',
+    ])
 
-    Object.values(data.footerData).forEach((items: any) => {
-      if (Array.isArray(items)) {
-        items.forEach((item: any) => {
-          if (item.link_type === 'PAGE' && item.slug && !knownStaticSet.has(item.slug)) {
-            if (!['about', 'about-us', 'contact', 'contact-us', 'membership', 'membership-plan', 'career', 'photo-gallery'].includes(item.slug)) {
-              dynamicSlugs.add(item.slug)
-            }
-          }
-        })
+    for (const items of Object.values(data.footerData)) {
+      if (!Array.isArray(items)) continue
+      for (const item of items) {
+        if (item.link_type !== 'PAGE' || typeof item.slug !== 'string') continue
+        const slug = item.slug.trim().replace(/^\/+|\/+$/g, '')
+        // The CMS catch-all only serves single-segment pages.
+        if (!/^[\p{L}\p{N}_-]+$/u.test(slug) || excludedSlugs.has(slug)) continue
+        entries.push({ path: `/${encodeURIComponent(slug)}`, changeFrequency: 'monthly', priority: 0.6 })
       }
-    })
-
-    dynamicSlugs.add('our-team')
-
-    dynamicSlugs.forEach(slug => {
-      const cleanSlug = slug.replace(/^\/+/, '')
-      if (cleanSlug) {
-        entries.push({
-          path: `/${cleanSlug}`,
-          lastModified: currentDate,
-          changeFrequency: 'monthly',
-          priority: 0.6,
-        })
-      }
-    })
+    }
   }
 
   // 3. Categories & Subcategories (Fetched concurrently for optimal performance)
@@ -217,7 +194,6 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     if (!cat.slug) return []
     const catEntries: SitemapUrlEntry[] = [{
       path: `/category/${cat.slug}`,
-      lastModified: currentDate,
       changeFrequency: 'weekly',
       priority: 0.85,
     }]
@@ -229,7 +205,6 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
         if (!sub.slug) continue
         catEntries.push({
           path: `/category/${cat.slug}/${sub.slug}`,
-          lastModified: currentDate,
           changeFrequency: 'weekly',
           priority: 0.8,
         })
@@ -270,7 +245,6 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
   for (const authorSlug of knownAuthorSlugs) {
     entries.push({
       path: `/author/${authorSlug}`,
-      lastModified: currentDate,
       changeFrequency: 'weekly',
       priority: 0.8,
     })
@@ -292,7 +266,7 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     if (!item.slug) continue
     entries.push({
       path: `/events/${item.slug}`,
-      lastModified: toIsoSafe(item.updated_at || item.start_date || item.created_at),
+      lastModified: toIsoSafe(item.updated_at || item.created_at),
       changeFrequency: 'weekly',
       priority: 0.75,
     })
@@ -303,7 +277,6 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     if (!video.slug) continue
     entries.push({
       path: `/video-gallery/${video.slug}`,
-      lastModified: currentDate,
       changeFrequency: 'weekly',
       priority: 0.75,
     })
@@ -314,7 +287,6 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     if (!cat.slug) continue
     entries.push({
       path: `/participation-gallery/${cat.slug}`,
-      lastModified: currentDate,
       changeFrequency: 'weekly',
       priority: 0.7,
     })
@@ -340,8 +312,8 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     const locUrl = `${siteUrl}/${targetLang}${entry.path}`
     xml += `
   <url>
-    <loc>${escapeXml(locUrl)}</loc>
-    <lastmod>${entry.lastModified}</lastmod>
+    <loc>${escapeXml(locUrl)}</loc>${entry.lastModified ? `
+    <lastmod>${entry.lastModified}</lastmod>` : ''}
     <changefreq>${entry.changeFrequency}</changefreq>
     <priority>${entry.priority.toFixed(2)}</priority>`
 
@@ -370,7 +342,6 @@ export async function generateVideoSitemapXml(): Promise<string> {
   const siteUrl = getSiteUrl()
   const assetsUrl = getAssetsUrl()
   const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl.slice(0, -1) : assetsUrl
-  const currentDate = new Date().toISOString()
 
   let xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
@@ -411,7 +382,7 @@ export async function generateVideoSitemapXml(): Promise<string> {
           || 'AgriGuru Online Video'
 
         const description = video.description || `Watch expert insights and market analysis: ${title} on AgriGuru Online.`
-        const pubDate = toIsoSafe(video.created_at || currentDate)
+        const pubDate = toIsoSafe(video.created_at)
 
         xml += `
   <url>
@@ -420,8 +391,8 @@ export async function generateVideoSitemapXml(): Promise<string> {
       <video:thumbnail_loc>${escapeXml(thumbUrl)}</video:thumbnail_loc>
       <video:title><![CDATA[${sanitizeCdata(title)}]]></video:title>
       <video:description><![CDATA[${sanitizeCdata(description)}]]></video:description>
-      <video:player_loc>${escapeXml(playerLoc)}</video:player_loc>
-      <video:publication_date>${pubDate}</video:publication_date>
+      <video:player_loc>${escapeXml(playerLoc)}</video:player_loc>${pubDate ? `
+      <video:publication_date>${pubDate}</video:publication_date>` : ''}
       <video:family_friendly>yes</video:family_friendly>
     </video:video>
   </url>`

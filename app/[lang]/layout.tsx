@@ -22,7 +22,7 @@ import ServiceWorkerRegister from '@/components/ui/ServiceWorkerRegister'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { getCategories } from '@/lib/category'
 import { getTradingApiUrl, getAssetsUrl, withTimeout } from '@/lib/api-utils'
-import { getAlternates, getSafeLanguage, getSiteUrl, SEO_DICTIONARY } from '@/lib/seo'
+import { getSafeLanguage, getSiteUrl, SEO_DICTIONARY, getRobotsMetadata } from '@/lib/seo'
 import { NotificationProvider } from '@/components/providers/NotificationProvider'
 import { NotificationPermissionPopup } from '@/components/modals/NotificationPermissionPopup'
 import { ThemeProvider } from '@/components/providers/ThemeProvider'
@@ -38,7 +38,6 @@ export async function generateMetadata(props: {
   const activeLang = getSafeLanguage(params?.lang)
   const siteUrl = getSiteUrl()
   const seo = SEO_DICTIONARY.root[activeLang]
-  const alternates = getAlternates('', activeLang)
 
   return {
     metadataBase: new URL(siteUrl),
@@ -51,25 +50,12 @@ export async function generateMetadata(props: {
     authors: [{ name: 'AgriGuru Online', url: siteUrl }],
     creator: 'AgriGuru Online',
     publisher: 'AgriGuru Online',
-    robots: {
-      index: false,
-      follow: false,
-      nocache: true,
-      googleBot: {
-        index: false,
-        follow: false,
-        noimageindex: true,
-        'max-video-preview': -1,
-        'max-image-preview': 'none',
-        'max-snippet': -1,
-      },
-    },
+    robots: getRobotsMetadata(),
     openGraph: {
       type: 'website',
       siteName: 'AgriGuru Online',
       title: seo.title,
       description: seo.description,
-      url: alternates.canonical,
       locale: activeLang,
       images: [
         {
@@ -90,7 +76,6 @@ export async function generateMetadata(props: {
       site: '@AgriGuruOnline',
       creator: '@AgriGuruOnline',
     },
-    alternates,
     icons: {
       icon: '/favicon.ico',
       apple: '/logo.png',

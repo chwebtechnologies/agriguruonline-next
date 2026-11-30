@@ -66,7 +66,7 @@ export async function generateStaticParams() {
   return params
 }
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 import { withTimeout } from '@/lib/api-utils'
 
 function toIsoDate(dateStr?: string): string {
@@ -150,17 +150,7 @@ export async function generateMetadata(
     authors: [{ name: authorName, url: authorUrl }],
     creator: 'AgriGuru Online',
     publisher: 'AgriGuru Online',
-    robots: {
-      index: true,
-      follow: true,
-      googleBot: {
-        index: true,
-        follow: true,
-        'max-video-preview': -1,
-        'max-image-preview': 'large',
-        'max-snippet': -1,
-      },
-    },
+    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description: cleanDescription,

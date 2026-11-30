@@ -1,13 +1,18 @@
 import type { NextConfig } from "next";
 import withSerwistInit from "@serwist/next";
 import path from "path";
+import { getIndexableHostname, getSiteUrl, NO_INDEX_HEADER, PRIVATE_SEO_ROUTES, PRODUCTION_APEX_HOSTNAME } from "./lib/seo-policy";
 
 // Suppress Serwist warning about Turbopack not being supported
 process.env.SERWIST_SUPPRESS_TURBOPACK_WARNING = "1";
 
+const apexHostnamePattern = PRODUCTION_APEX_HOSTNAME.replace(/\./g, '\\.');
+
 const nextConfig: NextConfig = {
   compress: true,
   poweredByHeader: false,
+  // Keep canonical and hreflang in the initial <head> for crawlers that only parse HTML.
+  htmlLimitedBots: /.*/,
   ...(process.env.BUILD_ID ? { generateBuildId: async () => process.env.BUILD_ID! } : {}),
   // cacheComponents: true,     // REMOVED: caches RSC payloads in memory but skips CSS chunk re-injection on navigation
   // partialPrefetching: true,  // REMOVED: lazily loads CSS chunks causing FOUC (Flash of Unstyled Content) on first visit
@@ -68,6 +73,12 @@ const nextConfig: NextConfig = {
     '172.*.*.*:*',
   ],
   async headers() {
+    const indexableHostname = getIndexableHostname();
+    const indexableHostPattern = indexableHostname?.replace(/\./g, '\\.');
+    const knownHostPattern = indexableHostname === `www.${PRODUCTION_APEX_HOSTNAME}`
+      ? `(?:${indexableHostPattern}|${apexHostnamePattern})`
+      : indexableHostPattern;
+    const noIndexHeaders = [{ key: 'X-Robots-Tag', value: NO_INDEX_HEADER }];
     const cspHeader = [
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com https://unpkg.com https://www.google.com/recaptcha/ https://www.gstatic.com https://accounts.google.com https://ssl.gstatic.com https://appleid.cdn-apple.com https://checkout.razorpay.com https://*.razorpay.com https://www.paypal.com https://www.sandbox.paypal.com https://*.paypal.com https://*.paypalobjects.com https://paypalobjects.com",
@@ -124,10 +135,6 @@ const nextConfig: NextConfig = {
           {
             key: 'Permissions-Policy',
             value: 'camera=(), microphone=(), geolocation=(), browsing-topics=()',
-          },
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow, noarchive, nosnippet',
           },
         ],
       },
@@ -192,184 +199,26 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: '/:path*',
+        ...(knownHostPattern && {
+          missing: [{ type: 'host' as const, value: knownHostPattern }],
+        }),
+        headers: noIndexHeaders,
+      },
+      {
         source: '/api/:path*',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
+        headers: noIndexHeaders,
       },
       {
-        source: '/:lang/profile/:path*',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
+        source: '/~offline/:path*',
+        headers: noIndexHeaders,
       },
-      {
-        source: '/:lang/profile',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/dashboard/:path*',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/dashboard',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/alerts-setups/:path*',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/alerts-setups',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/my-inquiries/:path*',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/my-inquiries',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/my-offers/:path*',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/my-offers',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/my-settings/:path*',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/my-settings',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/become-member/:path*',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/become-member',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/login',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/register',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-        ],
-      },
-      {
-        source: '/:lang/smart-docs',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-          {
-            key: 'Cache-Control',
-            value: 'private, no-cache, no-store, max-age=0, must-revalidate',
-          },
-        ],
-      },
-      {
-        source: '/:lang/smart-docs/:path*',
-        headers: [
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex, nofollow',
-          },
-          {
-            key: 'Cache-Control',
-            value: 'private, no-cache, no-store, max-age=0, must-revalidate',
-          },
-        ],
-      },
+      ...PRIVATE_SEO_ROUTES.map((route) => ({
+        source: `/:lang(en|ar|zh|fr)?/${route}/:path*`,
+        headers: route === 'smart-docs'
+          ? [...noIndexHeaders, { key: 'Cache-Control', value: 'private, no-cache, no-store, max-age=0, must-revalidate' }]
+          : noIndexHeaders,
+      })),
       {
         source: '/sw.js',
         headers: [
@@ -407,6 +256,12 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      ...(getIndexableHostname() === `www.${PRODUCTION_APEX_HOSTNAME}` ? [{
+        source: '/:path*',
+        has: [{ type: 'host' as const, value: apexHostnamePattern }],
+        destination: `${getSiteUrl()}/:path*`,
+        permanent: true,
+      }] : []),
       {
         source: '/:lang/about',
         destination: '/:lang/about-us',

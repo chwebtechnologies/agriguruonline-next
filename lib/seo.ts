@@ -1,7 +1,9 @@
 import type { Metadata } from 'next'
 import { resolveImageUrl } from './image-utils'
+import { getIndexableHostname, getSiteUrl, SUPPORTED_LANGUAGES } from './seo-policy'
 
-export const SUPPORTED_LANGUAGES = ['en', 'ar', 'zh', 'fr'] as const
+export { getSiteUrl, SUPPORTED_LANGUAGES } from './seo-policy'
+
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number]
 
 export const DEFAULT_LANGUAGE: SupportedLanguage = 'en'
@@ -17,12 +19,27 @@ export function getSafeLanguage(lang?: string): SupportedLanguage {
   return DEFAULT_LANGUAGE
 }
 
-export function getSiteUrl(): string {
-  const envUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim()
-  if (envUrl) {
-    return envUrl.replace(/\/$/, '')
+export function getRobotsMetadata(noIndex = false): NonNullable<Metadata['robots']> {
+  if (noIndex || !getIndexableHostname()) {
+    return {
+      index: false,
+      follow: false,
+      nocache: true,
+      googleBot: { index: false, follow: false, noimageindex: true },
+    }
   }
-  return 'https://agriguruonline.com'
+
+  return {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-video-preview': -1,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+    },
+  }
 }
 
 /**
@@ -1056,28 +1073,7 @@ export function getStandardMetadata({
     title,
     description,
     keywords,
-    robots: (noIndex || process.env.NEXT_PUBLIC_ALLOW_INDEXING !== 'true')
-      ? {
-          index: false,
-          follow: false,
-          nocache: true,
-          googleBot: {
-            index: false,
-            follow: false,
-            noimageindex: true,
-          },
-        }
-      : {
-          index: true,
-          follow: true,
-          googleBot: {
-            index: true,
-            follow: true,
-            'max-video-preview': -1,
-            'max-image-preview': 'large',
-            'max-snippet': -1,
-          },
-        },
+    robots: getRobotsMetadata(noIndex),
     openGraph: {
       title: fullTitle,
       description,
