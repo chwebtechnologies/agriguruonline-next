@@ -77,7 +77,8 @@ export async function generateMetadata(props: {
       creator: '@AgriGuruOnline',
     },
     icons: {
-      icon: '/favicon.ico',
+      icon: '/agriguruonline.ico',
+      shortcut: '/agriguruonline.ico',
       apple: '/logo.png',
     },
     manifest: '/manifest.json',

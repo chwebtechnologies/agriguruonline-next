@@ -75,13 +75,13 @@ const serwist = new Serwist({
         ],
       }),
     },
-    // 3. Local same-origin static icons/images (/logo.png, /favicon.ico, /manifest.json)
+    // 3. Local same-origin static icons/images (/logo.png, /agriguruonline.ico, /favicon.ico, /manifest.json)
     {
       matcher: ({ url, sameOrigin }) =>
         sameOrigin &&
         /\.(?:png|jpg|jpeg|svg|webp|gif|avif|ico)$/i.test(url.pathname),
       handler: new CacheFirst({
-        cacheName: "agriguru-local-icons-v4",
+        cacheName: "agriguru-local-icons-v5",
         plugins: [
           new CacheableResponsePlugin({
             statuses: [200],
@@ -99,7 +99,7 @@ const serwist = new Serwist({
 
 // Purge ALL stale legacy caches on SW activation so corrupted RSC, old pages, and failed image caches are immediately wiped
 self.addEventListener("activate", (event) => {
-  const currentCaches = ["agriguru-static-assets-v4", "agriguru-local-icons-v4", "serwist-precache-v2"];
+  const currentCaches = ["agriguru-static-assets-v4", "agriguru-local-icons-v5", "serwist-precache-v2"];
   event.waitUntil(
     caches.keys().then((cacheNames) =>
       Promise.all(
