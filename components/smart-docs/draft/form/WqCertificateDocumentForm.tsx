@@ -262,19 +262,40 @@ export function formatFclType(raw?: string): string {
  */
 function resolveTransitClause(data: any): string {
   if (!data) return '-';
-  if (typeof data === 'string') return data.trim() || '-';
-  const val = resolveString(data.transit_clause || data.transitClause || data.transit_clause_value);
-  let country = '';
-  if (data.transit_clause_country && typeof data.transit_clause_country === 'object') {
-    country = resolveString(data.transit_clause_country.name || data.transit_clause_country.title);
-  } else {
-    country = resolveString(data.transit_clause_country || data.transitClauseCountry);
+  if (typeof data === 'string') {
+    const trimmed = data.trim();
+    if (!trimmed || /^(no|false|0|none|-|null|undefined)$/i.test(trimmed)) return '-';
+    return trimmed;
   }
 
-  if (val && country) {
-    return `${val} (${country})`;
+  const rawClause = data.transit_clause ?? data.transitClause;
+  const clauseStr =
+    typeof rawClause === 'boolean'
+      ? rawClause
+        ? 'YES'
+        : ''
+      : resolveString(rawClause);
+
+  if (clauseStr && /^(no|false|0|none|-|null|undefined)$/i.test(clauseStr)) {
+    return '-';
   }
-  return val || country || '-';
+
+  const isYes = /^(yes|true|1)$/i.test(clauseStr);
+  const val = isYes
+    ? resolveString(data.transit_clause_value ?? data.transitClauseValue)
+    : clauseStr || resolveString(data.transit_clause_value ?? data.transitClauseValue);
+
+  if (!val) return '-';
+
+  let country = '';
+  const rawCountry = data.transit_clause_country ?? data.transitClauseCountry;
+  if (rawCountry && typeof rawCountry === 'object') {
+    country = resolveString(rawCountry.name || rawCountry.title);
+  } else {
+    country = resolveString(rawCountry);
+  }
+
+  return country ? `${val} (${country})` : val;
 }
 
 /**
