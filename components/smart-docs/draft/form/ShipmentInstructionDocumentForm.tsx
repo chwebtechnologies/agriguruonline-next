@@ -4242,8 +4242,12 @@ export function ShipmentInstructionDocumentForm({
                 <table className="w-full border-collapse text-center">
                   <thead>
                     <tr className="bg-muted/20 border-b border-border font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                      <th className="py-2.5 px-2.5 border-r border-border text-center font-bold">FCL QUANTITY</th>
-                      <th className="py-2.5 px-2.5 border-r border-border text-center font-bold">FCL CAPACITY</th>
+                      {!fclType.toLowerCase().includes('vessel') && (
+                        <>
+                          <th className="py-2.5 px-2.5 border-r border-border text-center font-bold">FCL QUANTITY</th>
+                          <th className="py-2.5 px-2.5 border-r border-border text-center font-bold">FCL CAPACITY</th>
+                        </>
+                      )}
                       <th className="py-2.5 px-2.5 border-r border-border text-center font-bold">MT QTY</th>
                       <th className="py-2.5 px-2.5 border-r border-border text-center font-bold">BAG QTY</th>
                       <th className="py-2.5 px-2.5 text-center font-bold">
@@ -4253,8 +4257,12 @@ export function ShipmentInstructionDocumentForm({
                   </thead>
                   <tbody>
                     <tr className="divide-x divide-border text-foreground font-semibold text-[13px] sm:text-[14px] bg-card">
-                      <td className="py-2.5 px-2.5 text-center">{fclQuantity}</td>
-                      <td className="py-2.5 px-2.5 text-center">{fclCapacity}</td>
+                      {!fclType.toLowerCase().includes('vessel') && (
+                        <>
+                          <td className="py-2.5 px-2.5 text-center">{fclQuantity}</td>
+                          <td className="py-2.5 px-2.5 text-center">{fclCapacity}</td>
+                        </>
+                      )}
                       <td className="py-2.5 px-2.5 text-center">{mtQuantity}</td>
                       <td className="py-2.5 px-2.5 text-center">{cleanBagQuantity}</td>
                       <td className="py-2.5 px-2.5 text-center">{totalValue}</td>

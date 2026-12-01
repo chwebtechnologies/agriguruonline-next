@@ -1775,6 +1775,68 @@ export function CustomInvoiceDocumentForm({
     ''
   );
 
+  const transitClause = useMemo(() => {
+    const data = initialData;
+    if (!data || typeof data !== 'object') return '';
+
+    const clauseVal =
+      data.transit_clause_value ??
+      data.transitClauseValue ??
+      data.transit_clause_val ??
+      data.contract?.transit_clause_value ??
+      data.shipment_instruction?.transit_clause_value ??
+      data.confirmation?.transit_clause_value;
+
+    let countryName = '';
+    const countryObj =
+      data.transit_clause_country ??
+      data.transitClauseCountry ??
+      data.contract?.transit_clause_country ??
+      data.shipment_instruction?.transit_clause_country ??
+      data.confirmation?.transit_clause_country;
+
+    if (countryObj) {
+      if (typeof countryObj === 'object') {
+        countryName = safeString(
+          countryObj.name || countryObj.country_name || countryObj.label || countryObj.title,
+          ''
+        );
+      } else if (typeof countryObj === 'string' && countryObj.trim() && !/^\d+$/.test(countryObj.trim())) {
+        countryName = countryObj.trim();
+      }
+    }
+
+    if (clauseVal) {
+      const trimmedClause = String(clauseVal).trim();
+      if (trimmedClause && !/^(no|false|0|none|-|null|undefined)$/i.test(trimmedClause)) {
+        return countryName ? `${trimmedClause} (${countryName})` : trimmedClause;
+      }
+    }
+
+    const rawClause = data.transit_clause ?? data.transit_clause_allowed ?? data.transitClause;
+    if (typeof rawClause === 'string') {
+      const trimmed = rawClause.trim();
+      if (trimmed && !/^(no|false|0|none|-|null|undefined)$/i.test(trimmed)) {
+        if (countryName && !trimmed.toLowerCase().includes(countryName.toLowerCase())) {
+          return `${trimmed} (${countryName})`;
+        }
+        return trimmed;
+      }
+    } else if (typeof rawClause === 'object' && rawClause !== null) {
+      const cand = rawClause.text || rawClause.clause || rawClause.name || rawClause.title || rawClause.value;
+      if (cand) {
+        const trimmed = String(cand).trim();
+        if (trimmed && !/^(no|false|0|none|-|null|undefined)$/i.test(trimmed)) {
+          return countryName && !trimmed.toLowerCase().includes(countryName.toLowerCase())
+            ? `${trimmed} (${countryName})`
+            : trimmed;
+        }
+      }
+    }
+
+    return countryName || '';
+  }, [initialData]);
+
   // Quantity, Currency, Incoterm, Rates & Totals
   const quantityMt = useMemo(() => {
     const raw =
@@ -2106,21 +2168,11 @@ export function CustomInvoiceDocumentForm({
   const bankSelectOptions: DocSelectOption[] = useMemo(() => {
     if (!sellerBankAccounts || sellerBankAccounts.length === 0) {
       if (selectedBankId) {
-        return [
-          { value: '', label: 'Select Bank Account' },
-          { value: selectedBankId, label: 'Selected Bank Account' },
-        ];
+        return [{ value: selectedBankId, label: 'Selected Bank Account' }];
       }
-      return [
-        {
-          value: '',
-          label: isLoadingBankAccounts ? 'Loading bank accounts...' : 'Select Bank Account',
-        },
-      ];
+      return [];
     }
-    const opts: DocSelectOption[] = [
-      { value: '', label: 'Select Bank Account' },
-      ...sellerBankAccounts.map((b: any) => {
+    const opts: DocSelectOption[] = sellerBankAccounts.map((b: any) => {
         const id = String(b.bank_details_id || b.id || b._id);
         const name = b.bank_name || b.bankName || b.name || b.account_name || 'Bank Account';
         const num = b.account_number || b.account_no ? ` - ${b.account_number || b.account_no}` : '';
@@ -2129,8 +2181,7 @@ export function CustomInvoiceDocumentForm({
           label: `${name}${num}`,
           subLabel: b.branch || b.branch_name ? `Branch: ${b.branch || b.branch_name}` : undefined,
         };
-      }),
-    ];
+      });
     if (selectedBankId && !opts.some((o) => String(o.value) === String(selectedBankId))) {
       opts.push({
         value: selectedBankId,
@@ -2542,7 +2593,7 @@ export function CustomInvoiceDocumentForm({
               {/* Right Column (sm:col-span-4): REGISTRATION NUMBER top-aligned with stacked label and wrapped value */}
               <div className="sm:col-span-4 p-2 sm:p-2.5 flex flex-col items-start justify-start gap-1 min-w-0 overflow-hidden" id="field-registration_number" data-field="registration_number">
                 <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider leading-tight px-0.5">
-                  REGISTRATION NUMBER:
+                  CERTIFICATE NAME & NUMBER:
                 </span>
                 <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide break-words break-all leading-relaxed px-0.5">
                   {registrationNumber || '-'}
@@ -2805,7 +2856,7 @@ export function CustomInvoiceDocumentForm({
             <thead>
               <tr className="border-b border-border bg-muted/20 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
                 <th className="py-2.5 px-3 border-r border-border text-left">
-                  COUNT / VESSEL
+                  CONTAINER / VESSEL
                 </th>
                 <th className="py-2.5 px-3 border-r border-border text-left">
                   DESCRIPTIONS OF GOODS AND SERVICES
@@ -2882,12 +2933,18 @@ export function CustomInvoiceDocumentForm({
                       <span className="font-bold text-muted-foreground/85 uppercase text-[13px] sm:text-[14px] tracking-wider">NET WEIGHT: </span>
                       <span className="font-medium text-foreground">{netWeight}</span>
                     </div>
+                    {transitClause && (
+                      <div>
+                        <span className="font-bold text-muted-foreground/85 uppercase text-[13px] sm:text-[14px] tracking-wider">TRANSIT CLAUSE: </span>
+                        <span className="font-medium text-foreground">{transitClause}</span>
+                      </div>
+                    )}
                     <div>
                       <span className="font-bold text-muted-foreground/85 uppercase text-[13px] sm:text-[14px] tracking-wider">EMPTY BAGS: </span>
                       <span className="font-medium text-foreground">{emptyBags}</span>
                     </div>
                     <div className="pt-2 font-bold text-muted-foreground/90 text-[13px] sm:text-[14px] tracking-wide">
-                      {toleranceClause}
+                      {toleranceClause || '[5% MORE OR LESS AT CONTRACT QUANTITY]'}
                     </div>
                   </div>
                 </td>
@@ -3006,11 +3063,17 @@ export function CustomInvoiceDocumentForm({
                       </div>
 
                       {/* Formatted Bank Account Details Display (NON-INPUT) */}
-                      {bankAccountDetails && (
-                        <div className="text-[12px] sm:text-[13px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed pt-1 select-all">
-                          {bankAccountDetails}
-                        </div>
-                      )}
+                      <div className="flex-1 flex flex-col mt-1.5 min-h-[90px] justify-start px-0.5">
+                        {bankAccountDetails ? (
+                          <div className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed select-all">
+                            {bankAccountDetails}
+                          </div>
+                        ) : (
+                          <div className="text-[13px] text-muted-foreground/60 italic pt-1">
+                            {selectedBankId ? 'No details available for selected bank account' : 'Select a bank account from above to view details'}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     {/* Rate Breakdown Table - User requirement: font sizes and accounting column alignment matching perfectly */}

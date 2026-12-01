@@ -1574,50 +1574,64 @@ export function WqCertificateDocumentForm({
             ROW 10: 4-COLUMN SUMMARY GRID (Canva Image 2)
             FCL QUANTITY | FCL CAPACITY | MT QTY | BAG QTY
           */}
-          <div className="flex flex-col divide-y divide-border">
-            {/* Header Row */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border bg-muted/20">
-              <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                FCL QUANTITY
-              </div>
-              <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                FCL CAPACITY
-              </div>
-              <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                MT QTY
-              </div>
-              <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                BAG QTY
-              </div>
-            </div>
+          {(() => {
+            const isVessel = String(initialData?.ship_by || fclType || '').trim().toUpperCase() === 'VESSEL';
+            const gridColsClass = isVessel ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4';
+            return (
+              <div className="flex flex-col divide-y divide-border">
+                {/* Header Row */}
+                <div className={`grid ${gridColsClass} divide-y sm:divide-y-0 sm:divide-x divide-border bg-muted/20`}>
+                  {!isVessel && (
+                    <>
+                      <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
+                        FCL QUANTITY
+                      </div>
+                      <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
+                        FCL CAPACITY
+                      </div>
+                    </>
+                  )}
+                  <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
+                    MT QTY
+                  </div>
+                  <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
+                    BAG QTY
+                  </div>
+                </div>
 
-            {/* Values Row */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
-              <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
-                <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
-                  {resolveString(fclQuantity, '-')}
-                </span>
-              </div>
+                {/* Values Row */}
+                <div className={`grid ${gridColsClass} divide-y sm:divide-y-0 sm:divide-x divide-border`}>
+                  {!isVessel && (
+                    <>
+                      <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
+                        <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
+                          {resolveString(fclQuantity, '-')}
+                        </span>
+                      </div>
 
-              <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
-                <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
-                  {resolveString(fclCapacity, '-')}
-                </span>
-              </div>
+                      <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
+                        <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
+                          {resolveString(fclCapacity, '-')}
+                        </span>
+                      </div>
+                    </>
+                  )}
 
-              <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
-                <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
-                  {resolveString(mtQty, '-')}
-                </span>
-              </div>
+                  <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
+                    <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
+                      {resolveString(mtQty, '-')}
+                    </span>
+                  </div>
 
-              <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
-                <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
-                  {resolveString(bagQty, '-')}
-                </span>
+                  <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
+                    <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
+                      {resolveString(bagQty, '-')}
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/*
             ROW 11: MARKING BRAND (Canva Image 2)
@@ -1777,6 +1791,7 @@ export function WqCertificateDocumentForm({
             ROW 22: CONTAINERS TABLE (Canva Image 3)
             SR NO | CONTAINER NO | SEAL NO | BAGS | GROSS Wt (KG) | NET Wt (KG)
           */}
+          {String(initialData?.ship_by || fclType || '').trim().toUpperCase() !== 'VESSEL' && (
           <div className="flex flex-col divide-y divide-border" data-field="containersTable">
             {/* Table Header */}
             <div className="grid grid-cols-[0.6fr_1.5fr_1.3fr_0.8fr_1.2fr_1.2fr] divide-x divide-border bg-muted/20 text-center font-bold text-muted-foreground/85 uppercase text-[13px] tracking-wider py-2 sm:py-2.5">
@@ -1823,6 +1838,7 @@ export function WqCertificateDocumentForm({
               </div>
             )}
           </div>
+          )}
 
           {/*
             ROW 23: COMMENTS (Enter Title & Enter Comment - Canva Image 3)

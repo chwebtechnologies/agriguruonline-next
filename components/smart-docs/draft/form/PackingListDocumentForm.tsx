@@ -379,18 +379,13 @@ export function formatWeightWithDecimals(val: number | string | undefined | null
 }
 
 /**
- * Formats container weight in KG with 3 decimals (e.g. 26200.000).
- * If weight is in MT (< 500), converts to KG (* 1000).
+ * Displays container weight as-is from the API response.
  */
 export function formatContainerWeightKg(val: number | string | undefined | null): string {
-  if (val === undefined || val === null || val === '') return '-';
-  const num = typeof val === 'number' ? val : parseFloat(String(val).replace(/,/g, ''));
-  if (isNaN(num) || num === 0) return '-';
-  const kgVal = num < 500 ? num * 1000 : num;
-  return kgVal.toLocaleString('en-US', {
-    minimumFractionDigits: 3,
-    maximumFractionDigits: 3,
-  });
+  if (val === undefined || val === null) return '-';
+  const str = String(val).trim();
+  if (!str) return '-';
+  return str;
 }
 
 /**
@@ -958,9 +953,8 @@ export function PackingListDocumentForm({
       totalBags,
       totalGrossKg,
       totalNetKg,
-      // MT is KG / 1000 if values entered are in KG (> 500), otherwise if entered in MT (< 500) keep as is
-      totalGrossMt: totalGrossKg >= 500 ? totalGrossKg / 1000 : totalGrossKg,
-      totalNetMt: totalNetKg >= 500 ? totalNetKg / 1000 : totalNetKg,
+      totalGrossMt: totalGrossKg,
+      totalNetMt: totalNetKg,
       hasContainersWithData,
     };
   }, [containers]);
@@ -977,6 +971,16 @@ export function PackingListDocumentForm({
     if (initialData?.count_vessel) return safeString(initialData.count_vessel);
     return '-';
   }, [containers.length, initialData]);
+
+  const isVesselShipment = useMemo(() => {
+    const rawShipBy =
+      initialData?.ship_by ||
+      initialData?.shipBy ||
+      initialData?.packing_list?.ship_by ||
+      initialData?.packing_list?.shipBy ||
+      '';
+    return String(rawShipBy).trim().toUpperCase() === 'VESSEL';
+  }, [initialData]);
 
   // Product Name & Marking Brand
   const productName = useMemo(() => {
@@ -1024,7 +1028,7 @@ export function PackingListDocumentForm({
       initialData?.quantity;
     if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
       const parsed = parseFloat(String(raw).replace(/,/g, ''));
-      if (!isNaN(parsed)) return parsed >= 500 ? parsed / 1000 : parsed;
+      if (!isNaN(parsed)) return parsed;
     }
     return 0;
   }, [containerTotals.totalNetMt, initialData]);
@@ -1034,7 +1038,7 @@ export function PackingListDocumentForm({
     const raw = initialData?.gross_weight ?? initialData?.gross_wt;
     if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
       const parsed = parseFloat(String(raw).replace(/,/g, ''));
-      if (!isNaN(parsed)) return parsed >= 500 ? parsed / 1000 : parsed;
+      if (!isNaN(parsed)) return parsed;
     }
     return 0;
   }, [containerTotals.totalGrossMt, initialData]);
@@ -2186,7 +2190,7 @@ export function PackingListDocumentForm({
                   data-field="gstNumber"
                 >
                   <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5 leading-tight">
-                    GST NUMBER:
+                    CERTIFICATE NAME & NUMBER:
                   </span>
                   <div className="text-[14px] font-semibold text-foreground tracking-wide whitespace-pre-line break-words leading-relaxed px-0.5 select-all">
                     {displayGstValue || '-'}
@@ -2531,69 +2535,71 @@ export function PackingListDocumentForm({
             ROW 8: CONTAINER DETAILS TABLE (Left 60%) & SELLER SIGNATURE (Right 40%) - Image 2 & 3
           */}
           <div className="flex flex-col lg:flex-row divide-y lg:divide-y-0 lg:divide-x divide-border border-b border-border bg-card">
-            {/* Left Column (60%): Container Table (Display Only matching Screenshot 2 & 3) */}
+            {/* Left Column (60%): Container Table (Display Only matching Screenshot 2 & 3) — hidden when ship_by is VESSEL */}
             <div className="w-full lg:w-[60%] flex flex-col justify-start bg-card overflow-x-auto custom-scrollbar">
-              <table className="w-full border-collapse text-left min-w-[550px] border-b border-border">
-                <thead>
-                  <tr className="border-b border-border bg-muted/20 font-bold text-muted-foreground/85 uppercase text-[12px] sm:text-[13px] tracking-wider divide-x divide-border">
-                    <th className="py-2.5 px-2 text-center w-12 shrink-0">SR NO</th>
-                    <th className="py-2.5 px-2.5 text-center">CONTAINER NO</th>
-                    <th className="py-2.5 px-2.5 text-center">SEAL NO</th>
-                    <th className="py-2.5 px-2.5 text-center w-20">BAGS</th>
-                    <th className="py-2.5 px-2.5 text-center w-28">GROSS WT (KG)</th>
-                    <th className="py-2.5 px-2.5 text-center w-28">NET WT (KG)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border border-b border-border">
-                  {containers.length > 0 ? (
-                    containers.map((c, idx) => (
-                      <tr
-                        key={c.id || `cont-${idx}`}
-                        className="divide-x divide-border border-b border-border hover:bg-muted/10 transition-colors"
-                      >
-                        {/* SR NO */}
-                        <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground border-b border-border">
-                          {idx + 1}
-                        </td>
-
-                        {/* CONTAINER NO */}
-                        <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tracking-wide select-all border-b border-border">
-                          {safeString(c.container_no) || '-'}
-                        </td>
-
-                        {/* SEAL NO */}
-                        <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tracking-wide select-all border-b border-border">
-                          {safeString(c.seal_no) || '-'}
-                        </td>
-
-                        {/* BAGS */}
-                        <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tabular-nums select-all border-b border-border">
-                          {formatContainerBags(c.bags)}
-                        </td>
-
-                        {/* GROSS WT (KG) */}
-                        <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tabular-nums select-all border-b border-border">
-                          {formatContainerWeightKg(c.gross_weight)}
-                        </td>
-
-                        {/* NET WT (KG) */}
-                        <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tabular-nums select-all border-b border-border">
-                          {formatContainerWeightKg(c.net_weight)}
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr className="divide-x divide-border border-b border-border">
-                      <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
-                      <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
-                      <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
-                      <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
-                      <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
-                      <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
+              {!isVesselShipment && (
+                <table className="w-full border-collapse text-left min-w-[550px] border-b border-border">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/20 font-bold text-muted-foreground/85 uppercase text-[12px] sm:text-[13px] tracking-wider divide-x divide-border">
+                      <th className="py-2.5 px-2 text-center w-12 shrink-0">SR NO</th>
+                      <th className="py-2.5 px-2.5 text-center">CONTAINER NO</th>
+                      <th className="py-2.5 px-2.5 text-center">SEAL NO</th>
+                      <th className="py-2.5 px-2.5 text-center w-20">BAGS</th>
+                      <th className="py-2.5 px-2.5 text-center w-28">GROSS WT (KG)</th>
+                      <th className="py-2.5 px-2.5 text-center w-28">NET WT (KG)</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-border border-b border-border">
+                    {containers.length > 0 ? (
+                      containers.map((c, idx) => (
+                        <tr
+                          key={c.id || `cont-${idx}`}
+                          className="divide-x divide-border border-b border-border hover:bg-muted/10 transition-colors"
+                        >
+                          {/* SR NO */}
+                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground border-b border-border">
+                            {idx + 1}
+                          </td>
+
+                          {/* CONTAINER NO */}
+                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tracking-wide select-all border-b border-border">
+                            {safeString(c.container_no) || '-'}
+                          </td>
+
+                          {/* SEAL NO */}
+                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tracking-wide select-all border-b border-border">
+                            {safeString(c.seal_no) || '-'}
+                          </td>
+
+                          {/* BAGS */}
+                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tabular-nums select-all border-b border-border">
+                            {formatContainerBags(c.bags)}
+                          </td>
+
+                          {/* GROSS WT (KG) */}
+                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tabular-nums select-all border-b border-border">
+                            {formatContainerWeightKg(c.gross_weight)}
+                          </td>
+
+                          {/* NET WT (KG) */}
+                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tabular-nums select-all border-b border-border">
+                            {formatContainerWeightKg(c.net_weight)}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr className="divide-x divide-border border-b border-border">
+                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
+                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
+                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
+                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
+                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
+                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
             </div>
 
             {/* Right Column (40%): Company Name + Seller Stamp & Signature Box (Image 3) */}

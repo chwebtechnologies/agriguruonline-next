@@ -2907,7 +2907,7 @@ export function CommercialInvoiceDocumentForm({
                   data-field="gstNumber"
                 >
                   <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5 leading-tight">
-                    REGISTRATION NO:
+                    CERTIFICATE NAME & NUMBER:
                   </span>
                   <div className="text-[13px] sm:text-[14px] font-semibold text-foreground tracking-wide whitespace-pre-line break-words leading-relaxed px-0.5 select-all">
                     {displayGstValue || '-'}
@@ -3192,7 +3192,7 @@ export function CommercialInvoiceDocumentForm({
               <thead>
                 <tr className="border-b border-border bg-muted/20 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
                   <th className="py-2.5 px-3 border-r border-border w-[15%] text-left">
-                    COUNT / VESSEL
+                    CONTAINER / VESSEL
                   </th>
                   <th className="py-2.5 px-3 border-r border-border w-[43%] text-left">
                     DESCRIPTIONS OF GOODS AND SERVICES

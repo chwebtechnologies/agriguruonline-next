@@ -225,12 +225,36 @@ export function formatDisplayDate(raw: any): string {
 }
 
 /**
- * Formats FCL type to display without underscores (e.g. FCL_20_FT -> FCL 20 FT).
+ * Formats FCL type to display with FCL at the end (e.g. FCL_20_FT -> 20 FT FCL, FCL_40_FT -> 40 FT FCL, VESSEL -> VESSEL).
  */
 function formatFclType(val: any): string {
   const str = resolveString(val);
   if (!str || str === '-') return '-';
-  return str.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = str.replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+  if (
+    clean === 'FCL 20 FT' ||
+    clean === '20 FT FCL' ||
+    clean === 'FCL 20FT' ||
+    clean === '20FT FCL' ||
+    clean === '20 FT' ||
+    clean === '20FT'
+  ) {
+    return '20 FT FCL';
+  }
+  if (
+    clean === 'FCL 40 FT' ||
+    clean === '40 FT FCL' ||
+    clean === 'FCL 40FT' ||
+    clean === '40FT FCL' ||
+    clean === '40 FT' ||
+    clean === '40FT'
+  ) {
+    return '40 FT FCL';
+  }
+  if (clean === 'VESSEL') {
+    return 'VESSEL';
+  }
+  return clean;
 }
 
 /**
@@ -666,14 +690,14 @@ export function PhytoCertificateDocumentForm({
 
     const pol = resolveString(
       initialData.port_of_loading ||
-      initialData.loading_port?.name ||
+      initialData.loading_port?.name + ", " + initialData.loading_port?.country?.name ||
       initialData.loading_port
     );
     setPortOfLoading(pol);
 
     const pod = resolveString(
       initialData.port_of_discharge ||
-      initialData.destination_port?.name ||
+      initialData.destination_port?.name + ", " + initialData.destination_port?.country?.name ||
       initialData.destination_port
     );
     setPortOfDischarge(pod);
@@ -1496,50 +1520,64 @@ export function PhytoCertificateDocumentForm({
             ROW 10: 4-COLUMN SUMMARY GRID (Canva Image 2)
             FCL QUANTITY | FCL CAPACITY | MT QTY | BAG QTY
           */}
-          <div className="flex flex-col divide-y divide-border">
-            {/* Header Row */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border bg-muted/20">
-              <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                FCL QUANTITY
-              </div>
-              <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                FCL CAPACITY
-              </div>
-              <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                MT QTY
-              </div>
-              <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-                BAG QTY
-              </div>
-            </div>
+          {(() => {
+            const isVessel = String(initialData?.ship_by || fclType || '').trim().toUpperCase() === 'VESSEL';
+            const gridColsClass = isVessel ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4';
+            return (
+              <div className="flex flex-col divide-y divide-border">
+                {/* Header Row */}
+                <div className={`grid ${gridColsClass} divide-y sm:divide-y-0 sm:divide-x divide-border bg-muted/20`}>
+                  {!isVessel && (
+                    <>
+                      <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
+                        FCL QUANTITY
+                      </div>
+                      <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
+                        FCL CAPACITY
+                      </div>
+                    </>
+                  )}
+                  <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
+                    MT QTY
+                  </div>
+                  <div className="py-2.5 px-2 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
+                    BAG QTY
+                  </div>
+                </div>
 
-            {/* Values Row */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
-              <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
-                <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
-                  {resolveString(fclQuantity, '-')}
-                </span>
-              </div>
+                {/* Values Row */}
+                <div className={`grid ${gridColsClass} divide-y sm:divide-y-0 sm:divide-x divide-border`}>
+                  {!isVessel && (
+                    <>
+                      <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
+                        <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
+                          {resolveString(fclQuantity, '-')}
+                        </span>
+                      </div>
 
-              <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
-                <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
-                  {resolveString(fclCapacity, '-')}
-                </span>
-              </div>
+                      <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
+                        <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
+                          {resolveString(fclCapacity, '-')}
+                        </span>
+                      </div>
+                    </>
+                  )}
 
-              <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
-                <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
-                  {resolveString(mtQty, '-')}
-                </span>
-              </div>
+                  <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
+                    <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
+                      {resolveString(mtQty, '-')}
+                    </span>
+                  </div>
 
-              <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
-                <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
-                  {resolveString(bagQty, '-')}
-                </span>
+                  <div className="p-2.5 sm:p-3 flex items-center justify-center min-w-0">
+                    <span className="font-normal text-[14px] text-foreground text-center tracking-wide select-all">
+                      {resolveString(bagQty, '-')}
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/*
             ROW 11: MARKING BRAND

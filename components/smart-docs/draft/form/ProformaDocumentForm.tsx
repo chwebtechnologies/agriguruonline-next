@@ -4588,7 +4588,7 @@ export function ProformaDocumentForm({
                 {/* Right Sub-Column (Registration / GST Number) */}
                 <div className="sm:col-span-5 p-2 sm:p-2.5 flex flex-col justify-between min-h-[80px]" id="field-gstNumber" data-field="gstNumber">
                   <label className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5 leading-tight">
-                    REGISTRATION NO / GST:
+                    CERTIFICATE NAME & NUMBER:
                   </label>
                   <DocUnderlineInput
                     ref={gstInputRef}
@@ -4875,7 +4875,7 @@ export function ProformaDocumentForm({
               <thead>
                 <tr className="border-b border-border bg-muted/20 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
                   <th className="py-2.5 px-3 border-r border-border w-[15%] text-left">
-                    COUNT / VESSEL
+                    CONTAINER  / VESSEL
                   </th>
                   <th className="py-2.5 px-3 border-r border-border w-[43%] text-left">
                     DESCRIPTIONS OF GOODS AND SERVICES

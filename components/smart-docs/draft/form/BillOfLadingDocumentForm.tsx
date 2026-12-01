@@ -1713,6 +1713,68 @@ export default function BillOfLadingDocumentForm({
   const freeDays = safeString(initialData?.free_days || initialData?.pod_free_days);
   const emptyBags = safeString(initialData?.empty_bags || initialData?.empty_bags_percentage);
 
+  const transitClause = useMemo(() => {
+    const data = initialData;
+    if (!data || typeof data !== 'object') return '';
+
+    const clauseVal =
+      data.transit_clause_value ??
+      data.transitClauseValue ??
+      data.transit_clause_val ??
+      data.contract?.transit_clause_value ??
+      data.shipment_instruction?.transit_clause_value ??
+      data.confirmation?.transit_clause_value;
+
+    let countryName = '';
+    const countryObj =
+      data.transit_clause_country ??
+      data.transitClauseCountry ??
+      data.contract?.transit_clause_country ??
+      data.shipment_instruction?.transit_clause_country ??
+      data.confirmation?.transit_clause_country;
+
+    if (countryObj) {
+      if (typeof countryObj === 'object') {
+        countryName = safeString(
+          countryObj.name || countryObj.country_name || countryObj.label || countryObj.title,
+          ''
+        );
+      } else if (typeof countryObj === 'string' && countryObj.trim() && !/^\d+$/.test(countryObj.trim())) {
+        countryName = countryObj.trim();
+      }
+    }
+
+    if (clauseVal) {
+      const trimmedClause = String(clauseVal).trim();
+      if (trimmedClause && !/^(no|false|0|none|-|null|undefined)$/i.test(trimmedClause)) {
+        return countryName ? `${trimmedClause} (${countryName})` : trimmedClause;
+      }
+    }
+
+    const rawClause = data.transit_clause ?? data.transit_clause_allowed ?? data.transitClause;
+    if (typeof rawClause === 'string') {
+      const trimmed = rawClause.trim();
+      if (trimmed && !/^(no|false|0|none|-|null|undefined)$/i.test(trimmed)) {
+        if (countryName && !trimmed.toLowerCase().includes(countryName.toLowerCase())) {
+          return `${trimmed} (${countryName})`;
+        }
+        return trimmed;
+      }
+    } else if (typeof rawClause === 'object' && rawClause !== null) {
+      const cand = rawClause.text || rawClause.clause || rawClause.name || rawClause.title || rawClause.value;
+      if (cand) {
+        const trimmed = String(cand).trim();
+        if (trimmed && !/^(no|false|0|none|-|null|undefined)$/i.test(trimmed)) {
+          return countryName && !trimmed.toLowerCase().includes(countryName.toLowerCase())
+            ? `${trimmed} (${countryName})`
+            : trimmed;
+        }
+      }
+    }
+
+    return '';
+  }, [initialData]);
+
   // Live Totals calculation for Container Table (uses integer milli-kg to avoid floating-point drift)
   const tableTotals = useMemo(() => {
     let totalBags = 0;
@@ -2580,7 +2642,7 @@ export default function BillOfLadingDocumentForm({
                 {/* VOYAGE NO */}
                 <div className="p-2.5 sm:p-3 flex flex-col justify-center min-h-[64px]" id="field-voyage_no" data-field="voyage_no">
                   <div className="font-bold text-muted-foreground/85 uppercase text-[13px] sm:text-[14px] tracking-wider px-0.5 mb-1">
-                    VOYAGE NO
+                    {isVesselShipment ? 'IMO NUMBER' : 'VOYAGE NO'}
                   </div>
                   <DocUnderlineInput
                     value={voyageNo}
@@ -2604,7 +2666,7 @@ export default function BillOfLadingDocumentForm({
                 {/* SHIPPING LINE */}
                 <div className="p-2.5 sm:p-3 flex flex-col justify-center min-h-[64px]" id="field-shipping_line" data-field="shipping_line">
                   <div className="font-bold text-muted-foreground/85 uppercase text-[13px] sm:text-[14px] tracking-wider px-0.5 mb-1">
-                    SHIPPING LINE
+                    {isVesselShipment ? 'CHARTER / OWNER NAME' : 'SHIPPING LINE'}
                   </div>
                   <DocUnderlineInput
                     value={shippingLine}
@@ -3178,6 +3240,12 @@ export default function BillOfLadingDocumentForm({
                   <div>
                     <span className="font-bold text-muted-foreground/85 uppercase tracking-wider">EMPTY BAGS: </span>
                     <span className="font-medium text-foreground">{emptyBags}</span>
+                  </div>
+                ) : null}
+                {transitClause ? (
+                  <div>
+                    <span className="font-bold text-muted-foreground/85 uppercase tracking-wider">TRANSIT CLAUSE: </span>
+                    <span className="font-medium text-foreground">{transitClause}</span>
                   </div>
                 ) : null}
 
