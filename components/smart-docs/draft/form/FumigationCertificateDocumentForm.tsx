@@ -234,6 +234,31 @@ function formatFclType(val: any): string {
 }
 
 /**
+ * Format date to YYYY-MM-DD (stripping any time component).
+ */
+function formatDateYyyyMmDd(raw: any): string {
+  if (!raw) return '-';
+  const str = String(raw).trim();
+  if (!str) return '-';
+  const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  }
+  const dmyMatch = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (dmyMatch) {
+    return `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
+  }
+  const d = new Date(str);
+  if (!isNaN(d.getTime())) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+  return str;
+}
+
+/**
  * Resolves transit clause value. Formats as:
  * "{transit_clause_value} ({transit_clause_country.name})" (e.g. "TEST CLAUSE (India)")
  * or fallback to any direct transit clause string.
@@ -1622,7 +1647,7 @@ export function FumigationCertificateDocumentForm({
             </div>
             <div className="flex-1 p-2.5 sm:p-3 flex items-center min-w-0">
               <span className="font-normal text-[14px] text-foreground tracking-wide select-all">
-                {resolveString(invoiceDate, '-')}
+                {formatDateYyyyMmDd(invoiceDate)}
               </span>
             </div>
           </div>
