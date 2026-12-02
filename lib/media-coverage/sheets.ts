@@ -19,11 +19,26 @@ async function fetchGoogle(stage: string, url: string | URL, options: RequestIni
   }
 }
 
+function normalizePrivateKey(value: string): string {
+  const pem = value.trim()
+    .replace(/^(['"])([\s\S]*)\1$/, '$2')
+    .replace(/\\+r\\+n|\\+n/g, '\n')
+    .trim();
+
+  // Rebuild the PEM line breaks when a deployment flattens the value to one line.
+  const match = /^(-----BEGIN (PRIVATE KEY|RSA PRIVATE KEY)-----)([\sA-Za-z0-9+/=]+)(-----END \2-----)$/.exec(pem);
+  if (!match) return pem;
+
+  const [, header, , body, footer] = match;
+  const lines = body.replace(/\s/g, '').match(/.{1,64}/g) ?? [];
+  return [header, ...lines, footer, ''].join('\n');
+}
+
 async function requestAccessToken(signal: AbortSignal): Promise<string> {
   const email = process.env.MEDIA_COVERAGE_GOOGLE_CLIENT_EMAIL?.trim();
-  const privateKey = process.env.MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY?.replace(/\\n/g, '\n').trim();
+  const privateKey = process.env.MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY;
   if (!email) throw new MediaCoverageError('MEDIA_COVERAGE_GOOGLE_CLIENT_EMAIL is missing.');
-  if (!privateKey) throw new MediaCoverageError('MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY is missing.');
+  if (!privateKey?.trim()) throw new MediaCoverageError('MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY is missing.');
 
   const now = Math.floor(Date.now() / 1000);
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -36,7 +51,7 @@ async function requestAccessToken(signal: AbortSignal): Promise<string> {
   })}`;
   let signature: string;
   try {
-    signature = createSign('RSA-SHA256').update(claims).sign(privateKey, 'base64url');
+    signature = createSign('RSA-SHA256').update(claims).sign(normalizePrivateKey(privateKey), 'base64url');
   } catch {
     throw new MediaCoverageError('Could not sign with MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY. Check the service account PEM and line breaks.');
   }

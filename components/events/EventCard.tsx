@@ -3,6 +3,7 @@ import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import { ShareButton } from '@/components/ui/ShareButton'
 import type { EventItem } from '@/types/events'
 import { getAssetsUrl } from '@/lib/api-utils';
+import { getSafeLanguage } from '@/lib/seo'
 
 interface EventCardProps {
   event: EventItem
@@ -21,17 +22,13 @@ export default function EventCard({ event, lang, dict = {}, priority = false }: 
   const title = translation?.title || event.title
   const location = translation?.location || event.location
 
-  const startDate = new Intl.DateTimeFormat(lang, {
+  const formatter = new Intl.DateTimeFormat(getSafeLanguage(lang), {
     year: 'numeric',
     month: 'short',
     day: 'numeric'
-  }).format(new Date(event.start_date))
-  
-  const endDate = new Intl.DateTimeFormat(lang, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  }).format(new Date(event.end_date))
+  })
+  const startDate = formatter.format(new Date(event.start_date))
+  const endDate = formatter.format(new Date(event.end_date))
 
   const dateDisplay = startDate === endDate ? startDate : `${startDate} - ${endDate}`
 
