@@ -1654,7 +1654,7 @@ export default function SellerManageModal({
             {/* Row 7: Authority Signature Box */}
             <div className="flex flex-col gap-1.5">
               <div className="h-3.5 w-32 bg-muted/70 rounded" />
-              <div className="w-full h-36 bg-muted/40 rounded-lg border border-border" />
+              <div className="w-full max-w-sm h-40 sm:h-48 bg-muted/40 rounded-lg border border-border" />
             </div>
           </div>
         ) : (
@@ -2025,7 +2025,7 @@ export default function SellerManageModal({
                   )}
                 </div>
 
-                {/* Row 7: Authority Signature (Full width flush alignment with form) */}
+                {/* Row 7: Authority Signature */}
                 <div className="flex flex-col gap-1.5">
                   <label className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center justify-between">
                     <span>Authority Signature</span>
@@ -2043,7 +2043,8 @@ export default function SellerManageModal({
                         clearFieldError('authorised_signature', 'authority_signature', 'signature');
                       }}
                       hideTitleFields={true}
-                      className="!p-0 w-full"
+                      trimSignatureExport
+                      className="!p-0 max-w-sm"
                     />
                   </div>
                   {(errors.authorised_signature || errors.authority_signature || errors.signature) && (

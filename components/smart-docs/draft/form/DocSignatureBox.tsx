@@ -26,10 +26,36 @@ export interface DocSignatureBoxProps {
   clearButtonLabel?: string;
   error?: string | null;
   hideTitleFields?: boolean;
+  trimSignatureExport?: boolean;
 }
 
 // Standard professional trade blue ink color
 const STANDARD_PEN_COLOR = '#0284c7';
+
+function getSignatureBounds(canvas: HTMLCanvasElement) {
+  const { width, height } = canvas;
+  const context = canvas.getContext('2d');
+  if (!context) return { x: 0, y: 0, width, height };
+
+  const { data } = context.getImageData(0, 0, width, height);
+  let left = width;
+  let top = height;
+  let right = -1;
+  let bottom = -1;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3] === 0) continue;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = y;
+    }
+  }
+
+  if (right < 0) return { x: 0, y: 0, width, height };
+  return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
 
 /**
  * Optimizes an image/canvas to a lightweight compressed Data URL (JPEG/PNG)
@@ -39,12 +65,14 @@ const STANDARD_PEN_COLOR = '#0284c7';
 function compressSignatureCanvas(
   sourceCanvas: HTMLCanvasElement,
   maxDimension: number = 480,
-  quality: number = 0.75
+  quality: number = 0.75,
+  trimEmptySpace = false,
 ): string {
   try {
-    const origW = sourceCanvas.width;
-    const origH = sourceCanvas.height;
-    if (origW === 0 || origH === 0) return '';
+    if (sourceCanvas.width === 0 || sourceCanvas.height === 0) return '';
+    const { x, y, width: origW, height: origH } = trimEmptySpace
+      ? getSignatureBounds(sourceCanvas)
+      : { x: 0, y: 0, width: sourceCanvas.width, height: sourceCanvas.height };
 
     let targetW = origW;
     let targetH = origH;
@@ -70,7 +98,7 @@ function compressSignatureCanvas(
     // Keep transparent background for signatures, draw scaled content
     octx.imageSmoothingEnabled = true;
     octx.imageSmoothingQuality = 'medium';
-    octx.drawImage(sourceCanvas, 0, 0, targetW, targetH);
+    octx.drawImage(sourceCanvas, x, y, origW, origH, 0, 0, targetW, targetH);
 
     // PNG with transparent background
     const dataUrl = offscreen.toDataURL('image/png');
@@ -186,6 +214,7 @@ export function DocSignatureBox({
   className = '',
   error = null,
   hideTitleFields = false,
+  trimSignatureExport = false,
 }: DocSignatureBoxProps) {
   const titleInputRef = useRef<HTMLInputElement>(null);
   const authTitleInputRef = useRef<HTMLInputElement>(null);
@@ -290,7 +319,7 @@ export function DocSignatureBox({
     // Compressed to max 480px width/height to strictly avoid HTTP 413 "Entity Too Large"
     if (strokesRef.current.length > 0) {
       try {
-        const dataUrl = compressSignatureCanvas(canvas, 480, 0.75);
+        const dataUrl = compressSignatureCanvas(canvas, 480, 0.75, trimSignatureExport);
         if (dataUrl) {
           lastExportedUrlRef.current = dataUrl;
           onSignatureChangeRef.current(dataUrl);
@@ -320,7 +349,7 @@ export function DocSignatureBox({
     // Completely empty
     lastExportedUrlRef.current = '';
     onSignatureChangeRef.current('');
-  }, [uploadedStampSrc, serverImageUrl]);
+  }, [uploadedStampSrc, serverImageUrl, trimSignatureExport]);
 
   // Load a base image (data URL or external URL) into baseImageObjRef
   const loadBaseImage = useCallback(

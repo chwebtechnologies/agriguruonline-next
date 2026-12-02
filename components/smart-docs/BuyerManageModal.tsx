@@ -2460,7 +2460,8 @@ export default function BuyerManageModal({
                         clearFieldError('authorised_signature', 'authority_signature', 'signature');
                       }}
                       hideTitleFields={true}
-                      className="!p-0 w-full"
+                      trimSignatureExport
+                      className="!p-0 max-w-sm"
                     />
                   </div>
                   {(errors.authorised_signature || errors.authority_signature || errors.signature) && (
