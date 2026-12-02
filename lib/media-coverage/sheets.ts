@@ -5,13 +5,25 @@ const SHEETS_URL = 'https://sheets.googleapis.com/v4/spreadsheets';
 const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 const SHEET_READ_TIMEOUT_MS = 3500;
 
+export class MediaCoverageError extends Error {}
+
 let accessToken: { value: string; expiresAt: number } | undefined;
 let refresh: Promise<string> | undefined;
+
+async function fetchGoogle(stage: string, url: string | URL, options: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, options);
+  } catch {
+    const reason = options.signal?.aborted ? 'timed out' : 'could not reach Google';
+    throw new MediaCoverageError(`${stage} ${reason}.`);
+  }
+}
 
 async function requestAccessToken(signal: AbortSignal): Promise<string> {
   const email = process.env.MEDIA_COVERAGE_GOOGLE_CLIENT_EMAIL?.trim();
   const privateKey = process.env.MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY?.replace(/\\n/g, '\n').trim();
-  if (!email || !privateKey) throw new Error('Media Coverage Google service account credentials are missing.');
+  if (!email) throw new MediaCoverageError('MEDIA_COVERAGE_GOOGLE_CLIENT_EMAIL is missing.');
+  if (!privateKey) throw new MediaCoverageError('MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY is missing.');
 
   const now = Math.floor(Date.now() / 1000);
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -22,9 +34,14 @@ async function requestAccessToken(signal: AbortSignal): Promise<string> {
     iat: now,
     exp: now + 3600,
   })}`;
-  const signature = createSign('RSA-SHA256').update(claims).sign(privateKey, 'base64url');
+  let signature: string;
+  try {
+    signature = createSign('RSA-SHA256').update(claims).sign(privateKey, 'base64url');
+  } catch {
+    throw new MediaCoverageError('Could not sign with MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY. Check the service account PEM and line breaks.');
+  }
 
-  const response = await fetch(TOKEN_URL, {
+  const response = await fetchGoogle('Google authentication', TOKEN_URL, {
     method: 'POST',
     body: new URLSearchParams({
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -33,11 +50,11 @@ async function requestAccessToken(signal: AbortSignal): Promise<string> {
     cache: 'no-store',
     signal,
   });
-  if (!response.ok) throw new Error(`Media Coverage Google authentication failed (${response.status}).`);
+  if (!response.ok) throw new MediaCoverageError(`Google authentication failed (HTTP ${response.status}).`);
 
   const payload = await response.json() as { access_token?: unknown; expires_in?: unknown };
   if (typeof payload.access_token !== 'string' || typeof payload.expires_in !== 'number') {
-    throw new Error('Media Coverage Google authentication returned an invalid token.');
+    throw new MediaCoverageError('Google authentication returned an invalid token.');
   }
   accessToken = { value: payload.access_token, expiresAt: now + payload.expires_in - 60 };
   return accessToken.value;
@@ -62,19 +79,19 @@ export async function readCoverageRows(id: string, tab: string): Promise<unknown
   const read = (async () => {
     const signal = AbortSignal.timeout(SHEET_READ_TIMEOUT_MS);
     const token = await getAccessToken(signal);
-    const response = await fetch(url, {
+    const response = await fetchGoogle('Google Sheet read', url, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
       signal,
     });
     if (!response.ok) {
       if (response.status === 401 && accessToken?.value === token) accessToken = undefined;
-      throw new Error(`Media Coverage sheet read failed (${response.status}).`);
+      throw new MediaCoverageError(`Google Sheet read failed (HTTP ${response.status}).`);
     }
 
     const { values = [] } = await response.json() as { values?: unknown[][] };
     if (!Array.isArray(values) || values.some((row) => !Array.isArray(row))) {
-      throw new Error('Media Coverage sheet returned invalid rows.');
+      throw new MediaCoverageError('Google Sheet returned invalid rows.');
     }
     return values;
   })();

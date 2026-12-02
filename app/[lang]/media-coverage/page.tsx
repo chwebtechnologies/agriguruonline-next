@@ -3,6 +3,7 @@ import { connection } from 'next/server';
 import CoverageThumbnail from './CoverageThumbnail';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { getMediaEntries, thumbnailId, type MediaEntry } from '@/lib/media-coverage/entries';
+import { MediaCoverageError } from '@/lib/media-coverage/sheets';
 import { isVerticalVideoUrl, youtubeVideoId } from '@/lib/media-coverage/urls';
 import { getAlternates, getRobotsMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
 
@@ -129,7 +130,9 @@ export default async function MediaCoveragePage({ params }: Props) {
   const lang = getSafeLanguage(rawLang);
   await connection();
   const entries = await getMediaEntries().catch((error: unknown) => {
-    console.error('Unable to load media coverage.', error);
+    const reason = error instanceof MediaCoverageError ? error.message : 'Unexpected error loading entries.';
+    // The production compiler strips console calls.
+    process.stderr.write(`[Media Coverage] ${reason}\n`);
     return null;
   });
   const coverage = formatCoverage(entries ?? []);

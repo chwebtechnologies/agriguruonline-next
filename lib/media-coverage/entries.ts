@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { unstable_cache } from 'next/cache';
-import { readCoverageRows } from './sheets';
+import { MediaCoverageError, readCoverageRows } from './sheets';
 import { publicHttpsUrl } from './urls';
 
 export type MediaEntry = {
@@ -39,7 +39,7 @@ function parseCoverageRows(values: unknown[][]): MediaEntry[] {
   const [headers = [], ...rows] = values;
   const columns = new Map(headers.map((header, index) => [String(header).trim().toLowerCase(), index]));
   if (!columns.has('url') || !columns.has('published')) {
-    throw new Error('Media Coverage sheet needs URL and Published column headers.');
+    throw new MediaCoverageError('Google Sheet needs URL and Published column headers.');
   }
 
   return normalizeEntries(rows.flatMap((row): MediaEntry[] => {
@@ -78,7 +78,7 @@ const readCachedEntries = unstable_cache(
 
 export async function getMediaEntries(): Promise<MediaEntry[]> {
   const id = process.env.MEDIA_COVERAGE_SHEET_ID?.trim();
-  if (!id) throw new Error('Media Coverage sheet ID is missing.');
+  if (!id) throw new MediaCoverageError('MEDIA_COVERAGE_SHEET_ID is missing.');
   const tab = process.env.MEDIA_COVERAGE_SHEET_TAB?.trim() || 'Media Coverage';
   return readCachedEntries(id, tab);
 }
