@@ -1964,7 +1964,7 @@ export default function BillOfLadingDocumentForm({
       }
     };
 
-    if (!blNo.trim()) fieldErrors.bl_number = 'BL number is required';
+    if (!blNo.trim()) fieldErrors.bl_no = 'BL number is required';
     if (sailingDate && arrivalDate && arrivalDate <= sailingDate) {
       fieldErrors.arrival_date = 'Arrival date must be after sailing date';
     }
@@ -1984,13 +1984,12 @@ export default function BillOfLadingDocumentForm({
 
     if (submit) {
       if (!vesselName.trim()) fieldErrors.vessel_name = 'Vessel name is required';
-      if (!voyageNo.trim()) fieldErrors.voyage_number = 'Voyage number is required';
+      if (!voyageNo.trim()) fieldErrors.voyage_no = 'Voyage number is required';
       if (!shippingLine.trim()) fieldErrors.shipping_line = 'Shipping line is required';
       if (!sailingDate) fieldErrors.sailing_date = 'Sailing date is required';
       if (!arrivalDate) fieldErrors.arrival_date = 'Arrival date is required';
-      if (!bookingNo.trim()) fieldErrors.booking_number = 'Booking number is required';
       if (!sbNo.trim()) fieldErrors.sb_no = 'Shipping bill number is required';
-      if (isAnyLoadingPort && !portOfLoading) fieldErrors.loading_port_id = 'Loading port is required';
+      if (isAnyLoadingPort && !portOfLoading) fieldErrors.port_of_loading = 'Loading port is required';
       if (!isVesselShipment && getFilledContainerRows().length === 0) {
         fieldErrors.containers = 'At least one container number is required';
       }
