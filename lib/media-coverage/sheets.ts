@@ -1,4 +1,4 @@
-import { createSign } from 'node:crypto';
+import { createPrivateKey, createSign } from 'node:crypto';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const SHEETS_URL = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -34,11 +34,35 @@ function normalizePrivateKey(value: string): string {
   return [header, ...lines, footer, ''].join('\n');
 }
 
-async function requestAccessToken(signal: AbortSignal): Promise<string> {
+function getGoogleCredentials() {
+  const encoded = process.env.MEDIA_COVERAGE_GOOGLE_CREDENTIALS_BASE64?.trim();
+  if (encoded) {
+    const source = 'MEDIA_COVERAGE_GOOGLE_CREDENTIALS_BASE64';
+    try {
+      const bytes = Buffer.from(encoded, 'base64');
+      if (bytes.toString('base64') !== encoded) throw new Error('Invalid Base64.');
+      const account = JSON.parse(bytes.toString('utf8')) as {
+        client_email?: unknown;
+        private_key?: unknown;
+      } | null;
+      const email = typeof account?.client_email === 'string' ? account.client_email.trim() : '';
+      const privateKey = typeof account?.private_key === 'string' ? account.private_key.trim() : '';
+      if (email && privateKey) return { email, privateKey, source };
+    } catch {
+      // Parsing errors may contain part of the input. Report the configuration error below.
+    }
+    throw new MediaCoverageError(`${source} must contain Base64-encoded Google service account JSON with client_email and private_key.`);
+  }
+
   const email = process.env.MEDIA_COVERAGE_GOOGLE_CLIENT_EMAIL?.trim();
   const privateKey = process.env.MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY;
   if (!email) throw new MediaCoverageError('MEDIA_COVERAGE_GOOGLE_CLIENT_EMAIL is missing.');
   if (!privateKey?.trim()) throw new MediaCoverageError('MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY is missing.');
+  return { email, privateKey, source: 'MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY' };
+}
+
+async function requestAccessToken(signal: AbortSignal): Promise<string> {
+  const { email, privateKey, source } = getGoogleCredentials();
 
   const now = Math.floor(Date.now() / 1000);
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -51,9 +75,11 @@ async function requestAccessToken(signal: AbortSignal): Promise<string> {
   })}`;
   let signature: string;
   try {
-    signature = createSign('RSA-SHA256').update(claims).sign(normalizePrivateKey(privateKey), 'base64url');
+    const signingKey = createPrivateKey(normalizePrivateKey(privateKey));
+    if (signingKey.asymmetricKeyType !== 'rsa') throw new Error('Expected an RSA private key.');
+    signature = createSign('RSA-SHA256').update(claims).sign(signingKey, 'base64url');
   } catch {
-    throw new MediaCoverageError('Could not sign with MEDIA_COVERAGE_GOOGLE_PRIVATE_KEY. Check the service account PEM and line breaks.');
+    throw new MediaCoverageError(`Could not sign with ${source}. Use the complete RSA private_key from the Google service account JSON.`);
   }
 
   const response = await fetchGoogle('Google authentication', TOKEN_URL, {
