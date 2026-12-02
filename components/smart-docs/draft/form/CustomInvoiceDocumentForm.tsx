@@ -2467,7 +2467,7 @@ export function CustomInvoiceDocumentForm({
           {/* LEFT 5 COLUMNS: EXPORTER / SELLER & CONSIGNEE / BUYER STACKED */}
           <div className="md:col-span-5 flex flex-col divide-y divide-border">
             {/* EXPORTER / SELLER (DISPLAY ONLY) - User requirement: only seller_details.instruction */}
-            <div className="p-3 sm:p-4 flex flex-col gap-1.5 justify-start bg-card flex-1 min-h-[140px]">
+            <div className="p-3 sm:p-4 flex flex-col gap-1.5 justify-start bg-card flex-[1_0_140px] min-h-min">
               <div className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5">
                 EXPORTER / SELLER:
               </div>
@@ -2477,7 +2477,7 @@ export function CustomInvoiceDocumentForm({
             </div>
 
             {/* CONSIGNEE / BUYER (DISPLAY ONLY) - User requirement: consignee_details */}
-            <div className="p-3 sm:p-4 flex flex-col gap-1.5 justify-start bg-card flex-1 min-h-[140px]">
+            <div className="p-3 sm:p-4 flex flex-col gap-1.5 justify-start bg-card flex-[1_0_140px] min-h-min">
               <div className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5">
                 CONSIGNEE / BUYER:
               </div>
@@ -2543,11 +2543,11 @@ export function CustomInvoiceDocumentForm({
               </div>
 
               {/* Right Column (sm:col-span-4): REGISTRATION NUMBER top-aligned with stacked label and wrapped value */}
-              <div className="sm:col-span-4 p-2 sm:p-2.5 flex flex-col items-start justify-start gap-1 min-w-0 overflow-hidden" id="field-registration_number" data-field="registration_number">
+              <div className="sm:col-span-4 p-2 sm:p-2.5 flex flex-col items-start justify-start gap-1 min-w-0" id="field-registration_number" data-field="registration_number">
                 <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider leading-tight px-0.5">
                   CERTIFICATE NAME & NUMBER:
                 </span>
-                <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide break-words break-all leading-relaxed px-0.5">
+                <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide wrap-anywhere leading-relaxed px-0.5">
                   {registrationNumber || '-'}
                 </span>
               </div>
@@ -2558,7 +2558,7 @@ export function CustomInvoiceDocumentForm({
               <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider shrink-0 px-0.5">
                 BUYER&apos;S ORDER NO &amp; DATE:
               </span>
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide truncate px-0.5">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide min-w-0 px-0.5">
                 {buyerOrderNoAndDate}
               </span>
             </div>

@@ -804,7 +804,7 @@ function DraftFormPane({
   if (!active) return null;
 
   return (
-    <div className="flex h-full w-full flex-col" aria-busy={loading} data-active-draft-form="">
+    <div className="flex h-full w-full min-w-0 flex-col wrap-anywhere" aria-busy={loading} data-active-draft-form="">
       {loading && <DocumentDraftSkeleton mode={mode} isFormCardOnly />}
       {onRetry && !loading && (
         <div role="alert" className="flex flex-col items-center gap-3 p-8 text-center">

@@ -2584,7 +2584,7 @@ export default function BillOfLadingDocumentForm({
           {/* LEFT 5 COLUMNS: EXPORTER / SELLER & CONSIGNEE / BUYER STACKED */}
           <div className="md:col-span-5 flex flex-col divide-y divide-border">
             {/* EXPORTER / SELLER (DISPLAY ONLY) - Matches Custom Invoice clean style */}
-            <div className="p-3 sm:p-4 flex flex-col gap-1.5 justify-start bg-card flex-1 min-h-[140px]">
+            <div className="p-3 sm:p-4 flex flex-col gap-1.5 justify-start bg-card flex-[1_0_140px] min-h-min">
               <div className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5">
                 EXPORTER / SELLER:
               </div>
@@ -2594,7 +2594,7 @@ export default function BillOfLadingDocumentForm({
             </div>
 
             {/* CONSIGNEE / BUYER (DISPLAY ONLY) - Matches Custom Invoice clean style */}
-            <div className="p-3 sm:p-4 flex flex-col gap-1.5 justify-start bg-card flex-1 min-h-[140px]">
+            <div className="p-3 sm:p-4 flex flex-col gap-1.5 justify-start bg-card flex-[1_0_140px] min-h-min">
               <div className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5">
                 CONSIGNEE / BUYER:
               </div>

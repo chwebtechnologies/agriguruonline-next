@@ -2742,7 +2742,7 @@ export function CommercialInvoiceDocumentForm({
             <div className="w-full md:w-[37%] shrink-0 flex flex-col divide-y divide-border">
               {/* EXPORTER / SELLER (Display Only) */}
               <div
-                className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-1 min-h-[140px] justify-start bg-card"
+                className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-[1_0_140px] min-h-min justify-start bg-card"
                 id="field-sellerId"
                 data-field="sellerId"
               >
@@ -2756,7 +2756,7 @@ export function CommercialInvoiceDocumentForm({
 
               {/* CONSIGNEE / BUYER (Display Only) */}
               <div
-                className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-1 min-h-[140px] justify-start bg-card"
+                className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-[1_0_140px] min-h-min justify-start bg-card"
                 id="field-buyerId"
                 data-field="buyerId"
               >
@@ -2843,14 +2843,14 @@ export function CommercialInvoiceDocumentForm({
 
                 {/* Right Sub-Column: REGISTRATION NO (Display Only - Top Aligned) */}
                 <div
-                  className="sm:col-span-5 p-2 sm:p-2.5 flex flex-col items-start justify-start gap-1 min-h-[84px] min-w-0 overflow-hidden"
+                  className="sm:col-span-5 p-2 sm:p-2.5 flex flex-col items-start justify-start gap-1 min-h-[84px] min-w-0"
                   id="field-gstNumber"
                   data-field="gstNumber"
                 >
                   <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5 leading-tight">
                     CERTIFICATE NAME & NUMBER:
                   </span>
-                  <div className="text-[13px] sm:text-[14px] font-semibold text-foreground tracking-wide whitespace-pre-line break-words leading-relaxed px-0.5 select-all">
+                  <div className="text-[13px] sm:text-[14px] font-semibold text-foreground tracking-wide whitespace-pre-line wrap-anywhere leading-relaxed px-0.5 select-all">
                     {displayGstValue || '-'}
                   </div>
                 </div>

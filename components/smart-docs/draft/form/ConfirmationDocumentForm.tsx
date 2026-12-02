@@ -1261,7 +1261,7 @@ export function ConfirmationDocumentForm({
   const [confirmationNumber, setConfirmationNumber] = useState<string>(() =>
     toCleanLabel(initialData?.confirmationNumber || initialData?.confirmation_number) || ''
   );
-  const confirmationInputRef = useRef<HTMLInputElement>(null);
+  const confirmationInputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const [confirmationDate, setConfirmationDate] = useState<string>(() => {
     const raw = toCleanLabel(initialData?.confirmationDate || initialData?.confirmation_date);
     return raw && raw.includes('T') ? raw.split('T')[0] : raw;
@@ -5052,7 +5052,7 @@ export function ConfirmationDocumentForm({
                   {dict?.smart_docs?.confirmation_form?.hsn_code || 'HSN CODE'}
                 </span>
                 <span
-                  className="text-[14px] font-semibold text-foreground truncate min-w-0 mt-0.5 leading-snug"
+                  className="text-[14px] font-semibold text-foreground min-w-0 mt-0.5 leading-snug"
                   title={normalizeHsnString(hsnCode) || '-'}
                 >
                   {isLoadingProductDetails && !hsnCode ? (
@@ -5077,7 +5077,7 @@ export function ConfirmationDocumentForm({
                   {dict?.smart_docs?.confirmation_form?.country || 'COUNTRY'}
                 </span>
                 <span
-                  className="text-[14px] font-semibold text-foreground truncate min-w-0 mt-0.5 leading-snug"
+                  className="text-[14px] font-semibold text-foreground min-w-0 mt-0.5 leading-snug"
                   title={normalizeCountryString(productCountry) || '-'}
                 >
                   {isLoadingProductDetails && !productCountry ? (

@@ -1,6 +1,7 @@
 'use client';
 
 import { useDraftChanges } from './useDraftChanges';
+import { formatFclTypeDisplay } from '../shipment-details';
 import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import DocToggle from './DocToggle';
 import DocTitleInput from './DocTitleInput';
@@ -4231,9 +4232,8 @@ export function ShipmentInstructionDocumentForm({
                   PACKING TYPE: {packingDescription}
                 </div>
 
-                {/* Line 4: FCL TYPE: 20 FT FCL (STATIC) */}
                 <div className="text-[14px] font-semibold text-foreground tracking-wide mt-2">
-                  FCL TYPE: {fclType}
+                  FCL TYPE: {formatFclTypeDisplay(fclType)}
                 </div>
               </div>
 

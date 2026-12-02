@@ -461,7 +461,7 @@ export function DocUnderlineSelect({
 
           return (
             <span
-              className={`truncate flex-1 text-[14px] font-sans ${alignClass} ${
+              className={`min-w-0 flex-1 whitespace-normal wrap-anywhere text-[14px] font-sans ${alignClass} ${
                 error
                   ? 'font-semibold text-brand-red'
                   : isSelectedOrHasDisplayValue

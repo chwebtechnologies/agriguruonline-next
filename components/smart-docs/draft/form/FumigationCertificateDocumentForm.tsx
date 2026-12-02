@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
 import DocCocFields from './DocCocFields';
 import type { CocFields } from '../coc-fields';
+import { formatFclTypeDisplay } from '../shipment-details';
 import DocTitleInput from './DocTitleInput';
 import DocToggle from './DocToggle';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
@@ -201,39 +202,6 @@ function resolveString(val: any, fallback = ''): string {
     return fallback;
   }
   return String(val);
-}
-
-/**
- * Formats FCL type to display with FCL at the end (e.g. FCL_20_FT -> 20 FT FCL, FCL_40_FT -> 40 FT FCL, VESSEL -> VESSEL).
- */
-function formatFclType(val: any): string {
-  const str = resolveString(val);
-  if (!str || str === '-') return '-';
-  const clean = str.replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
-  if (
-    clean === 'FCL 20 FT' ||
-    clean === '20 FT FCL' ||
-    clean === 'FCL 20FT' ||
-    clean === '20FT FCL' ||
-    clean === '20 FT' ||
-    clean === '20FT'
-  ) {
-    return '20 FT FCL';
-  }
-  if (
-    clean === 'FCL 40 FT' ||
-    clean === '40 FT FCL' ||
-    clean === 'FCL 40FT' ||
-    clean === '40FT FCL' ||
-    clean === '40 FT' ||
-    clean === '40FT'
-  ) {
-    return '40 FT FCL';
-  }
-  if (clean === 'VESSEL') {
-    return 'VESSEL';
-  }
-  return clean;
 }
 
 /**
@@ -1377,7 +1345,7 @@ export function FumigationCertificateDocumentForm({
           <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-border">
             {/* EXPORTER (SELLER) */}
             <div
-              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-1 min-h-[140px] justify-start bg-card"
+              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-[1_0_140px] min-h-min justify-start bg-card"
               id="field-sellerDetails"
               data-field="sellerDetails"
             >
@@ -1393,7 +1361,7 @@ export function FumigationCertificateDocumentForm({
 
             {/* CONSIGNEE DETAILS */}
             <div
-              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-1 min-h-[140px] justify-start bg-card"
+              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-[1_0_140px] min-h-min justify-start bg-card"
               id="field-consigneeDetails"
               data-field="consigneeDetails"
             >
@@ -1504,7 +1472,7 @@ export function FumigationCertificateDocumentForm({
             </div>
             <div className="flex-1 p-2.5 sm:p-3 flex items-center min-w-0">
               <span className="font-normal text-[14px] text-foreground tracking-wide select-all">
-                {formatFclType(fclType)}
+                {formatFclTypeDisplay(fclType)}
               </span>
             </div>
           </div>

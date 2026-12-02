@@ -1406,7 +1406,7 @@ export function CertificateOfOriginDocumentForm({
           <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-border">
             {/* EXPORTER (SELLER) */}
             <div
-              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-1 min-h-[140px] justify-start bg-card"
+              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-[1_0_140px] min-h-min justify-start bg-card"
               id="field-sellerDetails"
               data-field="sellerDetails"
             >
@@ -1422,7 +1422,7 @@ export function CertificateOfOriginDocumentForm({
 
             {/* CONSIGNEE DETAILS */}
             <div
-              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-1 min-h-[140px] justify-start bg-card"
+              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-[1_0_140px] min-h-min justify-start bg-card"
               id="field-consigneeDetails"
               data-field="consigneeDetails"
             >

@@ -59,6 +59,13 @@ export function getShipmentDetails(data?: ShipmentFields | null) {
 
 export type ShipmentDetails = ReturnType<typeof getShipmentDetails>;
 
+export function formatFclTypeDisplay(value: string): string {
+  const text = value.replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+  const containerSize = text.match(/^FCL (20|40) ?FT$/) ?? text.match(/^(20|40) ?FT(?: FCL)?$/);
+  if (containerSize) return `${containerSize[1]} FT FCL`;
+  return text || '-';
+}
+
 export function formatQuantityMt(quantity: string): string {
   if (!quantity) return '';
   return /MTS?$/i.test(quantity) ? quantity : `${quantity} MT`;

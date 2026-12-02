@@ -1388,7 +1388,7 @@ export function WqCertificateDocumentForm({
           <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-border">
             {/* EXPORTER (SELLER) */}
             <div
-              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-1 min-h-[140px] justify-start bg-card"
+              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-[1_0_140px] min-h-min justify-start bg-card"
               id="field-sellerDetails"
               data-field="sellerDetails"
             >
@@ -1404,7 +1404,7 @@ export function WqCertificateDocumentForm({
 
             {/* CONSIGNEE DETAILS */}
             <div
-              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-1 min-h-[140px] justify-start bg-card"
+              className="p-2.5 sm:p-3 flex flex-col gap-1.5 flex-[1_0_140px] min-h-min justify-start bg-card"
               id="field-consigneeDetails"
               data-field="consigneeDetails"
             >
@@ -1812,10 +1812,10 @@ export function WqCertificateDocumentForm({
                   <div className="px-1 sm:px-2 flex items-center justify-center text-muted-foreground font-medium select-all">
                     {index + 1}
                   </div>
-                  <div className="px-1 sm:px-2 flex items-center justify-center uppercase select-all truncate">
+                  <div className="px-1 sm:px-2 flex items-center justify-center uppercase select-all">
                     {container.containerNumber || '-'}
                   </div>
-                  <div className="px-1 sm:px-2 flex items-center justify-center uppercase select-all truncate">
+                  <div className="px-1 sm:px-2 flex items-center justify-center uppercase select-all">
                     {container.sealNumber || '-'}
                   </div>
                   <div className="px-1 sm:px-2 flex items-center justify-center select-all">

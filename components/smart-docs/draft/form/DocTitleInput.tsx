@@ -40,7 +40,7 @@ export interface DocTitleInputProps {
  * - Clean focus/active states with pencil edit trigger
  * - Full light/dark mode theme compliance
  */
-export const DocTitleInput = forwardRef<HTMLInputElement, DocTitleInputProps>(
+export const DocTitleInput = forwardRef<HTMLTextAreaElement, DocTitleInputProps>(
   function DocTitleInput(
     {
       value,
@@ -58,14 +58,13 @@ export const DocTitleInput = forwardRef<HTMLInputElement, DocTitleInputProps>(
     },
     forwardedRef
   ) {
-    const localInputRef = useRef<HTMLInputElement>(null);
+    const localInputRef = useRef<HTMLTextAreaElement>(null);
 
-    useImperativeHandle(forwardedRef, () => localInputRef.current as HTMLInputElement);
+    useImperativeHandle(forwardedRef, () => localInputRef.current as HTMLTextAreaElement);
 
     const isEditable = !disabled && !readOnly;
     const displayValue = value ?? '';
-    // Sizer text: ensures the container is always exactly as wide as the text + breathing room
-    const sizerText = (displayValue || placeholder || 'DOCUMENT TITLE') + '\u00A0\u00A0';
+    const titleStyle = `min-w-0 w-full px-2 py-0.5 text-xs sm:text-sm md:text-[15px] font-bold tracking-wider text-center whitespace-pre-wrap wrap-anywhere ${uppercase ? 'uppercase' : ''}`;
 
     const handleFocusInput = () => {
       if (!isEditable) return;
@@ -78,52 +77,51 @@ export const DocTitleInput = forwardRef<HTMLInputElement, DocTitleInputProps>(
 
     return (
       <div
-        className={`flex flex-col items-center justify-center group/title flex-1 max-w-xl mx-auto order-last sm:order-none w-full sm:w-auto text-center px-2 ${className}`}
+        className={`flex flex-col items-center justify-center group/title flex-1 min-w-0 max-w-xl mx-auto order-last sm:order-none w-full sm:w-auto text-center px-2 ${className}`}
         id={id}
         data-field={dataField}
       >
         {/* Optional Company/Seller Name (e.g. in Proforma Invoice) */}
         {companyName && (
-          <div className="text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground text-center mb-0.5 truncate max-w-full px-1">
+          <div className="text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground text-center mb-0.5 wrap-anywhere max-w-full px-1">
             {companyName}
           </div>
         )}
 
         {/* Title Content & Underline Group */}
-        <div className="inline-flex flex-col items-center max-w-full">
+        <div className="inline-flex min-w-[min(180px,100%)] flex-col items-center max-w-full sm:min-w-[min(220px,100%)]">
           {/* Top Row: Editable Input + Edit Pen */}
-          <div className="inline-flex items-center justify-center gap-1.5 max-w-full">
+          <div className="inline-flex min-w-[min(166px,100%)] max-w-full items-center justify-center gap-1.5">
             {/* Auto-sizing Grid: Span measures width, Input fills grid cell */}
-            <div className="inline-grid items-center justify-center relative min-w-[140px] max-w-[calc(100vw-3.5rem)] sm:max-w-xl">
+            <div className="inline-grid min-w-0 grow grid-cols-[minmax(0,1fr)] items-stretch">
               {/* Invisible Sizer */}
               <span
                 aria-hidden="true"
-                className={`invisible col-start-1 row-start-1 px-2 py-0.5 text-xs sm:text-sm md:text-[15px] font-bold ${
-                  uppercase ? 'uppercase' : ''
-                } tracking-wider whitespace-pre pointer-events-none select-none text-center`}
+                className={`invisible col-start-1 row-start-1 pointer-events-none select-none ${titleStyle}`}
               >
-                {sizerText}
+                {displayValue || placeholder || 'DOCUMENT TITLE'}
               </span>
 
               {/* Text Input */}
-              <input
+              <textarea
                 ref={localInputRef}
-                type="text"
+                rows={1}
+                cols={1}
                 maxLength={30}
                 value={displayValue}
-                onChange={(e) => onChange(e.target.value)}
+                onChange={(e) => onChange(e.target.value.replace(/[\r\n]/g, ''))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault();
+                }}
                 disabled={!isEditable}
                 placeholder={placeholder}
                 aria-label={ariaLabel || placeholder || 'Document Title'}
                 style={{
-                  fieldSizing: 'content' as any,
                   outline: 'none',
                   border: 'none',
                   boxShadow: 'none',
                 }}
-                className={`col-start-1 row-start-1 w-full min-w-0 text-xs sm:text-sm md:text-[15px] font-bold ${
-                  uppercase ? 'uppercase' : ''
-                } tracking-wider text-center bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus:bg-transparent rounded-sm px-2 py-0.5 transition-all ${
+                className={`col-start-1 row-start-1 block resize-none bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus:bg-transparent rounded-sm transition-all ${titleStyle} ${
                   isEditable ? 'cursor-text' : 'cursor-default'
                 } ${error ? '!text-brand-red' : 'text-foreground'}`}
               />
@@ -147,7 +145,7 @@ export const DocTitleInput = forwardRef<HTMLInputElement, DocTitleInputProps>(
 
           {/* Dotted Accent Underline: dynamically spans title width with solid transition on focus */}
           <div
-            className={`w-full min-w-[180px] sm:min-w-[220px] border-b-2 ${
+            className={`w-full border-b-2 ${
               error
                 ? 'border-solid !border-brand-red'
                 : 'border-dotted border-primary/70 group-focus-within/title:border-solid group-focus-within/title:border-primary'

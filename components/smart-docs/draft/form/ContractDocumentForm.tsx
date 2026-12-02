@@ -2439,7 +2439,7 @@ export function ContractDocumentForm({
     );
     return cleanBaseContractNumber(raw, hasSplits);
   });
-  const contractInputRef = useRef<HTMLInputElement>(null);
+  const contractInputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const [contractDate, setContractDate] = useState<string>(() => {
     const raw = toCleanLabel(initialData?.contract_date || initialData?.contractDate);
     return raw && raw.includes('T') ? raw.split('T')[0] : raw;
@@ -7285,7 +7285,7 @@ export function ContractDocumentForm({
                 <span className="font-bold text-muted-foreground/85 uppercase text-[10px] sm:text-[11px] tracking-wider leading-tight">
                   HSN CODE
                 </span>
-                <span className="text-[14px] font-semibold text-foreground truncate min-w-0 mt-0.5 leading-snug">
+                <span className="text-[14px] font-semibold text-foreground min-w-0 mt-0.5 leading-snug">
                   {isLoadingProductDetails ? 'Loading...' : normalizeHsnString(hsnCode) || '-'}
                 </span>
               </div>
@@ -7293,7 +7293,7 @@ export function ContractDocumentForm({
                 <span className="font-bold text-muted-foreground/85 uppercase text-[10px] sm:text-[11px] tracking-wider leading-tight">
                   COUNTRY
                 </span>
-                <span className="text-[14px] font-semibold text-foreground truncate min-w-0 mt-0.5 leading-snug">
+                <span className="text-[14px] font-semibold text-foreground min-w-0 mt-0.5 leading-snug">
                   {isLoadingProductDetails ? 'Loading...' : normalizeCountryString(productCountry) || '-'}
                 </span>
               </div>
@@ -7920,7 +7920,7 @@ export function ContractDocumentForm({
                   <div className="flex items-center gap-2 pl-2 sm:border-l border-border/70">
                     <label
                       htmlFor="field-split-count"
-                      className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap"
+                      className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider"
                     >
                       Partial Count
                     </label>
@@ -7967,7 +7967,7 @@ export function ContractDocumentForm({
                           <div className="flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-2.5 rounded-lg border border-border/80 bg-card hover:border-primary/50 transition-all shadow-2xs group focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20 min-h-[58px]">
                             <label
                               htmlFor={`field-split-${index}`}
-                              className="font-bold text-muted-foreground/85 uppercase text-[10px] sm:text-[11px] tracking-wide select-none whitespace-nowrap cursor-pointer text-center"
+                              className="font-bold text-muted-foreground/85 uppercase text-[10px] sm:text-[11px] tracking-wide select-none cursor-pointer text-center"
                               title={`Partial ${splitLetter}`}
                             >
                               {splitLetter}
@@ -8011,11 +8011,11 @@ export function ContractDocumentForm({
                             : `Total: ${partialSum}`
                         }
                       >
-                        <span className="font-bold uppercase text-[10px] sm:text-[11px] tracking-wide select-none whitespace-nowrap text-center">
+                        <span className="font-bold uppercase text-[10px] sm:text-[11px] tracking-wide select-none text-center">
                           Total
                         </span>
                         <div className="w-[52px] sm:w-[60px] mx-auto mt-1 text-center">
-                          <span className="block w-full text-center font-extrabold text-xs sm:text-sm tabular-nums truncate">
+                          <span className="block w-full text-center font-extrabold text-xs sm:text-sm tabular-nums">
                             {partialSum}
                           </span>
                         </div>
@@ -8165,7 +8165,7 @@ export function ContractDocumentForm({
                       <div className="flex items-center gap-1.5 pl-2 border-l border-border/70" data-field="advanceAmount">
                         <label
                           htmlFor="field-advance-amount"
-                          className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap"
+                          className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider"
                         >
                           Advance ({currencySymbol})
                         </label>
@@ -8192,7 +8192,7 @@ export function ContractDocumentForm({
                       {/* Calculated Percentage when Amount is entered */}
                       {effectiveContractTotalValue > 0 && Number(advanceAmount) > 0 && (
                         <div className="flex items-center gap-1.5 pl-2 border-l border-border/70">
-                          <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap">
+                          <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
                             Percentage:
                           </span>
                           <span className="text-[14px] font-bold text-foreground py-0.5">
@@ -8208,7 +8208,7 @@ export function ContractDocumentForm({
                       <div className="flex items-center gap-1.5 pl-2 border-l border-border/70" data-field="advancePercentage">
                         <label
                           htmlFor="field-advance-percent"
-                          className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap"
+                          className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider"
                         >
                           Advance (%)
                         </label>
@@ -8235,14 +8235,14 @@ export function ContractDocumentForm({
 
                       {/* Calculated Amount */}
                       <div className="flex items-center gap-1.5 pl-2 border-l border-border/70">
-                        <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap">
+                        <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
                           Amount ({currencySymbol})
                         </span>
                         <span className="text-[14px] font-bold text-foreground py-0.5">
                           {calculatedAdvanceAmount ? formatNumberWithCommas(calculatedAdvanceAmount) : '-'}
                         </span>
                         {calculatedAdvanceMt && (
-                          <span className="text-[11px] text-muted-foreground font-semibold whitespace-nowrap">
+                          <span className="text-[11px] text-muted-foreground font-semibold">
                             (~{calculatedAdvanceMt} MT)
                           </span>
                         )}
@@ -8351,7 +8351,7 @@ export function ContractDocumentForm({
                       <div className="flex items-center gap-1.5 pl-2 border-l border-border/70" data-field="brokerCommission">
                         <label
                           htmlFor="field-broker-commission"
-                          className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap"
+                          className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider"
                         >
                           Commission {brokerCommissionType === 'PERCENTAGE' ? '(%)' : '(PMT)'}:
                         </label>
@@ -8377,7 +8377,7 @@ export function ContractDocumentForm({
 
                       {/* Broker Commission Calculated Amount Display */}
                       <div className="flex items-center gap-1.5 pl-2 border-l border-border/70">
-                        <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap">
+                        <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
                           Broker Commission:
                         </span>
                         <span className="text-[14px] font-bold text-foreground py-0.5">
@@ -8393,7 +8393,7 @@ export function ContractDocumentForm({
                       <div className="flex items-center gap-1.5 pl-2 border-l border-border/70 flex-1 min-w-[240px]" data-field="brokerName">
                         <label
                           htmlFor="field-broker-name"
-                          className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap"
+                          className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider"
                         >
                           Broker Name:
                         </label>
@@ -8430,7 +8430,7 @@ export function ContractDocumentForm({
             <div className="md:col-span-9 py-2 px-2.5 sm:px-3 flex flex-wrap items-center gap-3 sm:gap-6">
               {/* ECTN Toggle */}
               <div className="flex items-center gap-2 sm:gap-2.5">
-                <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap">
+                <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
                   ECTN
                 </span>
                 <DocSegmentedToggle
@@ -8446,7 +8446,7 @@ export function ContractDocumentForm({
 
               {/* COC Toggle */}
               <div className="flex items-center gap-2 sm:gap-2.5 pl-0 sm:pl-4 border-t sm:border-t-0 sm:border-l border-border/70 pt-2 sm:pt-0">
-                <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap">
+                <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
                   COC
                 </span>
                 <DocSegmentedToggle
@@ -8474,7 +8474,7 @@ export function ContractDocumentForm({
               <div className="flex items-center gap-2 sm:gap-3">
                 <label
                   htmlFor="field-freeDays"
-                  className="w-[105px] sm:w-[120px] shrink-0 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap px-0.5"
+                  className="w-[105px] sm:w-[120px] shrink-0 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5"
                 >
                   FREE DAYS
                 </label>
@@ -8499,7 +8499,7 @@ export function ContractDocumentForm({
               <div className="flex items-center gap-2 sm:gap-3">
                 <label
                   htmlFor="field-emptyBags"
-                  className="w-[105px] sm:w-[120px] shrink-0 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap px-0.5"
+                  className="w-[105px] sm:w-[120px] shrink-0 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5"
                 >
                   EMPTY BAGS
                 </label>
@@ -8524,7 +8524,7 @@ export function ContractDocumentForm({
               <div className="flex items-center gap-2 sm:gap-3">
                 <label
                   htmlFor="field-additionalComment"
-                  className="w-[105px] sm:w-[120px] shrink-0 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider whitespace-nowrap px-0.5"
+                  className="w-[105px] sm:w-[120px] shrink-0 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-0.5"
                 >
                   COMMENT
                 </label>

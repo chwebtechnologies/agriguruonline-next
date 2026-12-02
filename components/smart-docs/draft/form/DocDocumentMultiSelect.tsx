@@ -31,7 +31,7 @@ export function DocDocumentMultiSelect({
 }: DocDocumentMultiSelectProps) {
   const [inputValue, setInputValue] = useState('');
   const [isFocused, setIsFocused] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   // Unified list of all documents (merging any legacy defaultDocuments into value without duplicates)
   const effectiveList: string[] = useMemo(() => {
@@ -131,8 +131,8 @@ export function DocDocumentMultiSelect({
     [disabled, effectiveList, onChange]
   );
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (disabled) return;
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (disabled || e.nativeEvent.isComposing) return;
 
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -147,7 +147,7 @@ export function DocDocumentMultiSelect({
     }
   };
 
-  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = e.clipboardData.getData('text');
     if (pasted && (pasted.includes(',') || pasted.includes(';') || pasted.includes('\n'))) {
       e.preventDefault();
@@ -157,6 +157,7 @@ export function DocDocumentMultiSelect({
   };
 
   const isAddEnabled = !disabled && Boolean(inputValue.trim());
+  const inputStyle = 'col-start-1 row-start-1 min-w-0 w-full whitespace-pre-wrap wrap-anywhere text-[14px] font-medium uppercase tracking-wide';
 
   return (
     <div className="w-full flex flex-col gap-2">
@@ -170,19 +171,26 @@ export function DocDocumentMultiSelect({
             : 'border-primary/70 dark:border-primary/80 hover:border-primary'
         }`}
       >
-        <input
-          ref={inputRef}
-          type="text"
-          value={inputValue}
-          disabled={disabled}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          placeholder={placeholder}
-          className="flex-1 bg-transparent border-none outline-none text-[14px] text-foreground font-medium placeholder:font-normal placeholder:text-muted-foreground/50 uppercase tracking-wide disabled:cursor-not-allowed"
-        />
+        <div className="grid min-w-0 flex-1 grid-cols-1">
+          <span aria-hidden="true" className={`invisible ${inputStyle}`}>
+            {inputValue + '\u200b'}
+          </span>
+          <textarea
+            ref={inputRef}
+            rows={1}
+            cols={1}
+            value={inputValue}
+            disabled={disabled}
+            onFocus={() => setIsFocused(true)}
+            onBlur={() => setIsFocused(false)}
+            onChange={(e) => setInputValue(e.target.value.replace(/[\r\n]/g, ''))}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            className={`block self-stretch resize-none bg-transparent border-none outline-none text-foreground placeholder:font-normal placeholder:text-muted-foreground/50 disabled:cursor-not-allowed ${inputStyle}`}
+          />
+        </div>
 
         <button
           type="button"
@@ -212,7 +220,7 @@ export function DocDocumentMultiSelect({
                 <span className="text-muted-foreground/90 font-bold w-5 shrink-0 text-left">
                   {idx + 1}.
                 </span>
-                <span className="truncate">{doc}</span>
+                <span className="min-w-0 wrap-anywhere">{doc}</span>
               </div>
               {!disabled && (
                 <button

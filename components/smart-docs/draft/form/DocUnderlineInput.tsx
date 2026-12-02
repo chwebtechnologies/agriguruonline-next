@@ -78,12 +78,8 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
     const inputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-    useImperativeHandle(ref, () => {
-      if (multiline) {
-        return textareaRef.current as HTMLTextAreaElement;
-      }
-      return inputRef.current as HTMLInputElement;
-    });
+    const wrapsText = type === 'text' || multiline;
+    useImperativeHandle(ref, () => (wrapsText ? textareaRef.current! : inputRef.current!));
 
     const alignClass =
       align === 'center' ? 'text-center' : align === 'right' ? 'text-right' : 'text-left';
@@ -96,6 +92,7 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
     const effectivePlaceholder = placeholder || (type === 'date' ? 'Select Date' : '');
 
     const [isFocused, setIsFocused] = useState(false);
+    const textStyle = `min-w-0 w-full px-0 py-0.5 text-[14px] font-sans whitespace-pre-wrap wrap-anywhere ${hasValue ? 'font-semibold' : 'font-normal'} ${alignClass} ${multiline ? 'leading-relaxed' : ''} ${inputClassName}`;
 
     // Theme-compliant dotted underline matching AgriGuru brand system
     let borderStyle =
@@ -131,7 +128,7 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
         onIconClick();
       } else if (type === 'date') {
         openCalendarPicker();
-      } else if (multiline) {
+      } else if (wrapsText) {
         textareaRef.current?.focus();
       } else {
         inputRef.current?.focus();
@@ -182,16 +179,16 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
 
     const handleFocus = (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setIsFocused(true);
-      onFocus?.(e as any);
+      onFocus?.(e);
     };
 
     const handleBlur = (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setIsFocused(false);
-      onBlur?.(e as any);
+      onBlur?.(e);
     };
 
     return (
-      <div className={`relative inline-flex flex-col w-full group ${className}`}>
+      <div className={`relative inline-flex flex-col min-w-0 w-full group ${className}`}>
         <div
           onClick={(e) => {
             if (type === 'date' && !disabled && !readOnly) {
@@ -247,54 +244,47 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
             </span>
           )}
 
-          {multiline ? (
-            <textarea
-              ref={textareaRef}
-              id={id}
-              name={name}
-              rows={rows}
-              maxLength={maxLength}
-              value={value ?? ''}
-              onChange={(e) => {
-                const val = typeof maxLength === 'number' && maxLength >= 0
-                  ? e.target.value.slice(0, maxLength)
-                  : e.target.value;
-                onChange?.(val);
-                if (type === 'date') {
-                  const el = e.currentTarget;
-                  requestAnimationFrame(() => {
-                    if (el && el.value !== val) {
-                      el.value = val;
-                    }
-                    // Force a lightweight repaint so browser date segments update immediately on first pick
-                    void el?.offsetWidth;
-                  });
-                }
-              }}
-              placeholder={effectivePlaceholder}
-              disabled={disabled}
-              readOnly={readOnly}
-              tabIndex={tabIndex}
-              autoFocus={autoFocus}
-              onKeyDown={onKeyDown as any}
-              onBlur={handleBlur}
-              onClick={onClick as any}
-              onFocus={handleFocus}
-              aria-label={ariaLabel || effectivePlaceholder}
-              aria-invalid={Boolean(error)}
-              style={{ outline: 'none', boxShadow: 'none' }}
-              className={`w-full bg-transparent px-0 py-0.5 text-[14px] font-sans ${
-                hasValue ? 'font-semibold' : 'font-normal'
-              } ${
-                error
-                  ? 'text-brand-red placeholder:text-transparent'
-                  : 'text-foreground placeholder:text-transparent'
-              } placeholder:text-[14px] placeholder:font-normal ${
-                uppercase ? 'placeholder:uppercase' : ''
-              } border-none outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 resize-y leading-relaxed ${alignClass} ${
-                disabled ? 'cursor-not-allowed text-muted-foreground' : ''
-              } ${inputClassName}`}
-            />
+          {wrapsText ? (
+            <div className="grid min-w-0 flex-1 grid-cols-1">
+              {/* Match the control's text metrics so wrapped lines contribute to the row height. */}
+              <div
+                aria-hidden="true"
+                className={`invisible pointer-events-none col-start-1 row-start-1 ${textStyle}`}
+              >
+                {String(value ?? '') + '\u200b'}
+              </div>
+              <textarea
+                ref={textareaRef}
+                id={id}
+                name={name}
+                rows={multiline ? rows : 1}
+                cols={1}
+                maxLength={maxLength}
+                value={value ?? ''}
+                onChange={(e) => {
+                  const text = multiline ? e.target.value : e.target.value.replace(/[\r\n]/g, '');
+                  onChange?.(text);
+                }}
+                placeholder={effectivePlaceholder}
+                disabled={disabled}
+                readOnly={readOnly}
+                tabIndex={tabIndex}
+                autoFocus={autoFocus}
+                onKeyDown={(e) => {
+                  if (!multiline && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                  }
+                  onKeyDown?.(e);
+                }}
+                onBlur={handleBlur}
+                onClick={onClick}
+                onFocus={handleFocus}
+                aria-label={ariaLabel || effectivePlaceholder}
+                aria-invalid={Boolean(error)}
+                style={{ outline: 'none', boxShadow: 'none' }}
+                className={`col-start-1 row-start-1 block self-stretch resize-none bg-transparent border-none placeholder:text-transparent focus:ring-0 ${textStyle} ${error ? 'text-brand-red' : 'text-foreground'} ${disabled ? 'cursor-not-allowed text-muted-foreground' : ''}`}
+              />
+            </div>
           ) : (
             <input
               ref={inputRef}
@@ -340,7 +330,7 @@ export const DocUnderlineInput = forwardRef<HTMLInputElement | HTMLTextAreaEleme
               aria-label={ariaLabel || effectivePlaceholder}
               aria-invalid={Boolean(error)}
               style={{ outline: 'none', boxShadow: 'none' }}
-              className={`w-full bg-transparent px-0 py-0.5 text-[14px] font-sans ${
+              className={`min-w-0 w-full bg-transparent px-0 py-0.5 text-[14px] font-sans ${
                 hasValue ? 'font-semibold' : 'font-normal'
               } ${
                 error
