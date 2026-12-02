@@ -72,6 +72,7 @@ import {
 } from '@/lib/api/smart-docs.service';
 
 export const dynamic = 'force-dynamic';
+export const unstable_dynamicStaleTime = 0;
 
 export async function generateMetadata(props: {
   params: Promise<{ lang: string }>;
@@ -786,6 +787,10 @@ async function DraftPageDataLoader({
       extractLinkedShipmentInstructionId(initialProformaData) ||
       extractLinkedShipmentInstructionId(initialContractData) ||
       extractLinkedShipmentInstructionId(initialConfirmationData) ||
+      extractLinkedShipmentInstructionId(initialBillOfLadingData) ||
+      extractLinkedShipmentInstructionId(initialPhytoCertificateData) ||
+      extractLinkedShipmentInstructionId(initialFumigationCertificateData) ||
+      extractLinkedShipmentInstructionId(initialCertificateOfOriginData) ||
       (isShipmentRequested && !initialConfirmationData && !initialContractData ? draftId : '');
 
     const stepperBillOfLadingStep = initialSteps.find((s) => isBillOfLadingStep(s)) || null;

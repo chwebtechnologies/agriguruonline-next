@@ -8,7 +8,8 @@ import DocTitleInput from './DocTitleInput';
 import DocToggle from './DocToggle';
 import DocSignatureBox from './DocSignatureBox';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
-import { dataUrlToFile } from './ContractDocumentForm';
+import { smartDocsImageFile } from '@/lib/smart-docs-image';
+import { smartDocsImagesReady, useSmartDocsImageUpload } from '../../useSmartDocsImageUpload';
 import {
   safeString,
   resolveGstString,
@@ -495,7 +496,6 @@ export function PackingListDocumentForm({
   onDraftChanges,
 }: PackingListDocumentFormProps) {
   // Refs
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
 
   const isInitialDataRealPacking = Boolean(
@@ -583,12 +583,6 @@ export function PackingListDocumentForm({
     }
   }, [initialData, steps, selectedStep]);
 
-  // Auto-scroll viewport to top whenever step or document changes
-  useEffect(() => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = 0;
-    }
-  }, [selectedStep?.id, initialData?.id, initialData?.packing_list_id]);
 
   // Form Header State
   const [documentTitle, setDocumentTitle] = useState<string>(() => {
@@ -1236,7 +1230,7 @@ export function PackingListDocumentForm({
       initialData?.authority_title;
     if (initialLabel) setAuthoritySignatureTitle(safeString(initialLabel));
 
-    if (!hasUserClearedLogoRef.current) {
+    if (!hasUserClearedLogoRef.current && !companyLogoUrl.startsWith('data:')) {
       const resolvedInitLogo = resolveSellerLogoValue(initialData, sellers, sellerId);
       if (resolvedInitLogo) {
         setCompanyLogoUrl(formatSignatureUrl(resolvedInitLogo) || resolvedInitLogo);
@@ -1292,16 +1286,22 @@ export function PackingListDocumentForm({
 
   // Handle Logo Upload & Removal
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const pendingImageUploads = useRef(new Set<symbol>()).current;
+  const { uploadImage: uploadLogo, cancelUpload: cancelLogoUpload } = useSmartDocsImageUpload(pendingImageUploads);
+
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file || isSavingDraft || isSubmitting || readOnly) return;
+
+    void uploadLogo(file, 800, (image) => {
+      const preparedFile = smartDocsImageFile(image, 'seller_logo.png');
+      if (!preparedFile) throw new Error('Could not prepare the company logo.');
       hasUserClearedLogoRef.current = false;
-      setLogoFile(file);
-      const previewUrl = URL.createObjectURL(file);
-      setCompanyLogoUrl(previewUrl);
+      setLogoFile(preparedFile);
+      setCompanyLogoUrl(image);
       markDirty();
-    }
-    if (logoInputRef.current) logoInputRef.current.value = '';
+    });
   };
 
   const handleRemoveLogo = (e?: React.MouseEvent) => {
@@ -1309,6 +1309,7 @@ export function PackingListDocumentForm({
       e.preventDefault();
       e.stopPropagation();
     }
+    cancelLogoUpload();
     hasUserClearedLogoRef.current = true;
     setLogoFile(null);
     setCompanyLogoUrl('');
@@ -1454,8 +1455,8 @@ export function PackingListDocumentForm({
     fd.append('seller_signature_field', safeString(companyName, 'SELLER / EXPORTER'));
 
     if (stampImageUrl && !hasUserClearedSignatureRef.current) {
-      if (stampImageUrl.startsWith('data:') || stampImageUrl.startsWith('blob:')) {
-        const sigFile = dataUrlToFile(stampImageUrl, 'seller_signature.png');
+      if (stampImageUrl.startsWith('data:')) {
+        const sigFile = smartDocsImageFile(stampImageUrl, 'seller_signature.png');
         if (sigFile) {
           fd.append('seller_signature', sigFile);
           fd.append('signature', sigFile);
@@ -1523,6 +1524,7 @@ export function PackingListDocumentForm({
   };
 
   const handleSaveDraft = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return;
     if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     if (!validateSellerSignature()) return;
     isSavingOrSubmittingRef.current = true;
@@ -1547,7 +1549,7 @@ export function PackingListDocumentForm({
         if (savedId) {
           lastLoadedDocIdRef.current = savedId;
           setDraftId(savedId);
-          if (typeof window !== 'undefined') {
+          if (!onSaveSuccess && typeof window !== 'undefined') {
             const url = new URL(window.location.href);
             url.searchParams.set('id', savedId);
             url.searchParams.set('step', 'packing-list');
@@ -1566,11 +1568,10 @@ export function PackingListDocumentForm({
           res?.data?.signature ||
           res?.data?.stamp_image_url ||
           res?.seller_signature;
-        if (hasUserClearedSignatureRef.current || !stampImageUrl) {
-          setStampImageUrl('');
-        } else if (sSellerSig) {
-          setStampImageUrl(formatSignatureUrl(sSellerSig));
-        }
+        const savedSignature = hasUserClearedSignatureRef.current
+          ? ''
+          : formatSignatureUrl(sSellerSig) || stampImageUrl;
+        setStampImageUrl(savedSignature);
 
         toast.success(res?.message || 'Packing List draft saved successfully!');
 
@@ -1588,6 +1589,8 @@ export function PackingListDocumentForm({
             comment_label: cleanCLabel,
             comment_value: cleanCVal,
             ...extracted,
+            seller_signature: savedSignature,
+            seller_signature_url: savedSignature,
             id: savedId,
             packing_list_id: savedId,
           });
@@ -1619,6 +1622,7 @@ export function PackingListDocumentForm({
   const canSubmit = docStatus !== 'COMPLETED' || hasDraftChanges;
 
   const handleSubmit = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return;
     if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
     if (!validateSellerSignature()) return;
 
@@ -1693,7 +1697,7 @@ export function PackingListDocumentForm({
         if (savedId) {
           lastLoadedDocIdRef.current = savedId;
           setDraftId(savedId);
-          if (typeof window !== 'undefined') {
+          if (!onSaveSuccess && typeof window !== 'undefined') {
             const url = new URL(window.location.href);
             url.searchParams.set('id', savedId);
             url.searchParams.set('step', 'packing-list');
@@ -1713,11 +1717,10 @@ export function PackingListDocumentForm({
           res?.data?.signature ||
           res?.data?.stamp_image_url ||
           res?.seller_signature;
-        if (hasUserClearedSignatureRef.current || !stampImageUrl) {
-          setStampImageUrl('');
-        } else if (sSellerSig) {
-          setStampImageUrl(formatSignatureUrl(sSellerSig));
-        }
+        const savedSignature = hasUserClearedSignatureRef.current
+          ? ''
+          : formatSignatureUrl(sSellerSig) || stampImageUrl;
+        setStampImageUrl(savedSignature);
 
         const successToast = getWorkflowSubmitToastMessage({
           currentDocName: 'Packing List',
@@ -1742,6 +1745,8 @@ export function PackingListDocumentForm({
             comment_label: cleanCLabel,
             comment_value: cleanCVal,
             ...extracted,
+            seller_signature: savedSignature,
+            seller_signature_url: savedSignature,
             id: savedId,
             packing_list_id: savedId,
           });
@@ -1771,6 +1776,7 @@ export function PackingListDocumentForm({
 
   // Handle Print Preview
   const handleOpenPrintPreview = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return;
     let effectiveId = getEffectivePackingListId();
 
     if (!effectiveId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
@@ -1819,6 +1825,7 @@ export function PackingListDocumentForm({
 
   // Handle PDF Download
   const handleDownloadPdf = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return;
     let effectiveId = getEffectivePackingListId();
 
     if (!effectiveId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
@@ -1944,7 +1951,6 @@ export function PackingListDocumentForm({
     >
       {/* Scrollable Viewport */}
       <div
-        ref={scrollContainerRef}
         id="packing-list-scroll-viewport"
         className="w-full flex-none lg:flex-1 min-h-fit lg:min-h-0 overflow-visible lg:overflow-y-scroll lg:overscroll-contain custom-scrollbar"
       >
@@ -1980,7 +1986,7 @@ export function PackingListDocumentForm({
                       if (
                         companyLogoUrl &&
                         target.src !== companyLogoUrl &&
-                        !companyLogoUrl.startsWith('blob:')
+                        !companyLogoUrl.startsWith('data:')
                       ) {
                         target.src = companyLogoUrl;
                       }
@@ -2618,6 +2624,7 @@ export function PackingListDocumentForm({
                     setCompanyName(val);
                     setErrors((prev) => ({ ...prev, companyName: '', seller_name: '' }));
                   }}
+                  pendingImageUploads={pendingImageUploads}
                   signatureUrl={stampImageUrl}
                   onSignatureChange={(url) => {
                     markDirty();
@@ -2665,7 +2672,7 @@ export function PackingListDocumentForm({
                     errors.authority_signature_title ||
                     errors.authorised_signature_title
                   }
-                  readOnly={readOnly}
+                  readOnly={readOnly || isSavingDraft || isSubmitting}
                   uploadButtonLabel="Upload Stamp / Signature"
                   clearButtonLabel="Clear"
                   className="w-full"

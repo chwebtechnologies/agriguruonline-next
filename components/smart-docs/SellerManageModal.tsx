@@ -1,5 +1,7 @@
 'use client';
 
+import { smartDocsImageFile } from '@/lib/smart-docs-image';
+import { smartDocsImagesReady, useSmartDocsImageUpload } from './useSmartDocsImageUpload';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import flags from 'react-phone-number-input/flags';
@@ -680,27 +682,21 @@ export default function SellerManageModal({
   }, [isOpen]);
 
   // Upload Company Logo Handler
+  const pendingImageUploads = useRef(new Set<symbol>()).current;
+  const { uploadImage: uploadLogo, cancelUpload: cancelLogoUpload } = useSmartDocsImageUpload(pendingImageUploads);
+  useEffect(() => {
+    if (!isOpen) cancelLogoUpload();
+  }, [isOpen, cancelLogoUpload]);
+
   const handleLogoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      toast.error('Please select an image file (PNG, JPG, SVG, WEBP)');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result as string;
-      setCompanyLogo(result);
+    void uploadLogo(file, 800, (image) => {
+      setCompanyLogo(image);
       clearFieldError('company_logo', 'logo');
-      toast.success('Company logo uploaded successfully');
-    };
-    reader.onerror = () => {
-      toast.error('Failed to read logo file');
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    });
   };
 
   // Address Country Selection (Independent of Phone number's country)
@@ -1162,31 +1158,10 @@ export default function SellerManageModal({
     }
   }, [isOpen, activeTab, savedSellerId, fetchedBankSellerId, fetchBankDetailsForSeller]);
 
-  // Helper to convert base64 data URLs to real binary PNG/image File objects
-  const dataUrlToFile = (dataUrl: string, filename: string): File | null => {
-    if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return null;
-    try {
-      const parts = dataUrl.split(',');
-      if (parts.length < 2) return null;
-      const match = parts[0].match(/:(.*?);/);
-      const mime = match ? match[1] : 'image/png';
-      const bstr = atob(parts[1]);
-      let n = bstr.length;
-      const u8arr = new Uint8Array(n);
-      while (n--) {
-        u8arr[n] = bstr.charCodeAt(n);
-      }
-      return new File([u8arr], filename, { type: mime });
-    } catch (e) {
-      console.warn('[dataUrlToFile] Failed to convert dataUrl to File:', e);
-      return null;
-    }
-  };
-
   // Handle Save Business Details
   const handleSaveBusinessSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!validateBusinessDetails()) return;
+    if (!smartDocsImagesReady(pendingImageUploads) || !validateBusinessDetails()) return;
 
     setIsSavingBusiness(true);
 
@@ -1194,9 +1169,9 @@ export default function SellerManageModal({
     formData.append('type', 'S');
     if (savedSellerId) formData.append('id', savedSellerId);
     formData.append('company_name', companyName.trim());
-    formData.append('address', address.trim());
-    formData.append('city', city.trim());
-    formData.append('state', stateName.trim());
+    if (address.trim()) formData.append('address', address.trim());
+    if (city.trim()) formData.append('city', city.trim());
+    if (stateName.trim()) formData.append('state', stateName.trim());
     // Address Country (Only if selected by user, no forced defaults)
     if (selectedCountryName) formData.append('country', selectedCountryName.trim());
     if (selectedCountryId) formData.append('country_id', selectedCountryId.trim());
@@ -1211,18 +1186,18 @@ export default function SellerManageModal({
       formData.append('country_code', cleanDialCode);
     }
 
-    formData.append('zip_code', zipcode.trim());
+    if (zipcode.trim()) formData.append('zip_code', zipcode.trim());
     const cleanEmail = email.trim();
     if (cleanEmail) {
       formData.append('email', cleanEmail);
     }
-    formData.append('certificate_name_number', certificateNameNumber.trim());
-    formData.append('authority_name', authorityName.trim());
+    if (certificateNameNumber.trim()) formData.append('certificate_name_number', certificateNameNumber.trim());
+    if (authorityName.trim()) formData.append('authority_name', authorityName.trim());
 
     // Submit authorised_signature as binary PNG file or existing string URL
     if (authorisedSignature) {
       if (authorisedSignature.startsWith('data:')) {
-        const sigFile = dataUrlToFile(authorisedSignature, 'authorised_signature.png');
+        const sigFile = smartDocsImageFile(authorisedSignature, 'authorised_signature.png');
         if (sigFile) {
           formData.append('authorised_signature', sigFile);
         }
@@ -1237,7 +1212,7 @@ export default function SellerManageModal({
     // Submit company_logo as binary image file or existing string URL
     if (companyLogo) {
       if (companyLogo.startsWith('data:')) {
-        const logoFile = dataUrlToFile(companyLogo, 'company_logo.png');
+        const logoFile = smartDocsImageFile(companyLogo, 'company_logo.png');
         if (logoFile) {
           formData.append('company_logo', logoFile);
         }
@@ -1509,7 +1484,7 @@ export default function SellerManageModal({
     >
       <div
         style={{ transform: 'translate3d(0, 0, 0)', backfaceVisibility: 'hidden' }}
-        className="w-full max-w-2xl max-h-[85%] sm:max-h-[85vh] bg-card border border-border text-foreground rounded-2xl shadow-2xl overflow-hidden flex flex-col transform-gpu animate-in zoom-in-95 duration-200"
+        className="w-full max-w-2xl max-h-[85%] bg-card border border-border text-foreground rounded-2xl shadow-2xl overflow-hidden flex flex-col transform-gpu animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -1608,7 +1583,7 @@ export default function SellerManageModal({
         {isLoading ? (
           <div 
             style={{ transform: 'translate3d(0, 0, 0)', backfaceVisibility: 'hidden' }}
-            className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-4 animate-pulse transform-gpu"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-4 animate-pulse transform-gpu"
           >
             {/* Row 1: Logo square + 2 stacked inputs */}
             <div className="flex flex-col sm:flex-row gap-3.5 items-start">
@@ -1687,7 +1662,7 @@ export default function SellerManageModal({
             ref={modalBodyRef}
             onFocusCapture={handleFormFocusScroll}
             style={{ WebkitOverflowScrolling: 'touch' }}
-            className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-4 text-xs sm:text-sm scroll-smooth"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-4 text-xs sm:text-sm scroll-smooth"
           >
             {activeTab === 'business' ? (
               /* TAB 1: BUSINESS DETAILS */
@@ -1724,6 +1699,7 @@ export default function SellerManageModal({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            cancelLogoUpload();
                             setCompanyLogo('');
                             clearFieldError('company_logo', 'logo');
                           }}
@@ -2060,6 +2036,7 @@ export default function SellerManageModal({
                   <div className="w-full">
                     <DocSignatureBox
                       partyType="exporter"
+                      pendingImageUploads={pendingImageUploads}
                       signatureUrl={authorisedSignature}
                       onSignatureChange={(val) => {
                         setAuthorisedSignature(val);
@@ -2081,7 +2058,7 @@ export default function SellerManageModal({
               /* TAB 2: BANK DETAILS SKELETON STATE */
               <div 
                 style={{ transform: 'translate3d(0, 0, 0)', backfaceVisibility: 'hidden' }}
-                className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-3 animate-pulse transform-gpu"
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-3 animate-pulse transform-gpu"
               >
                 <div className="rounded-xl border border-border bg-muted/20 dark:bg-muted/15 p-3.5 sm:p-4 space-y-3">
                   <div className="flex items-center justify-between">
@@ -2304,6 +2281,17 @@ export default function SellerManageModal({
           >
             {dict?.common?.cancel || 'Cancel'}
           </button>
+
+          {mode === 'add' && !basicDetailsOnly && activeTab === 'bank' && (
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSavingBank || isLoadingBankDetails || isLoading}
+              className="h-9.5 px-4 text-xs font-semibold rounded-lg border border-border hover:bg-muted text-muted-foreground transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {dict?.common?.skip || 'Skip'}
+            </button>
+          )}
 
           {activeTab === 'business' ? (
             <button

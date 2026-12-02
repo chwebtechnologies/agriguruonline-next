@@ -1,5 +1,6 @@
 'use client';
 
+import { smartDocsImagesReady } from '../../useSmartDocsImageUpload';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -6565,7 +6566,10 @@ export function ContractDocumentForm({
     }
   };
 
+  const pendingImageUploads = useRef(new Set<symbol>()).current;
+
   const handleSaveDraft = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return;
     if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     const draftErrors = { ...getShipmentQuantityErrors(), ...getPartialErrors() };
     if (!confirmationDate) draftErrors.confirmationDate = 'Confirmation date is required';
@@ -6786,6 +6790,7 @@ export function ContractDocumentForm({
   const canSubmit = docStatus !== 'COMPLETED' || hasDraftChanges;
 
   const handleSubmit = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return;
     if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
     if (productId && String(productId).startsWith('prod-custom-')) {
       toast.error('The selected product has not been saved to the server yet. Please re-save or select a saved product.');
@@ -8736,6 +8741,7 @@ export function ContractDocumentForm({
 
           {/* ROW 34: SIGNATURES - RESPONSIVE COLLAPSIBLE ON MOBILE/TABLET & SIDE-BY-SIDE ON DESKTOP */}
           <ContractSignatureSection
+            pendingImageUploads={pendingImageUploads}
             isSalesBrokerAllowed={isSalesBrokerAllowed === true}
             exporterTitle={exporterTitle}
             onExporterTitleChange={(val) => {
@@ -8776,7 +8782,7 @@ export function ContractDocumentForm({
               setImporterAuthorityTitle(val);
             }}
             importerCompanyName={buyerCompanyName}
-            readOnly={readOnly}
+            readOnly={readOnly || isSavingDraft || isSubmitting}
             exporterError={errors.exporterSignature || errors.seller_signature}
             brokerError={errors.brokerSignature || errors.broker_signature}
             importerError={errors.importerSignature || errors.buyer_signature}

@@ -4,6 +4,8 @@ import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
+import DocCocFields from './DocCocFields';
+import type { CocFields } from '../coc-fields';
 import DocTitleInput from './DocTitleInput';
 import DocToggle from './DocToggle';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
@@ -37,6 +39,7 @@ import {
 
 export interface CertificateOfOriginDocumentFormProps {
   initialData?: any;
+  shipmentCocFields?: CocFields;
   dataVersion?: number;
   certificateOfOriginId?: string;
   fumigationCertificateId?: string;
@@ -606,6 +609,7 @@ function extractOriginValues(data: any) {
 
 export function CertificateOfOriginDocumentForm({
   initialData,
+  shipmentCocFields,
   dataVersion = 0,
   certificateOfOriginId,
   fumigationCertificateId,
@@ -1022,7 +1026,7 @@ export function CertificateOfOriginDocumentForm({
         if (newId) {
           lastLoadedDocIdRef.current = newId;
           setDraftId(newId);
-          if (typeof window !== 'undefined') {
+          if (!onSaveSuccess && typeof window !== 'undefined') {
             const url = new URL(window.location.href);
             url.searchParams.set('id', newId);
             url.searchParams.set('step', 'certificate-of-origin');
@@ -1773,6 +1777,8 @@ export function CertificateOfOriginDocumentForm({
               </span>
             </div>
           </div>
+
+          <DocCocFields data={initialData} shipmentCocFields={shipmentCocFields} />
 
           {/*
             ROW 21: TRANSIT CLAUSE (Canva Image 3)

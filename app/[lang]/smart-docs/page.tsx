@@ -17,6 +17,7 @@ import { userService } from '@/lib/api/user.service';
 import { isUserMember } from '@/lib/membership-status';
 
 export const dynamic = 'force-dynamic';
+export const unstable_dynamicStaleTime = 0;
 
 export default async function SmartDocsPage(props: {
   params: Promise<{ lang: string }>;

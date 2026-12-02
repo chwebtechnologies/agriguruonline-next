@@ -3,6 +3,8 @@
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import DocUnderlineInput from './DocUnderlineInput';
+import DocCocFields from './DocCocFields';
+import type { CocFields } from '../coc-fields';
 import DocTitleInput from './DocTitleInput';
 import DocUnderlineSelect, { DocSelectOption, isRawDbId } from './DocUnderlineSelect';
 import DocToggle from './DocToggle';
@@ -52,6 +54,7 @@ export interface ContainerItem {
 
 export interface BillOfLadingDocumentFormProps {
   initialData?: any;
+  shipmentCocFields?: CocFields;
   dataVersion?: number;
   billOfLadingId?: string;
   shipmentInstructionId?: string;
@@ -1148,6 +1151,7 @@ export function parseBillOfLadingBackendErrors(
 
 export default function BillOfLadingDocumentForm({
   initialData,
+  shipmentCocFields,
   dataVersion = 0,
   billOfLadingId,
   shipmentInstructionId,
@@ -1561,18 +1565,10 @@ export default function BillOfLadingDocumentForm({
   // Dynamic Loading Ports fetched from GET /dms-fields/loading-ports/:countryId (no auto-selection)
   const [internalLoadingPorts, setInternalLoadingPorts] = useState<FormOptionItem[]>([]);
   const [isLoadingPorts, setIsLoadingPorts] = useState<boolean>(false);
-  const loadingPortsCacheRef = useRef<Record<string, FormOptionItem[]>>({});
 
   useEffect(() => {
     if (!isAnyLoadingPort || !countryOfOriginId) {
       setInternalLoadingPorts([]);
-      setIsLoadingPorts(false);
-      return;
-    }
-
-    const cacheKey = `${countryOfOriginId}_${lang}`;
-    if (loadingPortsCacheRef.current[cacheKey]) {
-      setInternalLoadingPorts(loadingPortsCacheRef.current[cacheKey]);
       setIsLoadingPorts(false);
       return;
     }
@@ -1585,9 +1581,6 @@ export default function BillOfLadingDocumentForm({
       .then((res) => {
         if (cancelled) return;
         const ports = Array.isArray(res?.loadingPorts) ? res.loadingPorts : [];
-        if (res?.success) {
-          loadingPortsCacheRef.current[cacheKey] = ports;
-        }
         setInternalLoadingPorts(ports);
       })
       .catch((err) => {
@@ -2158,7 +2151,7 @@ export default function BillOfLadingDocumentForm({
           lastLoadedDocIdRef.current = cleanNewId;
           isFormInitializedRef.current = true;
           isDraftSavedToBackendRef.current = true;
-          if (typeof window !== 'undefined') {
+          if (!onSaveSuccess && typeof window !== 'undefined') {
             const url = new URL(window.location.href);
             url.searchParams.set('id', cleanNewId);
             url.searchParams.set('step', 'bill-of-lading');
@@ -3174,6 +3167,8 @@ export default function BillOfLadingDocumentForm({
                   <span className="font-medium text-foreground">MTS</span>
                 </div>
 
+                <DocCocFields data={initialData} shipmentCocFields={shipmentCocFields} inline />
+
                 {/* SB.NO (EDITABLE WITH PENCIL) - FULL WIDTH */}
                 <div className="flex items-center gap-2 mt-2 pt-2 border-t border-dashed border-border/70 w-full" id="field-sb_no" data-field="sb_no">
                   <span className="font-bold text-muted-foreground/85 uppercase text-[13px] sm:text-[14px] tracking-wider shrink-0">
@@ -3572,7 +3567,6 @@ export default function BillOfLadingDocumentForm({
           contractId,
           confirmationId,
         ].filter(Boolean) as string[]}
-        billOfLadingId={draftId || effectiveBLId || ''}
         customInvoiceId={customInvoiceId}
         shipmentInstructionId={shipmentInstructionId}
         proformaId={proformaId}

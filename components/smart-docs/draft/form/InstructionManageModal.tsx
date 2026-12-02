@@ -162,7 +162,7 @@ export function InstructionManageModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-card text-foreground border border-border rounded-xl shadow-xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
+        className="w-full max-w-lg max-h-full bg-card text-foreground border border-border rounded-xl shadow-xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -191,7 +191,7 @@ export function InstructionManageModal({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-4 flex flex-col gap-4 overflow-y-auto custom-scrollbar flex-1">
+        <form onSubmit={handleSubmit} className="p-4 flex flex-col gap-4 min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
           {error && (
             <div className="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2">
               <i className="fa-solid fa-circle-exclamation text-xs shrink-0" />

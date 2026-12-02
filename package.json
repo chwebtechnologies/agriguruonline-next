@@ -23,6 +23,7 @@
     "libphonenumber-js": "^1.13.10",
     "marked": "^18.0.13",
     "next": "^16.4.6",
+    "pdfjs-dist": "5.4.296",
     "react": "19.2.8",
     "react-apple-signin-auth": "^1.2.1",
     "react-dom": "19.2.8",

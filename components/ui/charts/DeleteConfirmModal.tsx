@@ -57,7 +57,7 @@ export function DeleteConfirmModal({
       onClick={!isDeleting ? onClose : undefined}
     >
       <div 
-        className="relative bg-card text-foreground rounded-2xl p-5 sm:p-6 w-[90vw] sm:w-[380px] max-w-[380px] shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200 mx-auto flex flex-col items-center text-center my-auto max-h-[90vh] overflow-y-auto"
+        className="relative bg-card text-foreground rounded-2xl p-5 sm:p-6 w-full max-w-[380px] shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200 mx-auto flex flex-col items-center text-center my-auto max-h-[90%] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top-Right Close Button */}

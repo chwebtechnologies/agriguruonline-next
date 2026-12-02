@@ -10,7 +10,8 @@ import DocToggle from './DocToggle';
 import DocSignatureBox from './DocSignatureBox';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
 import BankDetailManageModal from '@/components/smart-docs/BankDetailManageModal';
-import { dataUrlToFile } from './ContractDocumentForm';
+import { smartDocsImageFile } from '@/lib/smart-docs-image';
+import { smartDocsImagesReady, useSmartDocsImageUpload } from '../../useSmartDocsImageUpload';
 import { convertAmountToWords } from './number-to-words';
 import {
   downloadDocPdfAction,
@@ -86,9 +87,6 @@ export const DEFAULT_SHIPPING_TERMS: FormOptionItem[] = [
   { value: 'CNF', label: 'CNF (Cost & Freight)' },
   { value: 'CIF', label: 'CIF (Cost, Insurance & Freight)' },
 ];
-
-// In-memory module cache for seller bank accounts to ensure instantaneous switches
-const sellerBankAccountsCache = new Map<string, any[]>();
 
 /**
  * Universal fail-safe string converter to protect React from crashing when
@@ -1196,6 +1194,9 @@ export function resolveSignatureValue(
   if (!data && (!sellersList || sellersList.length === 0)) return '';
 
   const sigKeys = [
+    'seller_signature',
+    'sellerSignature',
+    'seller_signature_url',
     'authorised_signature',
     'authorisedSignature',
     'authority_signature',
@@ -1207,9 +1208,6 @@ export function resolveSignatureValue(
     'seller_stamp_url',
     'seller_stamp',
     'sellerStamp',
-    'seller_signature',
-    'sellerSignature',
-    'seller_signature_url',
     'exporter_signature',
     'exporterSignature',
     'exporter_signature_url',
@@ -2149,7 +2147,6 @@ export function ProformaDocumentForm({
   onDraftChanges,
 }: ProformaDocumentFormProps) {
   // Refs
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const gstInputRef = useRef<any>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const isInitialDataRealProforma = Boolean(
@@ -2235,12 +2232,6 @@ export function ProformaDocumentForm({
     }
   }, [initialData, steps, selectedStep]);
 
-  // Auto-scroll viewport to top whenever step or document changes
-  useEffect(() => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = 0;
-    }
-  }, [selectedStep?.id, initialData?.id, initialData?.proforma_id]);
 
   // Form Header State
   const [documentTitle, setDocumentTitle] = useState<string>(() =>
@@ -2633,14 +2624,7 @@ export function ProformaDocumentForm({
   }, [computedTotal, currency]);
 
   // Bank Accounts Management (Fetched via /dms-fields/bank-details/:sellerId)
-  const [sellerBankAccounts, setSellerBankAccounts] = useState<any[]>(() => {
-    const cleanSellerInstId =
-      extractSellerInstructionId(initialData, sellers) ||
-      safeString(initialData?.seller_instruction_id || initialData?.sellerInstructionId || '', '');
-    return cleanSellerInstId && sellerBankAccountsCache.has(cleanSellerInstId)
-      ? sellerBankAccountsCache.get(cleanSellerInstId)!
-      : [];
-  });
+  const [sellerBankAccounts, setSellerBankAccounts] = useState<any[]>([]);
   const [isLoadingBankAccounts, setIsLoadingBankAccounts] = useState<boolean>(false);
   const [bankModalOpen, setBankModalOpen] = useState<boolean>(false);
   const [bankModalMode, setBankModalMode] = useState<'add' | 'edit'>('add');
@@ -2749,42 +2733,9 @@ export function ProformaDocumentForm({
       sellerId;
 
     if (!effectiveInstructionId) {
+      bankRequestRef.current = null;
       setSellerBankAccounts([]);
-      return;
-    }
-
-    // Immediate cached return for zero latency only if cached bank list is non-empty
-    if (sellerBankAccountsCache.has(effectiveInstructionId) && (sellerBankAccountsCache.get(effectiveInstructionId)?.length || 0) > 0) {
-      const cached = sellerBankAccountsCache.get(effectiveInstructionId)!;
-      setSellerBankAccounts(cached);
-      if (selectedBankId) {
-        const matched = cached.find(
-          (b: any) =>
-            String(b.bank_details_id || b.id || b._id) === String(selectedBankId) ||
-            String(b.id) === String(selectedBankId) ||
-            String(b.bank_details_id) === String(selectedBankId) ||
-            String(b.bank_account_id) === String(selectedBankId)
-        );
-        if (matched) {
-          const effectiveBankId = String(matched.bank_details_id || matched.id || selectedBankId);
-          if (effectiveBankId && effectiveBankId !== selectedBankId) {
-            setSelectedBankId(effectiveBankId);
-          }
-          setBankAccountDetails((prev) => prev || formatBankDetails(matched));
-        }
-      } else if (bankAccountDetails) {
-        const matchedByText = cached.find((b: any) => {
-          const formatted = formatBankDetails(b);
-          return (
-            (formatted && formatted.trim() === bankAccountDetails.trim()) ||
-            (b.account_details && b.account_details.trim() === bankAccountDetails.trim())
-          );
-        });
-        if (matchedByText) {
-          setSelectedBankId(String(matchedByText.bank_details_id || matchedByText.id));
-        }
-      }
-      // Explicit requirement: NEVER auto-select a bank account. User must intentionally pick one.
+      setIsLoadingBankAccounts(false);
       return;
     }
 
@@ -2793,6 +2744,7 @@ export function ProformaDocumentForm({
 
     const requestKey = JSON.stringify([lang, effectiveInstructionId]);
     if (bankRequestRef.current?.key !== requestKey) {
+      setSellerBankAccounts([]);
       bankRequestRef.current = {
         key: requestKey,
         pending: getSellerBankDetailsAction(effectiveInstructionId, { lang, source: 'web' }),
@@ -2804,7 +2756,6 @@ export function ProformaDocumentForm({
         if (!isSubscribed) return;
         const items = res?.data?.items || [];
         if (res?.success && Array.isArray(items)) {
-          sellerBankAccountsCache.set(effectiveInstructionId, items);
           setSellerBankAccounts(items);
 
           // If a bank account was already chosen, ensure its details are formatted
@@ -2991,7 +2942,7 @@ export function ProformaDocumentForm({
         const resolvedLogo = resolveSellerLogoValue(initialData, sellers, sellerId);
         if (resolvedLogo) {
           const formatted = formatSignatureUrl(resolvedLogo) || resolvedLogo;
-          if (formatted && formatted !== companyLogoUrl && !companyLogoUrl.startsWith('blob:')) {
+          if (formatted && formatted !== companyLogoUrl && !companyLogoUrl.startsWith('data:')) {
             setCompanyLogoUrl(formatted);
           } else if (!companyLogoUrl && formatted) {
             setCompanyLogoUrl(formatted);
@@ -3296,7 +3247,7 @@ export function ProformaDocumentForm({
     if (initialLabel) {
       setAuthoritySignatureTitle(safeString(initialLabel));
     }
-    if (!hasUserClearedLogoRef.current) {
+    if (!hasUserClearedLogoRef.current && !companyLogoUrl.startsWith('data:')) {
       const resolvedInitLogo = resolveSellerLogoValue(initialData, sellers, sellerId);
       if (resolvedInitLogo) {
         setCompanyLogoUrl(formatSignatureUrl(resolvedInitLogo) || resolvedInitLogo);
@@ -3332,18 +3283,22 @@ export function ProformaDocumentForm({
 
   // Handle Logo Upload & Removal
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const pendingImageUploads = useRef(new Set<symbol>()).current;
+  const { uploadImage: uploadLogo, cancelUpload: cancelLogoUpload } = useSmartDocsImageUpload(pendingImageUploads);
+
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file || isSavingDraft || isSubmitting || readOnly) return;
+
+    void uploadLogo(file, 800, (image) => {
+      const preparedFile = smartDocsImageFile(image, 'seller_logo.png');
+      if (!preparedFile) throw new Error('Could not prepare the company logo.');
       hasUserClearedLogoRef.current = false;
-      setLogoFile(file);
-      const previewUrl = URL.createObjectURL(file);
-      setCompanyLogoUrl(previewUrl);
+      setLogoFile(preparedFile);
+      setCompanyLogoUrl(image);
       markDirty();
-    }
-    if (logoInputRef.current) {
-      logoInputRef.current.value = '';
-    }
+    });
   };
 
   const handleRemoveLogo = (e?: React.MouseEvent) => {
@@ -3351,6 +3306,7 @@ export function ProformaDocumentForm({
       e.preventDefault();
       e.stopPropagation();
     }
+    cancelLogoUpload();
     hasUserClearedLogoRef.current = true;
     setLogoFile(null);
     setCompanyLogoUrl('');
@@ -3583,7 +3539,7 @@ export function ProformaDocumentForm({
     if (logoFile) {
       formData.append('seller_logo', logoFile);
       formData.append('remove_seller_logo', 'false');
-    } else if (companyLogoUrl && !hasUserClearedLogoRef.current && !companyLogoUrl.startsWith('blob:')) {
+    } else if (companyLogoUrl && !hasUserClearedLogoRef.current && !companyLogoUrl.startsWith('data:')) {
       const cleanLogo = normalizeSignaturePayload(companyLogoUrl) || safeString(companyLogoUrl);
       formData.append('seller_logo', cleanLogo);
       formData.append('seller_logo_url', cleanLogo);
@@ -3601,14 +3557,14 @@ export function ProformaDocumentForm({
     formData.append('seller_signature_field', safeString(companyName));
 
     if (stampImageUrl && !hasUserClearedSignatureRef.current) {
-      if (stampImageUrl.startsWith('data:') || stampImageUrl.startsWith('blob:')) {
-        const file = dataUrlToFile(stampImageUrl, 'seller_signature.png');
-        if (file) {
-          formData.append('seller_signature', file);
-        }
+      if (stampImageUrl.startsWith('data:')) {
+        const file = smartDocsImageFile(stampImageUrl, 'seller_signature.png');
+        if (!file) throw new Error('Could not read the seller signature image.');
+        formData.append('seller_signature', file);
       } else {
         const relUrl = normalizeSignaturePayload(stampImageUrl);
         if (relUrl) {
+          formData.append('seller_signature', relUrl);
           formData.append('seller_signature_url', relUrl);
         }
       }
@@ -3700,10 +3656,10 @@ export function ProformaDocumentForm({
       is_watermark_enabled: Boolean(watermark),
       watermark: Boolean(watermark),
       company_name: safeString(companyName),
-      seller_logo: (!hasUserClearedLogoRef.current && companyLogoUrl && !companyLogoUrl.startsWith('blob:'))
+      seller_logo: (!hasUserClearedLogoRef.current && companyLogoUrl && !companyLogoUrl.startsWith('data:'))
         ? (normalizeSignaturePayload(companyLogoUrl) || safeString(companyLogoUrl))
         : '',
-      seller_logo_url: (!hasUserClearedLogoRef.current && companyLogoUrl && !companyLogoUrl.startsWith('blob:'))
+      seller_logo_url: (!hasUserClearedLogoRef.current && companyLogoUrl && !companyLogoUrl.startsWith('data:'))
         ? (normalizeSignaturePayload(companyLogoUrl) || safeString(companyLogoUrl))
         : '',
       remove_seller_logo: hasUserClearedLogoRef.current || !companyLogoUrl,
@@ -3858,6 +3814,7 @@ export function ProformaDocumentForm({
 
   // Handle Save As Draft
   const handleSaveDraft = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return;
     if (!hasDraftChanges || isSavingDraft || isSubmitting || readOnly) return;
     if (!invoiceNumber.trim()) {
       const fieldErrors = { invoiceNumber: 'Invoice number is required' };
@@ -3957,35 +3914,13 @@ export function ProformaDocumentForm({
           res?.data?.authorised_signature ||
           res?.data?.stamp_image_url;
 
-        if (hasUserClearedSignatureRef.current || !stampImageUrl) {
-          setStampImageUrl('');
-        } else if (sSellerSig) {
-          setStampImageUrl(formatSignatureUrl(sSellerSig));
-        }
+        const savedSignature = hasUserClearedSignatureRef.current
+          ? ''
+          : formatSignatureUrl(sSellerSig) || stampImageUrl;
+        setStampImageUrl(savedSignature);
 
         // Synchronize fresh seller logo URL from backend response if available
-        const sSellerLogo =
-          resolveSellerLogoValue(res?.data?.seller_details, sellers, sellerId) ||
-          resolveSellerLogoValue(res?.seller_details, sellers, sellerId) ||
-          resolveSellerLogoValue(extracted?.seller_details, sellers, sellerId) ||
-          resolveSellerLogoValue(res?.data, sellers, sellerId) ||
-          resolveSellerLogoValue(extracted, sellers, sellerId) ||
-          resolveSellerLogoValue(res, sellers, sellerId) ||
-          res?.data?.seller_details?.company_logo ||
-          res?.seller_details?.company_logo ||
-          extracted?.seller_details?.company_logo ||
-          extracted?.seller_logo ||
-          extracted?.seller_logo_url ||
-          res?.data?.seller_logo ||
-          res?.data?.seller_logo_url ||
-          res?.data?.proforma?.seller_logo ||
-          res?.data?.proforma?.seller_logo_url ||
-          res?.data?.proforma_invoice?.seller_logo ||
-          res?.data?.proforma_invoice?.seller_logo_url ||
-          res?.data?.data?.seller_logo ||
-          res?.data?.data?.seller_logo_url ||
-          res?.seller_logo ||
-          res?.seller_logo_url;
+        const sSellerLogo = resolveSellerLogoValue(extracted) || resolveSellerLogoValue(res);
 
         let effectiveFinalLogo = companyLogoUrl || '';
         if (hasUserClearedLogoRef.current) {
@@ -4006,6 +3941,8 @@ export function ProformaDocumentForm({
           ...extracted,
           seller_logo: effectiveFinalLogo,
           seller_logo_url: effectiveFinalLogo,
+          seller_signature: savedSignature,
+          seller_signature_url: savedSignature,
           id: savedId,
           proforma_id: savedId,
         };
@@ -4038,6 +3975,7 @@ export function ProformaDocumentForm({
   const canSubmit = docStatus !== 'COMPLETED' || hasDraftChanges;
 
   const handleSubmit = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return;
     if (!canSubmit || isSubmitting || isSavingDraft || readOnly) return;
 
     if (!validateForm()) {
@@ -4151,35 +4089,13 @@ export function ProformaDocumentForm({
           res?.data?.authorised_signature ||
           res?.data?.stamp_image_url;
 
-        if (hasUserClearedSignatureRef.current || !stampImageUrl) {
-          setStampImageUrl('');
-        } else if (sSellerSig) {
-          setStampImageUrl(formatSignatureUrl(sSellerSig));
-        }
+        const savedSignature = hasUserClearedSignatureRef.current
+          ? ''
+          : formatSignatureUrl(sSellerSig) || stampImageUrl;
+        setStampImageUrl(savedSignature);
 
         // Synchronize fresh seller logo URL from backend response if available
-        const sSellerLogo =
-          resolveSellerLogoValue(res?.data?.seller_details, sellers, sellerId) ||
-          resolveSellerLogoValue(res?.seller_details, sellers, sellerId) ||
-          resolveSellerLogoValue(extracted?.seller_details, sellers, sellerId) ||
-          resolveSellerLogoValue(res?.data, sellers, sellerId) ||
-          resolveSellerLogoValue(extracted, sellers, sellerId) ||
-          resolveSellerLogoValue(res, sellers, sellerId) ||
-          res?.data?.seller_details?.company_logo ||
-          res?.seller_details?.company_logo ||
-          extracted?.seller_details?.company_logo ||
-          extracted?.seller_logo ||
-          extracted?.seller_logo_url ||
-          res?.data?.seller_logo ||
-          res?.data?.seller_logo_url ||
-          res?.data?.proforma?.seller_logo ||
-          res?.data?.proforma?.seller_logo_url ||
-          res?.data?.proforma_invoice?.seller_logo ||
-          res?.data?.proforma_invoice?.seller_logo_url ||
-          res?.data?.data?.seller_logo ||
-          res?.data?.data?.seller_logo_url ||
-          res?.seller_logo ||
-          res?.seller_logo_url;
+        const sSellerLogo = resolveSellerLogoValue(extracted) || resolveSellerLogoValue(res);
 
         let effectiveFinalLogo = companyLogoUrl || '';
         if (hasUserClearedLogoRef.current) {
@@ -4200,6 +4116,8 @@ export function ProformaDocumentForm({
           ...extracted,
           seller_logo: effectiveFinalLogo,
           seller_logo_url: effectiveFinalLogo,
+          seller_signature: savedSignature,
+          seller_signature_url: savedSignature,
           id: savedId,
           proforma_id: savedId,
         };
@@ -4240,6 +4158,7 @@ export function ProformaDocumentForm({
   };
 
   const handleDownloadPdf = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return;
     if (!canUsePdf || isDownloadingPdf) return;
     const effectiveId = pdfDocumentId;
     setIsDownloadingPdf(true);
@@ -4310,7 +4229,6 @@ export function ProformaDocumentForm({
     >
       {/* Scrollable Viewport */}
       <div inert={isSavingDraft || isSubmitting}
-        ref={scrollContainerRef}
         id="proforma-scroll-viewport"
         className="w-full flex-none lg:flex-1 min-h-fit lg:min-h-0 overflow-visible lg:overflow-y-scroll lg:overscroll-contain custom-scrollbar"
       >
@@ -4344,7 +4262,7 @@ export function ProformaDocumentForm({
                     className="w-full h-full max-w-full max-h-full object-contain p-1.5 rounded-full filter drop-shadow-2xs select-none"
                     onError={(e) => {
                       const target = e.currentTarget;
-                      if (companyLogoUrl && target.src !== companyLogoUrl && !companyLogoUrl.startsWith('blob:')) {
+                      if (companyLogoUrl && target.src !== companyLogoUrl && !companyLogoUrl.startsWith('data:')) {
                         target.src = companyLogoUrl;
                       }
                     }}
@@ -4432,7 +4350,7 @@ export function ProformaDocumentForm({
           {/* Desktop Right: Letterhead on top, Watermark underneath in proper alignment */}
           <div className="hidden sm:flex flex-col items-end justify-center gap-1.5 shrink-0 min-w-[120px] sm:w-[140px]">
             <DocToggle
-              label={dict?.smart_docs?.confirmation_form?.letterhead || 'Letterhead'}
+              label={dict?.smart_docs?.confirmation_form?.letterhead || 'HEADER'}
               checked={letterhead}
               onChange={(val) => {
                 markDirty();
@@ -5198,6 +5116,7 @@ export function ProformaDocumentForm({
                     setCompanyName(val);
                     setErrors((prev) => ({ ...prev, companyName: '', seller_name: '' }));
                   }}
+                  pendingImageUploads={pendingImageUploads}
                   signatureUrl={stampImageUrl}
                   onSignatureChange={(url) => {
                     markDirty();
@@ -5247,7 +5166,7 @@ export function ProformaDocumentForm({
                     errors.authoritySignatureTitle ||
                     errors.authority_signature_title
                   }
-                  readOnly={readOnly}
+                  readOnly={readOnly || isSavingDraft || isSubmitting}
                   uploadButtonLabel="Upload Stamp / Signature"
                   clearButtonLabel="Clear"
                   className="w-full"
@@ -5455,11 +5374,7 @@ export function ProformaDocumentForm({
         initialBank={editingBankItem}
         existingBanks={sellerBankAccounts}
         onSaved={(savedBank, allBanks) => {
-          const activeSellerId = sellerInstructionId || sellerId;
           const updatedList = Array.isArray(allBanks) && allBanks.length > 0 ? allBanks : sellerBankAccounts;
-          if (activeSellerId) {
-            sellerBankAccountsCache.set(activeSellerId, updatedList);
-          }
           setSellerBankAccounts(updatedList);
           markDirty();
           setSelectedBankId(savedBank.id);

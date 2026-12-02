@@ -58,7 +58,7 @@ export default function BecomeMemberModal({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-md bg-card text-foreground rounded-3xl border border-border shadow-2xl p-6 sm:p-7 overflow-y-auto max-h-[90vh] my-auto animate-in zoom-in-95 duration-200"
+        className="relative w-full max-w-md bg-card text-foreground rounded-3xl border border-border shadow-2xl p-6 sm:p-7 overflow-y-auto max-h-[90%] my-auto animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Accent Gradient Bar */}

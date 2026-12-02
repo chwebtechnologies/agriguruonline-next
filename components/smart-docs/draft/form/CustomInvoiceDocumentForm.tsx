@@ -11,7 +11,7 @@ import DocPrintPreviewModal from './DocPrintPreviewModal';
 import BankDetailManageModal from '@/components/smart-docs/BankDetailManageModal';
 import { convertAmountToWords } from './number-to-words';
 import { extractSellerInstructionId, extractDestinationPortCountry } from './ProformaDocumentForm';
-import { dataUrlToFile } from './ContractDocumentForm';
+import { smartDocsImagesReady } from '../../useSmartDocsImageUpload';
 import { toast } from 'sonner';
 import {
   getSellerBankDetailsAction,
@@ -23,7 +23,9 @@ import {
   type StepperDocumentItem,
   formatSignatureUrl,
   normalizeSignaturePayload,
-  downloadPdfFromActionResponse,
+  downloadPdfBlob,
+  getPdfFilename,
+  loadPdfBlob,
   sanitizeDocId,
   getCurrencySymbol,
   normalizeCurrencyOption,
@@ -223,7 +225,6 @@ export function formatDateToYMD(val: any): string {
   return '';
 }
 
-const sellerBankAccountsCache = new Map<string, any[]>();
 
 function readCustomInvoiceFlag(value: unknown): boolean {
   return typeof value === 'string'
@@ -1050,6 +1051,7 @@ export function CustomInvoiceDocumentForm({
   const [notesTitle, setNotesTitle] = useState('');
   const [notesComment, setNotesComment] = useState('');
   const hasUserClearedSignatureRef = useRef(false);
+  const pendingImageUploads = useRef(new Set<symbol>()).current;
   const [stampImageUrl, setStampImageUrl] = useState('');
   const [selectedBankId, setSelectedBankId] = useState('');
   const [savedBankDetails, setBankAccountDetails] = useState('');
@@ -2138,17 +2140,14 @@ export function CustomInvoiceDocumentForm({
 
   useEffect(() => {
     let active = true;
-    const key = JSON.stringify([lang, effectiveInstructionId]);
-    const cached = sellerBankAccountsCache.get(key);
-    setSellerBankAccounts(cached ?? []);
-    setIsLoadingBankAccounts(Boolean(effectiveInstructionId && !cached));
-    if (!effectiveInstructionId || cached) return;
+    setSellerBankAccounts([]);
+    setIsLoadingBankAccounts(Boolean(effectiveInstructionId));
+    if (!effectiveInstructionId) return;
 
     getSellerBankDetailsAction(effectiveInstructionId, { lang, source: 'web' })
       .then((res) => {
         if (!active || !res.success) return;
         const accounts = res.data?.items ?? [];
-        sellerBankAccountsCache.set(key, accounts);
         setSellerBankAccounts(accounts);
       })
       .catch((error) => console.warn('Could not load Custom Invoice bank accounts:', error))
@@ -2242,10 +2241,6 @@ export function CustomInvoiceDocumentForm({
     if (hasUserClearedSignatureRef.current) {
       payload.set('seller_signature', '');
       payload.set('remove_seller_signature', 'true');
-    } else if (stampImageUrl.startsWith('data:')) {
-      const file = dataUrlToFile(stampImageUrl, 'seller_signature.png');
-      if (!file) throw new Error('Could not read the seller signature image.');
-      payload.set('seller_signature', file);
     } else if (stampImageUrl) {
       payload.set('seller_signature', normalizeSignaturePayload(stampImageUrl) || stampImageUrl);
     }
@@ -2282,6 +2277,7 @@ export function CustomInvoiceDocumentForm({
   const busy = isSavingDraft || isSubmitting || isDownloadingPdf;
 
   const saveInvoice = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return null;
     const fallback = 'Failed to save custom invoice draft.';
     setIsSavingDraft(true);
     setErrors({});
@@ -2314,7 +2310,7 @@ export function CustomInvoiceDocumentForm({
           : step));
       }
       markDraftSaved();
-      return { id: id || linkedPreviewId, message: result.message };
+      return { id, message: result.message };
     } catch (error) {
       showInvoiceError(error, fallback);
       return null;
@@ -2332,6 +2328,7 @@ export function CustomInvoiceDocumentForm({
   const canSubmit = docStatus !== 'COMPLETED' || hasDraftChanges;
 
   const handleSubmit = async () => {
+    if (!smartDocsImagesReady(pendingImageUploads)) return;
     if (!canSubmit || busy || readOnly || !validateInvoice(true)) return;
     const { nextStep, nextStepName } = getWorkflowSubmitButtonInfo({
       steps,
@@ -2374,16 +2371,26 @@ export function CustomInvoiceDocumentForm({
   };
 
   const [previewId, setPreviewId] = useState('');
-  const linkedPreviewId = isPlaceholder(confirmationId) ? '' : confirmationId || '';
-  const previewCandidateIds = useMemo(() => previewId ? [previewId] : [], [previewId]);
+  const pdfWorkflowIds = { confirmationId, shipmentInstructionId, proformaId, contractId };
+  const linkedLookupId = Object.values(pdfWorkflowIds).map(sanitizeDocId).find((id) => !isPlaceholder(id)) || '';
 
   const ensureInvoiceForPdf = async () => {
-    const id = cleanSelfId || linkedPreviewId;
-    if (id && (!hasDraftChanges || readOnly)) return id;
+    if (!smartDocsImagesReady(pendingImageUploads)) return '';
+    if (readOnly) {
+      const id = cleanSelfId || linkedLookupId;
+      if (!id) toast.error('Custom Invoice ID is missing.');
+      return id;
+    }
+    if (!hasDraftChanges) {
+      if (cleanSelfId) return cleanSelfId;
+      if (hasCustomMarkers && linkedLookupId) return linkedLookupId;
+    }
     if (!validateInvoice(false)) return '';
     const result = await saveInvoice();
-    if (result && !result.id) toast.error('The server did not return a Custom Invoice ID.');
-    return result?.id || '';
+    if (!result) return '';
+    const id = result.id || linkedLookupId;
+    if (!id) toast.error('The server did not return a Custom Invoice ID.');
+    return id;
   };
 
   const handleOpenPrintPreview = async () => {
@@ -2403,12 +2410,13 @@ export function CustomInvoiceDocumentForm({
       if (!id) return;
       const result = await downloadDocPdfAction({
         prefix: 'custom_invoice',
-        id: linkedPreviewId || id,
-        candidateIds: [id],
+        id,
+        ...pdfWorkflowIds,
         lang,
       });
       if (result.success) {
-        downloadPdfFromActionResponse(result, `custom-invoice-${invoiceNumber || id}.pdf`);
+        const file = await loadPdfBlob(result);
+        downloadPdfBlob(file, getPdfFilename(result, `custom-invoice-${invoiceNumber || id}.pdf`));
         toast.success('Custom invoice PDF downloaded successfully!');
       } else {
         toast.error(result.message || result.error || 'Failed to download PDF.');
@@ -3349,6 +3357,7 @@ export function CustomInvoiceDocumentForm({
                         partyType="exporter"
                         title={sellerName}
                         titleAsText={true}
+                        pendingImageUploads={pendingImageUploads}
                         signatureUrl={stampImageUrl}
                         onSignatureChange={(url) => {
                           markDirty();
@@ -3613,15 +3622,11 @@ export function CustomInvoiceDocumentForm({
         initialBank={editingBankItem}
         existingBanks={sellerBankAccounts}
         onSaved={(savedBank, allBanks) => {
-          const activeSellerId = effectiveInstructionId;
           const banks = Array.isArray(allBanks) && allBanks.length > 0 ? allBanks : sellerBankAccounts;
           const updatedList = [
             ...banks.filter((bank) => sanitizeDocId(bank.bank_details_id || bank.id || bank._id) !== savedBank.id),
             savedBank,
           ];
-          if (activeSellerId) {
-            sellerBankAccountsCache.set(JSON.stringify([lang, activeSellerId]), updatedList);
-          }
           setSellerBankAccounts(updatedList);
           markDirty();
           setSelectedBankId(savedBank.id);
@@ -3640,9 +3645,9 @@ export function CustomInvoiceDocumentForm({
         isOpen={isPrintPreviewOpen}
         onClose={() => setIsPrintPreviewOpen(false)}
         prefix="custom_invoice"
-        docId={linkedPreviewId || previewId}
-        candidateIds={previewCandidateIds}
-        docNumber={invoiceNumber || draftId || cleanSelfId || ''}
+        docId={previewId}
+        {...pdfWorkflowIds}
+        docNumber={invoiceNumber}
         lang={lang}
         dict={dict}
       />

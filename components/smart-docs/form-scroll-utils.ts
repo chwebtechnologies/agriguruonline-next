@@ -29,19 +29,23 @@ export function handleFormFocusScroll(e: React.FocusEvent<HTMLElement>) {
   const containerRect = container.getBoundingClientRect();
   const fieldRect = fieldWrapper.getBoundingClientRect();
 
-  const topBuffer = 20;
-  const bottomBuffer = 30;
+  // DOM rectangles include page zoom, while scrollBy takes local CSS pixels.
+  const scale = containerRect.height / container.offsetHeight;
+  if (!Number.isFinite(scale) || scale <= 0) return;
+
+  const topBuffer = 20 * scale;
+  const bottomBuffer = 30 * scale;
 
   if (fieldRect.bottom > containerRect.bottom - bottomBuffer) {
     const delta = fieldRect.bottom - (containerRect.bottom - bottomBuffer);
     container.scrollBy({
-      top: delta,
+      top: delta / scale,
       behavior: 'smooth',
     });
   } else if (fieldRect.top < containerRect.top + topBuffer) {
     const delta = fieldRect.top - (containerRect.top + topBuffer);
     container.scrollBy({
-      top: delta,
+      top: delta / scale,
       behavior: 'smooth',
     });
   }

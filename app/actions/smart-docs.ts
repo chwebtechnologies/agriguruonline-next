@@ -69,7 +69,6 @@ import {
   generateSmartDocsCuid,
   isValidCuidOrId,
   extractApiValidationErrors,
-  convertDataUrlToBlob,
   formDataToContractJson,
   extractSpecificationFromItem,
   parsePackingBagWeightKg,
@@ -397,7 +396,7 @@ export async function getStepperListAction(
     const steps = extractStepperList(rawRes);
 
     return {
-      success: Boolean(rawRes?.success ?? true),
+      success: Boolean(rawRes && (rawRes.success ?? true)),
       data: steps,
       message: rawRes?.message,
     };
@@ -409,6 +408,35 @@ export async function getStepperListAction(
       data: [],
     };
   }
+}
+
+export async function getDraftStepContextAction(params: GetStepperListActionParams) {
+  const token = await getActionToken();
+  if (!token) return null;
+
+  const options = { lang: getSafeLang(params.lang || "en"), source: "web" };
+  const [stepper, instructions, products, paymentTerms, currencies, documents, countries] = await Promise.all([
+    getStepperListAction(params),
+    smartDocsService.getInstructions(options, token),
+    smartDocsService.getProducts(options, token),
+    smartDocsService.getPaymentTerms(options, token),
+    smartDocsService.getCurrencies(options, token),
+    smartDocsService.getDocumentListForSelection(options, token),
+    smartDocsService.getCountries(options, token),
+  ]);
+  if (!stepper.success || !stepper.data.length) return null;
+
+  const { sellers, buyers } = extractInstructionsData(instructions);
+  return {
+    stepper,
+    sellers,
+    buyers,
+    products: extractProductsData(products),
+    paymentTerms: extractPaymentTermsData(paymentTerms),
+    currencies: extractCurrenciesData(currencies),
+    documents: extractDocumentListData(documents),
+    countries: countries ?? [],
+  };
 }
 
 export interface GetStepperDocsListActionParams {
@@ -7346,16 +7374,33 @@ export async function downloadDocPdfAction(
     const safeLang = getSafeLang(params.lang || "en");
     const prefix = params.prefix || "confirmation";
 
-    let res = await smartDocsService.downloadDocPdf(
-      {
+    const downloadPdf = async (accessToken: string) => {
+      const request = {
         prefix,
-        id: candidateIds[0] || cleanId,
+        id: candidateIds[0],
         candidateIds,
         lang: safeLang,
         source: "web",
-      },
-      token
-    );
+      };
+      const result = await smartDocsService.downloadDocPdf(request, accessToken);
+      if (result.success || !isCustomInvoice || /401|unauthorized/i.test(result.error || "")) return result;
+
+      // Legacy workflow links can point to a parent rather than to the invoice itself.
+      const attemptedIds = new Set(candidateIds);
+      for (const lookupId of candidateIds) {
+        const details = await smartDocsService.getCustomInvoice(lookupId, { lang: safeLang, source: "web" }, accessToken);
+        const invoice = extractCustomInvoiceData(details);
+        const invoiceId = sanitizeDocId(invoice?.id);
+        if (isPlaceholder(invoiceId) || attemptedIds.has(invoiceId)) continue;
+
+        attemptedIds.add(invoiceId);
+        const retry = await smartDocsService.downloadDocPdf({ ...request, id: invoiceId, candidateIds: [] }, accessToken);
+        if (retry.success || /401|unauthorized/i.test(retry.error || "")) return retry;
+      }
+      return result;
+    };
+
+    let res = await downloadPdf(token);
 
     // If unauthorized, retry once with refreshed token
     if (
@@ -7368,16 +7413,7 @@ export async function downloadDocPdfAction(
         const refreshRes = await refreshTokensAction();
         if (refreshRes.success && refreshRes.access_token) {
           token = refreshRes.access_token;
-          res = await smartDocsService.downloadDocPdf(
-            {
-              prefix,
-              id: candidateIds[0] || cleanId,
-              candidateIds,
-              lang: safeLang,
-              source: "web",
-            },
-            refreshRes.access_token
-          );
+          res = await downloadPdf(token);
         }
       } catch (refErr) {
         console.warn("[downloadDocPdfAction] Retry token refresh failed:", refErr);

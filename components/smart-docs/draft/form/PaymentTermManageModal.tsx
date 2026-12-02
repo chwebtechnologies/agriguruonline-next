@@ -201,7 +201,7 @@ export function PaymentTermManageModal({
       className="fixed inset-0 w-full h-full z-9999 flex items-center justify-center p-3 sm:p-4 bg-black/60 dark:bg-black/75 backdrop-blur-xs animate-in fade-in duration-200"
     >
       <div
-        className="w-full max-w-lg bg-card border border-border text-foreground rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200"
+        className="w-full max-w-lg max-h-full bg-card border border-border text-foreground rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -243,7 +243,7 @@ export function PaymentTermManageModal({
         <form
           onSubmit={handleSubmit}
           onFocusCapture={handleFormFocusScroll}
-          className="p-5 flex flex-col gap-4 text-xs sm:text-sm overflow-y-auto custom-scrollbar flex-1 scroll-smooth"
+          className="p-5 flex flex-col gap-4 text-xs sm:text-sm min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar scroll-smooth"
         >
           {/* Quick preset chips */}
           {mode === 'add' && (

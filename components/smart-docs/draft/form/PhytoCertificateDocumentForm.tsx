@@ -4,6 +4,8 @@ import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
+import DocCocFields from './DocCocFields';
+import type { CocFields } from '../coc-fields';
 import DocTitleInput from './DocTitleInput';
 import DocToggle from './DocToggle';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
@@ -36,6 +38,7 @@ import {
 
 export interface PhytoCertificateDocumentFormProps {
   initialData?: any;
+  shipmentCocFields?: CocFields;
   dataVersion?: number;
   phytoCertificateId?: string;
   packingListId?: string;
@@ -291,6 +294,7 @@ function formatTransitClause(transitClause: string, data: any): string {
 
 export function PhytoCertificateDocumentForm({
   initialData,
+  shipmentCocFields,
   dataVersion = 0,
   phytoCertificateId,
   packingListId,
@@ -979,7 +983,7 @@ export function PhytoCertificateDocumentForm({
         if (savedId) {
           lastLoadedDocIdRef.current = savedId;
           setDraftId(savedId);
-          if (typeof window !== 'undefined') {
+          if (!onSaveSuccess && typeof window !== 'undefined') {
             const url = new URL(window.location.href);
             url.searchParams.set('id', savedId);
             url.searchParams.set('step', 'phyto-certificate');
@@ -1691,6 +1695,8 @@ export function PhytoCertificateDocumentForm({
               </span>
             </div>
           </div>
+
+          <DocCocFields data={initialData} shipmentCocFields={shipmentCocFields} />
 
           {/*
             ROW 19: TRANSIT CLAUSE

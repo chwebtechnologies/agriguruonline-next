@@ -417,7 +417,6 @@ export function WqCertificateDocumentForm({
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [previewDocId, setPreviewDocId] = useState<string>('');
-  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -1025,7 +1024,7 @@ export function WqCertificateDocumentForm({
         if (newId) {
           lastLoadedDocIdRef.current = newId;
           setDraftId(newId);
-          if (typeof window !== 'undefined') {
+          if (!onSaveSuccess && typeof window !== 'undefined') {
             const url = new URL(window.location.href);
             url.searchParams.set('id', newId);
             url.searchParams.set('step', 'wq-certificate');
@@ -2024,7 +2023,6 @@ export function WqCertificateDocumentForm({
         onClose={() => {
           setIsPreviewOpen(false);
           setPreviewDocId('');
-          setPreviewHtml(null);
         }}
         prefix="wq_certificate"
         docId={previewDocId || getOwnWqCertificateId() || getEffectiveWqCertificateId()}

@@ -505,13 +505,13 @@ export function SmartDocsMenu({
       {/* Logout Confirmation Popup */}
       {showLogoutConfirm && mounted && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm px-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
           onClick={() => setShowLogoutConfirm(false)}
           role="dialog"
           aria-modal="true"
         >
           <div
-            className="bg-background rounded-2xl p-5 w-full sm:w-max max-w-[95vw] shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200 my-auto"
+            className="bg-background rounded-2xl p-5 w-full sm:w-max max-w-full max-h-full overflow-y-auto overscroll-contain shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex gap-4 items-center mb-6">
@@ -522,7 +522,7 @@ export function SmartDocsMenu({
                 <h2 className="text-[17px] font-bold text-brand-red mb-1 leading-none text-center">
                   {dict?.header?.logout || 'Logout'}
                 </h2>
-                <p className="text-foreground/80 text-[14px] leading-snug whitespace-nowrap text-center">
+                <p className="text-foreground/80 text-[14px] leading-snug text-center">
                   Are you sure you want to log out of your account?
                 </p>
               </div>

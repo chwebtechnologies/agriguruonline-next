@@ -3218,7 +3218,7 @@ export function ShipmentInstructionDocumentForm({
         isFormInitializedRef.current = true;
         isDraftSavedToBackendRef.current = true;
         markDraftSaved();
-        if (typeof window !== 'undefined') {
+        if (!onSaveSuccess && typeof window !== 'undefined') {
           const url = new URL(window.location.href);
           url.searchParams.set('id', cleanId);
           url.searchParams.set('step', 'shipment');

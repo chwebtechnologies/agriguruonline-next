@@ -14,6 +14,7 @@ import { getDictionary } from '@/app/[lang]/dictionaries';
 import { getValidAuthToken } from '@/lib/auth-token';
 
 export const dynamic = 'force-dynamic';
+export const unstable_dynamicStaleTime = 0;
 
 export default async function SellersPage(props: {
   params: Promise<{ lang: string }>;

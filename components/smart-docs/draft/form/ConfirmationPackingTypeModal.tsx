@@ -272,7 +272,7 @@ export default function ConfirmationPackingTypeModal({
       }}
     >
       <div
-        className="w-full max-w-[620px] bg-card text-card-foreground border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[85%] sm:max-h-[92vh] animate-in zoom-in-95 duration-200"
+        className="w-full max-w-[620px] bg-card text-card-foreground border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[85%] sm:max-h-[92%] animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -305,7 +305,7 @@ export default function ConfirmationPackingTypeModal({
         <form
           onSubmit={handleSubmit}
           onFocusCapture={handleFormFocusScroll}
-          className="p-5 flex flex-col gap-4 text-xs sm:text-sm overflow-y-auto custom-scrollbar flex-1 scroll-smooth"
+          className="p-5 flex flex-col gap-4 text-xs sm:text-sm min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar scroll-smooth"
         >
           {/* Row 1: Packing Title & Quantity */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

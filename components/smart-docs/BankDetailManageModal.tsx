@@ -181,7 +181,7 @@ export default function BankDetailManageModal({
       }}
     >
       <div
-        className="relative w-full max-w-lg bg-background text-foreground border border-border rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-150"
+        className="relative w-full max-w-lg bg-background text-foreground border border-border rounded-2xl shadow-2xl flex flex-col max-h-[90%] overflow-hidden animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -218,7 +218,7 @@ export default function BankDetailManageModal({
         )}
 
         {/* Modal Body (Seller Bank Details Tab UI) */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-3 text-xs sm:text-sm">
+        <form onSubmit={handleSubmit} className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-3 text-xs sm:text-sm">
           <div className="rounded-xl border border-border bg-muted/20 dark:bg-muted/15 p-3.5 sm:p-4 space-y-3">
             {/* Top Bar inside the container matching SellerManageModal */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

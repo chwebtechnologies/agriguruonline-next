@@ -4,6 +4,8 @@ import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import DocUnderlineInput from './DocUnderlineInput';
+import DocCocFields from './DocCocFields';
+import type { CocFields } from '../coc-fields';
 import DocTitleInput from './DocTitleInput';
 import DocToggle from './DocToggle';
 import DocPrintPreviewModal from './DocPrintPreviewModal';
@@ -36,6 +38,7 @@ import {
 
 export interface FumigationCertificateDocumentFormProps {
   initialData?: any;
+  shipmentCocFields?: CocFields;
   dataVersion?: number;
   fumigationCertificateId?: string;
   phytoCertificateId?: string;
@@ -334,6 +337,7 @@ function resolveTransitClause(data: any): string {
 
 export function FumigationCertificateDocumentForm({
   initialData,
+  shipmentCocFields,
   dataVersion = 0,
   fumigationCertificateId,
   phytoCertificateId,
@@ -1012,7 +1016,7 @@ export function FumigationCertificateDocumentForm({
         if (savedId) {
           lastLoadedDocIdRef.current = savedId;
           setDraftId(savedId);
-          if (typeof window !== 'undefined') {
+          if (!onSaveSuccess && typeof window !== 'undefined') {
             const url = new URL(window.location.href);
             url.searchParams.set('id', savedId);
             url.searchParams.set('step', 'fumigation-certificate');
@@ -1721,6 +1725,8 @@ export function FumigationCertificateDocumentForm({
               </span>
             </div>
           </div>
+
+          <DocCocFields data={initialData} shipmentCocFields={shipmentCocFields} />
 
           {/*
             ROW 19: TRANSIT CLAUSE

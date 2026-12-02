@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import DocSignatureBox from './DocSignatureBox';
 
 export interface ContractSignatureSectionProps {
+  pendingImageUploads: Set<symbol>;
   isSalesBrokerAllowed?: boolean | null;
 
   exporterTitle: string;
@@ -37,6 +38,7 @@ export interface ContractSignatureSectionProps {
 }
 
 export function ContractSignatureSection({
+  pendingImageUploads,
   isSalesBrokerAllowed = false,
 
   exporterTitle,
@@ -91,6 +93,7 @@ export function ContractSignatureSection({
           partyType="importer"
           title={importerTitle}
           onTitleChange={onImporterTitleChange}
+          pendingImageUploads={pendingImageUploads}
           signatureUrl={importerSignature}
           onSignatureChange={onImporterSignatureChange}
           authorityTitle={importerAuthorityTitle}
@@ -106,6 +109,7 @@ export function ContractSignatureSection({
             partyType="broker"
             title={brokerTitle}
             onTitleChange={onBrokerTitleChange}
+            pendingImageUploads={pendingImageUploads}
             signatureUrl={brokerSignature}
             onSignatureChange={onBrokerSignatureChange}
             authorityTitle={brokerAuthorityTitle}
@@ -121,6 +125,7 @@ export function ContractSignatureSection({
           partyType="exporter"
           title={exporterTitle}
           onTitleChange={onExporterTitleChange}
+          pendingImageUploads={pendingImageUploads}
           signatureUrl={exporterSignature}
           onSignatureChange={onExporterSignatureChange}
           authorityTitle={exporterAuthorityTitle}
@@ -193,6 +198,7 @@ export function ContractSignatureSection({
                 partyType="exporter"
                 title={exporterTitle}
                 onTitleChange={onExporterTitleChange}
+                pendingImageUploads={pendingImageUploads}
                 signatureUrl={exporterSignature}
                 onSignatureChange={onExporterSignatureChange}
                 authorityTitle={exporterAuthorityTitle}
@@ -260,6 +266,7 @@ export function ContractSignatureSection({
                 partyType="broker"
                 title={brokerTitle}
                 onTitleChange={onBrokerTitleChange}
+                pendingImageUploads={pendingImageUploads}
                 signatureUrl={brokerSignature}
                 onSignatureChange={onBrokerSignatureChange}
                 authorityTitle={brokerAuthorityTitle}
@@ -327,6 +334,7 @@ export function ContractSignatureSection({
               partyType="importer"
               title={importerTitle}
               onTitleChange={onImporterTitleChange}
+              pendingImageUploads={pendingImageUploads}
               signatureUrl={importerSignature}
               onSignatureChange={onImporterSignatureChange}
               authorityTitle={importerAuthorityTitle}

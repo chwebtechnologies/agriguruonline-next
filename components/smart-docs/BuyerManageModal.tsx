@@ -1,5 +1,7 @@
 'use client';
 
+import { smartDocsImageFile } from '@/lib/smart-docs-image';
+import { smartDocsImagesReady, useSmartDocsImageUpload } from './useSmartDocsImageUpload';
 import React, { useState, useEffect, useRef, useMemo, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
 import flags from 'react-phone-number-input/flags';
@@ -1055,27 +1057,21 @@ export default function BuyerManageModal({
   }, [isOpen, isPhoneDropdownOpen, isCountryDropdownOpen, isSavingBusiness, isSavingConsignees, isSavingNotifyParties, isLoading, onClose]);
 
   // Upload Company Logo
+  const pendingImageUploads = useRef(new Set<symbol>()).current;
+  const { uploadImage: uploadLogo, cancelUpload: cancelLogoUpload } = useSmartDocsImageUpload(pendingImageUploads);
+  useEffect(() => {
+    if (!isOpen) cancelLogoUpload();
+  }, [isOpen, cancelLogoUpload]);
+
   const handleLogoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      toast.error('Please select an image file (PNG, JPG, SVG, WEBP)');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result as string;
-      setCompanyLogo(result);
+    void uploadLogo(file, 800, (image) => {
+      setCompanyLogo(image);
       clearFieldError('company_logo', 'logo');
-      toast.success('Company logo uploaded successfully');
-    };
-    reader.onerror = () => {
-      toast.error('Failed to read logo file');
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    });
   };
 
   const handleSelectCountry = (c: { code: Country; name: string }) => {
@@ -1175,29 +1171,10 @@ export default function BuyerManageModal({
     return Object.keys(newErrors).length === 0;
   };
 
-  const dataUrlToFile = (dataUrl: string, filename: string): File | null => {
-    if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return null;
-    try {
-      const parts = dataUrl.split(',');
-      if (parts.length < 2) return null;
-      const match = parts[0].match(/:(.*?);/);
-      const mime = match ? match[1] : 'image/png';
-      const bstr = atob(parts[1]);
-      let n = bstr.length;
-      const u8arr = new Uint8Array(n);
-      while (n--) {
-        u8arr[n] = bstr.charCodeAt(n);
-      }
-      return new File([u8arr], filename, { type: mime });
-    } catch {
-      return null;
-    }
-  };
-
   // Handle Save Business Details
   const handleSaveBusinessSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!validateBusinessDetails()) return;
+    if (!smartDocsImagesReady(pendingImageUploads) || !validateBusinessDetails()) return;
 
     setIsSavingBusiness(true);
 
@@ -1205,9 +1182,9 @@ export default function BuyerManageModal({
     formData.append('type', 'B');
     if (savedBuyerId) formData.append('id', savedBuyerId);
     formData.append('company_name', companyName.trim());
-    formData.append('address', address.trim());
-    formData.append('city', city.trim());
-    formData.append('state', stateName.trim());
+    if (address.trim()) formData.append('address', address.trim());
+    if (city.trim()) formData.append('city', city.trim());
+    if (stateName.trim()) formData.append('state', stateName.trim());
     if (selectedCountryName) formData.append('country', selectedCountryName.trim());
     if (selectedCountryId) formData.append('country_id', selectedCountryId.trim());
 
@@ -1219,17 +1196,17 @@ export default function BuyerManageModal({
       formData.append('phone_country_code', cleanDialCode);
     }
 
-    formData.append('zip_code', zipcode.trim());
+    if (zipcode.trim()) formData.append('zip_code', zipcode.trim());
     const cleanEmail = email.trim();
     if (cleanEmail) {
       formData.append('email', cleanEmail);
     }
-    formData.append('certificate_name_number', certificateNameNumber.trim());
-    formData.append('authority_name', authorityName.trim());
+    if (certificateNameNumber.trim()) formData.append('certificate_name_number', certificateNameNumber.trim());
+    if (authorityName.trim()) formData.append('authority_name', authorityName.trim());
 
     if (authorisedSignature) {
       if (authorisedSignature.startsWith('data:')) {
-        const sigFile = dataUrlToFile(authorisedSignature, 'authorised_signature.png');
+        const sigFile = smartDocsImageFile(authorisedSignature, 'authorised_signature.png');
         if (sigFile) formData.append('authorised_signature', sigFile);
       } else {
         const cleanSig = authorisedSignature
@@ -1241,7 +1218,7 @@ export default function BuyerManageModal({
 
     if (companyLogo) {
       if (companyLogo.startsWith('data:')) {
-        const logoFile = dataUrlToFile(companyLogo, 'company_logo.png');
+        const logoFile = smartDocsImageFile(companyLogo, 'company_logo.png');
         if (logoFile) formData.append('company_logo', logoFile);
       } else {
         const cleanLogo = companyLogo
@@ -1949,7 +1926,7 @@ export default function BuyerManageModal({
     >
       <div
         style={{ transform: 'translate3d(0, 0, 0)', backfaceVisibility: 'hidden' }}
-        className="w-full max-w-2xl max-h-[85%] sm:max-h-[85vh] bg-card border border-border text-foreground rounded-2xl shadow-2xl overflow-hidden flex flex-col transform-gpu animate-in zoom-in-95 duration-200"
+        className="w-full max-w-2xl max-h-[85%] bg-card border border-border text-foreground rounded-2xl shadow-2xl overflow-hidden flex flex-col transform-gpu animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header (Exact same as Seller) */}
@@ -2069,7 +2046,7 @@ export default function BuyerManageModal({
         {isLoading ? (
           <div
             style={{ transform: 'translate3d(0, 0, 0)', backfaceVisibility: 'hidden' }}
-            className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-4 animate-pulse transform-gpu"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-4 animate-pulse transform-gpu"
           >
             {/* Shimmer Skeletons matching SellerManageModal exactly */}
             <div className="flex flex-col sm:flex-row gap-3.5 items-start">
@@ -2098,7 +2075,7 @@ export default function BuyerManageModal({
             ref={modalBodyRef}
             onFocusCapture={handleFormFocusScroll}
             style={{ WebkitOverflowScrolling: 'touch' }}
-            className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-4 text-xs sm:text-sm scroll-smooth"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-4 text-xs sm:text-sm scroll-smooth"
           >
             {/* ======================================================== */}
             {/* TAB 1: BUSINESS DETAILS (EXACT SAME AS SELLER) */}
@@ -2137,6 +2114,7 @@ export default function BuyerManageModal({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            cancelLogoUpload();
                             setCompanyLogo('');
                             clearFieldError('company_logo', 'logo');
                           }}
@@ -2475,6 +2453,7 @@ export default function BuyerManageModal({
                   <div className="w-full">
                     <DocSignatureBox
                       partyType="importer"
+                      pendingImageUploads={pendingImageUploads}
                       signatureUrl={authorisedSignature}
                       onSignatureChange={(val: string) => {
                         setAuthorisedSignature(val);
@@ -3159,6 +3138,17 @@ export default function BuyerManageModal({
           >
             {dict?.common?.cancel || 'Cancel'}
           </button>
+
+          {mode === 'add' && !basicDetailsOnly && !singleTabOnly && activeTab !== 'business' && (
+            <button
+              type="button"
+              onClick={() => activeTab === 'consignee' ? setActiveTab('notify_party') : onClose()}
+              disabled={isSavingConsignees || isSavingNotifyParties || isLoadingConsignees || isLoadingNotifyParties || isLoading}
+              className="h-9.5 px-4 text-xs font-semibold rounded-lg border border-border hover:bg-muted text-muted-foreground transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {dict?.common?.skip || 'Skip'}
+            </button>
+          )}
 
           {activeTab === 'business' ? (
             <button

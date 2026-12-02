@@ -1,5 +1,6 @@
 import { getSmartDocsApiUrl, getSafeLang, getAssetsUrl, sanitizeErrorMessage } from '@/lib/api-utils';
 import { customFetch, customFetchJSON } from './fetcher';
+import { smartDocsImageFile, smartDocsImageFilename } from '@/lib/smart-docs-image';
 
 export interface SmartDocsListParams {
   page?: number;
@@ -824,36 +825,6 @@ export function formDataToContractJson(fd: any): Record<string, any> {
   return cleanContractPayload(json);
 }
 
-/**
- * Robustly converts a base64 Data URL to a Blob in both browser and Node.js environments.
- */
-export function convertDataUrlToBlob(dataUrl: string): Blob | null {
-  try {
-    if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return null;
-    const parts = dataUrl.split(',');
-    if (parts.length < 2) return null;
-    const mimeMatch = parts[0].match(/:(.*?);/);
-    const mime = mimeMatch ? mimeMatch[1] : 'image/png';
-    const base64Str = parts[1];
-
-    if (typeof atob === 'function') {
-      const binary = atob(base64Str);
-      const array = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        array[i] = binary.charCodeAt(i);
-      }
-      return new Blob([array], { type: mime });
-    } else if (typeof Buffer !== 'undefined') {
-      const buf = Buffer.from(base64Str, 'base64');
-      return new Blob([buf], { type: mime });
-    }
-    return null;
-  } catch (e) {
-    console.warn('[convertDataUrlToBlob] conversion failed:', e);
-    return null;
-  }
-}
-
 const CONTRACT_SIGNATURE_FIELDS = {
   seller_signature: ['seller_signature', 'seller_signature_url', 'exporter_signature', 'exporter_signature_url'],
   buyer_signature: ['buyer_signature', 'buyer_signature_url', 'importer_signature', 'importer_signature_url'],
@@ -874,19 +845,26 @@ function getContractSignatureDataUrls(payload: any, isFormData: boolean): Record
   return signatures;
 }
 
-function buildContractRequest(payload: Record<string, any>, signatures: Record<string, string>) {
+async function sendContractRequest(
+  url: string,
+  options: Parameters<typeof customFetch>[1],
+  payload: Record<string, any>,
+  signatures: Record<string, string>
+) {
   const signatureEntries = Object.entries(signatures);
-  // Multipart field names can describe populated rows. JSON carries an actual empty array.
-  if (signatureEntries.length === 0 || payload.partial_breakdown.length === 0) {
-    return {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...payload, ...signatures }),
-    };
-  }
+  const sendJson = () => customFetch(url, {
+    ...options,
+    headers: { Accept: 'application/json, text/plain, */*', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, ...signatures }),
+  });
+  if (signatureEntries.length === 0) return sendJson();
 
   const body = new FormData();
+  const uploadedAliases = new Set(
+    signatureEntries.flatMap(([field]) => CONTRACT_SIGNATURE_FIELDS[field as keyof typeof CONTRACT_SIGNATURE_FIELDS])
+  );
   for (const [key, value] of Object.entries(payload)) {
-    if (value === undefined || value === null) continue;
+    if (value === undefined || value === null || uploadedAliases.has(key)) continue;
     if (key === 'splits' || key === 'partial_breakdown') {
       for (const [index, row] of value.entries()) {
         for (const [field, fieldValue] of Object.entries(row)) {
@@ -902,13 +880,27 @@ function buildContractRequest(payload: Record<string, any>, signatures: Record<s
     }
   }
   for (const [field, dataUrl] of signatureEntries) {
-    const blob = convertDataUrlToBlob(dataUrl);
-    if (blob) {
-      body.set(field, blob, `${field}.png`);
-      if (!body.has(`remove_${field}`)) body.append(`remove_${field}`, 'false');
-    }
+    const file = smartDocsImageFile(dataUrl, `${field}.png`);
+    if (!file) throw new Error('Could not read a contract signature image.');
+    body.set(field, file);
+    if (!body.has(`remove_${field}`)) body.append(`remove_${field}`, 'false');
   }
-  return { headers: undefined, body };
+
+  const response = await customFetch(url, {
+    ...options,
+    headers: { Accept: 'application/json, text/plain, */*' },
+    body,
+  });
+  // Some deployments require a literal empty partial_breakdown array. Retry
+  // after an explicit validation rejection using the JSON contract format.
+  if (
+    payload.partial_breakdown.length === 0 &&
+    (response.status === 400 || response.status === 422) &&
+    /splits|partial.breakdown/i.test(await response.clone().text())
+  ) {
+    return sendJson();
+  }
+  return response;
 }
 
 /**
@@ -1283,7 +1275,7 @@ const customInvoiceOptionalRateFields = new Set([
 ]);
 
 function isCustomInvoiceMissing(message: unknown): boolean {
-  return /^(?:resource not found|(?:custom )?invoice (?:not found|does not exist))[.!]?$/i.test(String(message ?? '').trim());
+  return /^(?:resource not found|smart docs record not found|(?:custom )?invoice (?:not found|does not exist))[.!]?$/i.test(String(message ?? '').trim());
 }
 
 async function mutateCustomInvoice(
@@ -1307,12 +1299,13 @@ async function mutateCustomInvoice(
   for (const [key, aliases] of Object.entries(customInvoiceFields)) {
     const value = [key, ...aliases].map(read).find((entry) => entry !== null && entry !== undefined);
     if (value instanceof Blob) {
-      fields.set(key, value);
+      const filename = value instanceof File ? value.name : `${key}.png`;
+      fields.set(key, value, smartDocsImageFilename(filename, value.type));
     } else if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
       if (key === 'seller_signature' && typeof value === 'string' && value.startsWith('data:')) {
-        const signature = convertDataUrlToBlob(value);
+        const signature = smartDocsImageFile(value, 'seller_signature.png');
         if (!signature) return { success: false, message: 'Invalid seller signature image' };
-        fields.set(key, signature, 'seller_signature.png');
+        fields.set(key, signature);
       } else {
         const trimmed = String(value).trim();
         if (trimmed === '' && customInvoiceOptionalRateFields.has(key)) continue;
@@ -1700,8 +1693,7 @@ export const smartDocsService = {
         });
 
         lastResponse = response;
-        const data = response?.data;
-        if (response && data && (!Array.isArray(data) || data.length > 0)) {
+        if (extractStepperList(response).length > 0) {
           return response;
         }
       } catch (error) {
@@ -2672,7 +2664,7 @@ export const smartDocsService = {
           lang_code: safeLang,
           source: params.source || 'web',
         },
-        cache: 'default',
+        cache: 'no-store',
       });
 
       const records = response?.data?.countries ?? response?.countries ?? response?.data ?? [];
@@ -3225,7 +3217,7 @@ export const smartDocsService = {
 
   /**
    * Updates bank details for a seller/instruction with authentication:
-   * PATCH /dms-fields/bank-details/:sellerId?lang_code=en&source=web
+   * PATCH /instructions/bank-details/:sellerId?lang_code=en&source=web
    * Request body format: { items: [ { id?, name, account_details } ] }
    */
   updateSellerBankDetails: async (
@@ -3243,7 +3235,9 @@ export const smartDocsService = {
     const safeLang = getSafeLang(params.lang || 'en');
     const source = params.source || 'web';
 
-    const url = `${baseUrl}/dms-fields/bank-details/${encodeURIComponent(cleanId)}`;
+    const bankDetailsPath = `bank-details/${encodeURIComponent(cleanId)}`;
+    const url = `${baseUrl}/instructions/${bankDetailsPath}`;
+    const legacyUrl = `${baseUrl}/dms-fields/${bankDetailsPath}`;
 
     // Normalize items array
     let rawItems: any[] = [];
@@ -3283,17 +3277,18 @@ export const smartDocsService = {
         if (!isValidCuidOrId(itemId)) {
           itemId = generateSmartDocsCuid();
         }
+        const accountDetails = String(
+          item.account_details ??
+          item.accountDetails ??
+          item.bank_details ??
+          item.bankDetails ??
+          item.details ??
+          ''
+        ).trim();
         return {
           id: itemId,
           name: String(item.name || item.bank_name || item.bankName || '').trim(),
-          account_details: String(
-            item.account_details ??
-            item.accountDetails ??
-            item.bank_details ??
-            item.bankDetails ??
-            item.details ??
-            ''
-          ).trim(),
+          ...(accountDetails && { account_details: accountDetails }),
         };
       });
 
@@ -3310,37 +3305,23 @@ export const smartDocsService = {
     };
 
     try {
-      let response = await customFetch(url, {
+      const options = {
         method: 'PATCH',
         token,
-        params: {
-          lang_code: safeLang,
-          source,
-        },
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        params: { lang_code: safeLang, source },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyObj),
-        cache: 'no-store',
-      });
+        cache: 'no-store' as const,
+      };
+      let response = await customFetch(url, options);
 
-      // If method is not supported (404/405), fallback to PUT
-      if (!response.ok && (response.status === 404 || response.status === 405)) {
-        const putResponse = await customFetch(url, {
-          method: 'PUT',
-          token,
-          params: {
-            lang_code: safeLang,
-            source,
-          },
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(bodyObj),
-          cache: 'no-store',
-        });
-        if (putResponse.ok || (putResponse.status !== 404 && putResponse.status !== 405)) {
-          response = putResponse;
+      if (response.status === 404 || response.status === 405) {
+        response = await customFetch(legacyUrl, options);
+        if (response.status === 404 || response.status === 405) {
+          const putResponse = await customFetch(legacyUrl, { ...options, method: 'PUT' });
+          if (putResponse.status !== 404 && putResponse.status !== 405) {
+            response = putResponse;
+          }
         }
       }
 
@@ -4142,15 +4123,13 @@ export const smartDocsService = {
 
     const endpoints = isEdit
       ? [
-          { url: `${baseUrl}/instructions/buyer-instruction/${encodeURIComponent(cleanId)}?lang_code=en&source=web`, method: 'PATCH' as const },
-          { url: `${baseUrl}/instructions/${cleanId}?type=B&lang_code=en&source=web`, method: 'PATCH' as const },
+          { url: `${baseUrl}/instructions/${encodeURIComponent(cleanId)}?lang_code=en&source=web`, method: 'PATCH' as const },
           { url: `${baseUrl}/instructions/${cleanId}?type=B&lang_code=en&source=web`, method: 'PUT' as const },
           { url: `${baseUrl}/instructions/${cleanId}?type=B&lang_code=en&source=web`, method: 'POST' as const },
         ]
       : [
           { url: `${baseUrl}/instructions?type=B&lang_code=en&source=web`, method: 'POST' as const },
           { url: `${baseUrl}/instructions`, method: 'POST' as const },
-          { url: `${baseUrl}/instructions/buyer-instruction`, method: 'POST' as const },
         ];
 
     let lastErrorMessage = isEdit ? 'Failed to update buyer' : 'Failed to create buyer';
@@ -4299,8 +4278,7 @@ export const smartDocsService = {
     }
 
     const endpoints = [
-      { method: 'PATCH' as const, url: `${baseUrl}/instructions/buyer-instruction/${encodeURIComponent(cleanId)}?lang_code=${safeLang}&source=${source}` },
-      { method: 'PATCH' as const, url: `${url}?type=B&lang_code=${safeLang}&source=${source}` },
+      { method: 'PATCH' as const, url: `${url}?lang_code=${safeLang}&source=${source}` },
       { method: 'PUT' as const, url: `${url}?type=B&lang_code=${safeLang}&source=${source}` },
       { method: 'POST' as const, url: `${url}?type=B&lang_code=${safeLang}&source=${source}` },
     ];
@@ -4649,8 +4627,7 @@ export const smartDocsService = {
         const certVal = String(item.certificate_name_number || item.certificate_name_and_number || item.certificateNo || '').trim();
         const emailVal = String(item.email || '').trim();
 
-        const obj: any = {
-          company_name: String(item.company_name || item.name || '').trim(),
+        const optionalFields = {
           address: String(item.address || '').trim(),
           city: String(item.city || '').trim(),
           state: String(item.state || '').trim(),
@@ -4659,13 +4636,19 @@ export const smartDocsService = {
           zip_code: zipVal,
           contact_number: phoneVal,
         };
-        if (phoneDialCodeVal) obj.phone_country_code = phoneDialCodeVal;
+        const obj = {
+          ...Object.fromEntries(Object.entries(optionalFields).filter(([, value]) => value)),
+          company_name: String(item.company_name || item.name || '').trim(),
+          ...(phoneDialCodeVal && { phone_country_code: phoneDialCodeVal }),
+          ...(countryIdVal && { country_id: countryIdVal }),
+          ...(certVal && { certificate_name_number: certVal }),
+          ...(emailVal && { email: emailVal }),
+        };
 
         let itemId = typeof item.id === 'string' ? item.id.trim() : typeof item._id === 'string' ? item._id.trim() : '';
         if (!isValidCuidOrId(itemId)) {
           itemId = generateSmartDocsCuid();
         }
-        obj.id = itemId;
 
         const isActive =
           item.is_active !== undefined
@@ -4673,13 +4656,7 @@ export const smartDocsService = {
             : item.status !== undefined
             ? Boolean(item.status === true || item.status === 1 || item.status === '1' || item.status === 'true' || item.status === 'active' || item.status === 'ACTIVE')
             : true;
-        obj.is_active = isActive;
-
-        if (countryIdVal) obj.country_id = countryIdVal;
-        if (certVal) obj.certificate_name_number = certVal;
-        if (emailVal) obj.email = emailVal;
-
-        return obj;
+        return { ...obj, id: itemId, is_active: isActive };
       });
 
     if (cleanItems.length === 0) {
@@ -4997,8 +4974,7 @@ export const smartDocsService = {
         const certVal = String(item.certificate_name_number || item.certificate_name_and_number || item.certificateNo || '').trim();
         const emailVal = String(item.email || '').trim();
 
-        const obj: any = {
-          company_name: String(item.company_name || item.name || '').trim(),
+        const optionalFields = {
           address: String(item.address || '').trim(),
           city: String(item.city || '').trim(),
           state: String(item.state || '').trim(),
@@ -5007,13 +4983,19 @@ export const smartDocsService = {
           zip_code: zipVal,
           contact_number: phoneVal,
         };
-        if (phoneDialCodeVal) obj.phone_country_code = phoneDialCodeVal;
+        const obj = {
+          ...Object.fromEntries(Object.entries(optionalFields).filter(([, value]) => value)),
+          company_name: String(item.company_name || item.name || '').trim(),
+          ...(phoneDialCodeVal && { phone_country_code: phoneDialCodeVal }),
+          ...(countryIdVal && { country_id: countryIdVal }),
+          ...(certVal && { certificate_name_number: certVal }),
+          ...(emailVal && { email: emailVal }),
+        };
 
         let itemId = typeof item.id === 'string' ? item.id.trim() : typeof item._id === 'string' ? item._id.trim() : '';
         if (!isValidCuidOrId(itemId)) {
           itemId = generateSmartDocsCuid();
         }
-        obj.id = itemId;
 
         const isActive =
           item.is_active !== undefined
@@ -5021,13 +5003,7 @@ export const smartDocsService = {
             : item.status !== undefined
             ? Boolean(item.status === true || item.status === 1 || item.status === '1' || item.status === 'true' || item.status === 'active' || item.status === 'ACTIVE')
             : true;
-        obj.is_active = isActive;
-
-        if (countryIdVal) obj.country_id = countryIdVal;
-        if (certVal) obj.certificate_name_number = certVal;
-        if (emailVal) obj.email = emailVal;
-
-        return obj;
+        return { ...obj, id: itemId, is_active: isActive };
       });
 
     if (cleanItems.length === 0) {
@@ -5549,22 +5525,16 @@ export const smartDocsService = {
           jsonToSend.confirmation_id = cleanConfId;
         }
 
-        const request = buildContractRequest(jsonToSend, signatures);
         try {
-          const response = await customFetch(candidate.url, {
-            ...request,
+          const response = await sendContractRequest(candidate.url, {
             method: candidate.method,
             token,
-            headers: {
-              Accept: 'application/json, text/plain, */*',
-              ...request.headers,
-            },
             params: {
               lang_code: safeLang,
               source: params.source || 'web',
             },
             cache: 'no-store',
-          });
+          }, jsonToSend, signatures);
 
           const text = await response.text().catch(() => '');
           let json: any = null;
@@ -5771,22 +5741,16 @@ export const smartDocsService = {
           jsonToSend.confirmation_id = cleanConfId;
         }
 
-        const request = buildContractRequest(jsonToSend, signatures);
         try {
-          const response = await customFetch(candidate.url, {
-            ...request,
+          const response = await sendContractRequest(candidate.url, {
             method: candidate.method,
             token,
-            headers: {
-              Accept: 'application/json, text/plain, */*',
-              ...request.headers,
-            },
             params: {
               lang_code: safeLang,
               source: params.source || 'web',
             },
             cache: 'no-store',
-          });
+          }, jsonToSend, signatures);
 
           const text = await response.text().catch(() => '');
           let json: any = null;
@@ -11313,7 +11277,7 @@ export const smartDocsService = {
 
     let lastErrorMsg = 'Failed to download PDF';
 
-    for (const curId of candidateIds) {
+    const downloadFromTemplate = async (curId: string) => {
       for (const curPrefix of candidatePrefixes) {
         const url = `${baseUrl}/dms-templates/download-pdf`;
         try {
@@ -11395,14 +11359,6 @@ export const smartDocsService = {
                   json.download_url ||
                   json.data?.pdf_url ||
                   json.pdf_url;
-                if (directUrl && typeof directUrl === 'string' && directUrl.startsWith('http')) {
-                  return {
-                    success: true,
-                    url: directUrl,
-                    filename,
-                  };
-                }
-
                 // Check pdf_buffer / base64 in data or root
                 const rawBuffer =
                   json.data?.pdf_buffer ??
@@ -11416,7 +11372,9 @@ export const smartDocsService = {
                   json.pdfBuffer ??
                   json.buffer ??
                   json.file_buffer ??
+                  json.fileBuffer ??
                   json.base64 ??
+                  json.pdf ??
                   json.data;
 
                 const extractedBase64 = extractPdfBase64(rawBuffer);
@@ -11432,6 +11390,9 @@ export const smartDocsService = {
                     contentType: 'application/pdf',
                     filename,
                   };
+                }
+                if (typeof directUrl === 'string' && /^https?:\/\//i.test(directUrl)) {
+                  return { success: true, url: directUrl, filename };
                 }
               }
             } catch {
@@ -11459,10 +11420,22 @@ export const smartDocsService = {
           lastErrorMsg = downloadErr?.message || lastErrorMsg;
         }
       }
+    };
+
+    if (!isCustomInvoice) {
+      for (const id of candidateIds) {
+        const result = await downloadFromTemplate(id);
+        if (result) return result;
+      }
     }
 
     // Direct endpoint fallbacks if /dms-templates/download-pdf was not found
     for (const curId of candidateIds) {
+      if (isCustomInvoice) {
+        const result = await downloadFromTemplate(curId);
+        if (result) return result;
+      }
+
       const directEndpoints = isCommercialInvoice
         ? [
             `${baseUrl}/commercial-invoice/download-pdf/${encodeURIComponent(curId)}`,
@@ -11537,6 +11510,7 @@ export const smartDocsService = {
             `${baseUrl}/custom-invoice/pdf/${encodeURIComponent(curId)}`,
             `${baseUrl}/custom/download-pdf/${encodeURIComponent(curId)}`,
             `${baseUrl}/custom-invoices/download-pdf/${encodeURIComponent(curId)}`,
+            `${baseUrl}/custom-invoice/preview-pdf/${encodeURIComponent(curId)}`,
           ]
         : isProforma
         ? [
@@ -11581,15 +11555,19 @@ export const smartDocsService = {
                 const jsonStr = buffer.toString('utf-8');
                 const json = JSON.parse(jsonStr);
                 if (json && typeof json === 'object') {
-                  if (json.success === false || json.status === false) continue;
-                  const directUrlStr = json.data?.url || json.url || json.data?.download_url || json.download_url;
-                  if (directUrlStr && typeof directUrlStr === 'string' && directUrlStr.startsWith('http')) {
-                    return { success: true, url: directUrlStr, filename };
+                  if (json.success === false || json.status === false || Number(json.statusCode ?? json.status) >= 400) {
+                    lastErrorMsg = json.message || json.error || lastErrorMsg;
+                    continue;
                   }
-                  const rawBuf = json.data?.pdf_buffer ?? json.data?.buffer ?? json.pdf_buffer ?? json.buffer ?? json.data;
-                  const base64Str = extractPdfBase64(rawBuf);
+                  const serverFilename = json.data?.file_name || json.data?.filename || json.file_name || json.filename;
+                  if (typeof serverFilename === 'string' && serverFilename.trim()) filename = serverFilename.trim();
+                  const base64Str = extractPdfBase64(json);
                   if (base64Str && (!isCustomInvoice || Buffer.from(base64Str.slice(0, 1368), 'base64').includes('%PDF-'))) {
                     return { success: true, base64: base64Str, pdf_buffer: base64Str, data: { pdf_buffer: base64Str, file_name: filename }, contentType: 'application/pdf', filename };
+                  }
+                  const directUrlStr = json.data?.url || json.url || json.data?.download_url || json.download_url || json.data?.pdf_url || json.pdf_url;
+                  if (typeof directUrlStr === 'string' && /^https?:\/\//i.test(directUrlStr)) {
+                    return { success: true, url: directUrlStr, filename };
                   }
                 }
               } catch {
@@ -11748,6 +11726,9 @@ export function extractPdfBase64(raw: any): string | null {
     if (raw.file_buffer !== undefined) {
       return extractPdfBase64(raw.file_buffer);
     }
+    if (raw.fileBuffer !== undefined) {
+      return extractPdfBase64(raw.fileBuffer);
+    }
     if (raw.base64 !== undefined) {
       return extractPdfBase64(raw.base64);
     }
@@ -11762,52 +11743,29 @@ export function extractPdfBase64(raw: any): string | null {
   return null;
 }
 
-/**
- * Universal browser-safe downloader for Smart Docs PDF payloads.
- * Seamlessly handles:
- * - Direct HTTP URLs (fetch via Blob or window.open)
- * - Base64 strings (res.base64, res.pdf_buffer, res.data?.pdf_buffer)
- * - Node Buffer serialized as JSON ({ type: 'Buffer', data: number[] })
- * - Direct Byte Array (number[], Uint8Array, ArrayBuffer)
- */
-export function downloadPdfFromActionResponse(
-  res: any,
-  fallbackFilename: string
-): boolean {
-  if (typeof window === 'undefined' || !res) return false;
+type PdfActionPayload = {
+  base64?: string;
+  pdf_buffer?: unknown;
+  buffer?: unknown;
+  url?: string;
+  download_url?: string;
+  filename?: string;
+  data?: {
+    pdf_buffer?: unknown;
+    buffer?: unknown;
+    base64?: string;
+    url?: string;
+    download_url?: string;
+    pdf_url?: string;
+  };
+};
 
-  // 1. Direct URL handling
-  const directUrl =
-    res.url ||
-    res.data?.url ||
-    res.download_url ||
-    res.data?.download_url ||
-    res.data?.pdf_url;
-  if (directUrl && typeof directUrl === 'string' && directUrl.startsWith('http')) {
-    try {
-      fetch(directUrl)
-        .then((fileRes) => fileRes.blob())
-        .then((blob) => {
-          const blobUrl = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = blobUrl;
-          a.download = res.filename || fallbackFilename;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
-        })
-        .catch(() => {
-          window.open(directUrl, '_blank', 'noopener,noreferrer');
-        });
-      return true;
-    } catch {
-      window.open(directUrl, '_blank', 'noopener,noreferrer');
-      return true;
-    }
-  }
+function getPdfDownloadUrl(res: PdfActionPayload): string | undefined {
+  const url = res.url || res.data?.url || res.download_url || res.data?.download_url || res.data?.pdf_url;
+  return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : undefined;
+}
 
-  // 2. Extract buffer or base64
+function getPdfBlobFromActionResponse(res: PdfActionPayload): Blob | null {
   const rawPayload =
     res.base64 ||
     res.pdf_buffer ||
@@ -11816,7 +11774,7 @@ export function downloadPdfFromActionResponse(
     res.data?.base64 ||
     res.buffer;
 
-  if (!rawPayload) return false;
+  if (!rawPayload) return null;
 
   let byteArray: Uint8Array | null = null;
 
@@ -11829,6 +11787,7 @@ export function downloadPdfFromActionResponse(
   } else if (
     typeof rawPayload === 'object' &&
     rawPayload !== null &&
+    'data' in rawPayload &&
     Array.isArray(rawPayload.data)
   ) {
     byteArray = new Uint8Array(rawPayload.data);
@@ -11852,7 +11811,12 @@ export function downloadPdfFromActionResponse(
         if (commaIdx !== -1) clean = clean.slice(commaIdx + 1);
       }
       clean = clean.replace(/\s+/g, '');
-      const binaryStr = atob(clean);
+      let binaryStr: string;
+      try {
+        binaryStr = atob(clean);
+      } catch {
+        return null;
+      }
       const len = binaryStr.length;
       byteArray = new Uint8Array(len);
       for (let i = 0; i < len; i++) {
@@ -11862,20 +11826,62 @@ export function downloadPdfFromActionResponse(
   }
 
   if (!byteArray || byteArray.length === 0) {
-    return false;
+    return null;
   }
 
-  const filename = res.filename || fallbackFilename;
-  const cleanName = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
-  const blob = new Blob([byteArray as any], { type: res.contentType || 'application/pdf' });
+  return new Blob([new Uint8Array(byteArray)], { type: 'application/pdf' });
+}
+
+export function getPdfFilename(res: PdfActionPayload, fallbackFilename: string): string {
+  const name = res.filename?.trim() || fallbackFilename;
+  return /\.pdf$/i.test(name) ? name : `${name}.pdf`;
+}
+
+export async function loadPdfBlob(res: PdfActionPayload, signal?: AbortSignal): Promise<Blob> {
+  let blob = getPdfBlobFromActionResponse(res);
+  const url = getPdfDownloadUrl(res);
+  if (!blob && url) {
+    const response = await fetch(url, { signal, cache: 'no-store' });
+    if (!response.ok) throw new Error('Could not fetch the PDF file.');
+    blob = new Blob([await response.arrayBuffer()], { type: 'application/pdf' });
+  }
+
+  if (!blob || !(await blob.slice(0, 1024).text()).includes('%PDF-')) {
+    throw new Error('The server did not return a valid PDF.');
+  }
+  return blob;
+}
+
+export function downloadPdfBlob(blob: Blob, filename: string): void {
   const blobUrl = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = blobUrl;
-  a.download = cleanName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
   setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
+}
+
+export function downloadPdfFromActionResponse(
+  res: PdfActionPayload,
+  fallbackFilename: string
+): boolean {
+  if (typeof window === 'undefined' || !res) return false;
+
+  const filename = getPdfFilename(res, fallbackFilename);
+  const blob = getPdfBlobFromActionResponse(res);
+  if (blob) {
+    downloadPdfBlob(blob, filename);
+    return true;
+  }
+
+  const url = getPdfDownloadUrl(res);
+  if (!url) return false;
+
+  loadPdfBlob(res)
+    .then((pdf) => downloadPdfBlob(pdf, filename))
+    .catch(() => window.open(url, '_blank', 'noopener,noreferrer'));
   return true;
 }
 
@@ -16504,6 +16510,18 @@ export function extractStepRedirectId(step?: StepperDocumentItem | null): string
         step.trade_confirmation_id,
         step.tradeConfirmationId,
       ]
+    : isCommercialInvoiceStep(step)
+    ? [step.commercial_invoice_id, step.commercialInvoiceId]
+    : isPackingListStep(step)
+    ? [step.packing_list_id, step.packingListId]
+    : isPhytoCertificateStep(step)
+    ? [step.phyto_certificate_id, step.phytoCertificateId]
+    : isFumigationCertificateStep(step)
+    ? [step.fumigation_certificate_id, step.fumigationCertificateId]
+    : isCertificateOfOriginStep(step)
+    ? [step.certificate_of_origin_id, step.certificateOfOriginId]
+    : isWqCertificateStep(step)
+    ? [step.wq_certificate_id, step.wqCertificateId]
     : [];
 
   for (const cand of stepSpecificCandidates) {

@@ -904,7 +904,7 @@ export function ProductManageModal({
       onClick={handleBackdropClick}
     >
       <div
-        className="w-full max-w-2xl max-h-[85%] sm:max-h-[85vh] bg-card border border-border text-foreground rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200"
+        className="w-full max-w-2xl max-h-[85%] bg-card border border-border text-foreground rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -938,7 +938,7 @@ export function ProductManageModal({
         {isLoading ? (
           <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
             {/* Scrollable Skeleton Body */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-4 animate-pulse">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-4 animate-pulse">
               <div className="space-y-3.5">
                 {/* Product Name */}
                 <div className="flex flex-col gap-1.5">
@@ -1016,7 +1016,7 @@ export function ProductManageModal({
             <div
               ref={scrollContainerRef}
               onFocusCapture={handleFormFocusScroll}
-              className="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-4 text-xs sm:text-sm scroll-smooth"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-5 space-y-4 text-xs sm:text-sm scroll-smooth"
             >
               {/* SECTION 1: PRODUCT DETAILS */}
           <div className="space-y-3.5">

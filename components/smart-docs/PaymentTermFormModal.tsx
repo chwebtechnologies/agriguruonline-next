@@ -188,7 +188,7 @@ export function PaymentTermFormModal({
       onClick={handleBackdropClick}
     >
       <div
-        className="w-full max-w-lg bg-card border border-border text-foreground rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200 relative"
+        className="w-full max-w-lg max-h-full bg-card border border-border text-foreground rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200 relative"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header - Exact matching ProductManageModal */}
@@ -221,8 +221,8 @@ export function PaymentTermFormModal({
 
         {/* Modal Body / Form */}
         {isLoading ? (
-          <div className="flex flex-col animate-pulse">
-            <div className="p-5 flex flex-col gap-4">
+          <div className="flex min-h-0 flex-col animate-pulse">
+            <div className="min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-5 flex flex-col gap-4">
               {/* Title Input Skeleton */}
               <div className="flex flex-col gap-1.5">
                 <div className="h-3.5 w-20 bg-muted/70 rounded" />
@@ -249,8 +249,11 @@ export function PaymentTermFormModal({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} onFocusCapture={handleFormFocusScroll} className="flex flex-col scroll-smooth">
-            <div className="p-5 flex flex-col gap-4 text-xs sm:text-sm">
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
+            <div
+              onFocusCapture={handleFormFocusScroll}
+              className="min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-5 flex flex-col gap-4 text-xs sm:text-sm scroll-smooth"
+            >
               {/* Title Input */}
               <div className="flex flex-col gap-1.5">
                 <label className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1">

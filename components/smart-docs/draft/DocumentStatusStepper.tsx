@@ -137,6 +137,7 @@ export interface DocumentStatusStepperProps {
   activeDocNumber?: string | null;
   isContractStep?: boolean;
   documentsListDisabled?: boolean;
+  stepNavigationDisabled?: boolean;
 }
 
 export function DocumentStatusStepper({
@@ -157,6 +158,7 @@ export function DocumentStatusStepper({
   activeDocNumber: propActiveDocNumber,
   isContractStep: propIsContractStep,
   documentsListDisabled: propDocumentsListDisabled = false,
+  stepNavigationDisabled = false,
 }: DocumentStatusStepperProps) {
   const propStepId = stepId;
   const [steps, setSteps] = useState<StepperDocumentItem[]>(initialSteps || []);
@@ -530,10 +532,9 @@ export function DocumentStatusStepper({
   };
 
   const handleStepClick = (step: StepperDocumentItem, index: number) => {
-    setSelectedIndex(index);
-    if (onSelectStep) {
-      onSelectStep(step, index);
-    }
+    if (stepNavigationDisabled) return;
+    if (onSelectStep) onSelectStep(step, index);
+    if (!propSelectedStep) setSelectedIndex(index);
   };
 
   const handlePdfClick = async (e: React.MouseEvent, step: StepperDocumentItem) => {
@@ -1086,9 +1087,10 @@ export function DocumentStatusStepper({
                 return (
                   <div
                     key={step.id || step._id || index}
-                    onClick={!isStepLocked ? () => handleStepClick(step, index) : undefined}
+                    aria-disabled={isStepLocked || stepNavigationDisabled}
+                    onClick={!isStepLocked && !stepNavigationDisabled ? () => handleStepClick(step, index) : undefined}
                     className={`relative group flex items-center gap-2 px-2 py-1 rounded-md border transition-all duration-150 ${
-                      isStepLocked
+                      isStepLocked || stepNavigationDisabled
                         ? 'cursor-not-allowed select-none opacity-60 border-transparent bg-transparent'
                         : isSelected
                         ? 'bg-primary/5 hover:bg-primary/10 border-primary/20 text-brand-blue dark:text-sky-400'

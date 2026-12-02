@@ -92,7 +92,7 @@ export function ActionIndicationModal({
       onClick={onClose}
     >
       <div 
-        className="relative bg-card text-foreground rounded-3xl p-6 sm:p-7 w-[92vw] sm:w-[420px] shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200 mx-auto flex flex-col items-center text-center my-auto max-h-[90vh] overflow-y-auto"
+        className="relative bg-card text-foreground rounded-3xl p-6 sm:p-7 w-full max-w-[420px] shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200 mx-auto flex flex-col items-center text-center my-auto max-h-[90%] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}

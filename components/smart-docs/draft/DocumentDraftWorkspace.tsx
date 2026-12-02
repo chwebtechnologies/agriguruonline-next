@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'next/navigation';
 import {
   type StepperDocumentItem,
@@ -95,6 +96,7 @@ import ContractDocumentForm from './form/ContractDocumentForm';
 import ProformaDocumentForm from './form/ProformaDocumentForm';
 import ShipmentInstructionDocumentForm from './form/ShipmentInstructionDocumentForm';
 import BillOfLadingDocumentForm from './form/BillOfLadingDocumentForm';
+import { readCocFields } from './coc-fields';
 import CustomInvoiceDocumentForm from './form/CustomInvoiceDocumentForm';
 import CommercialInvoiceDocumentForm from './form/CommercialInvoiceDocumentForm';
 import PackingListDocumentForm from './form/PackingListDocumentForm';
@@ -112,6 +114,7 @@ import {
   getContractAction,
   getConfirmationAction,
   getStepperListAction,
+  getDraftStepContextAction,
   getProformaAction,
   saveProformaDraftAction,
   submitProformaAction,
@@ -789,26 +792,20 @@ function DraftFormPane({
   loading = false,
   mode = 'contract',
   onRetry,
-  revision,
   children,
 }: {
   active: boolean;
   loading?: boolean;
   mode?: 'confirmation' | 'contract';
   onRetry?: () => void;
-  revision?: number;
   children: React.ReactNode;
 }) {
-  const [hasOpened, setHasOpened] = useState(active && !loading && !onRetry);
-
-  useEffect(() => {
-    if (active && !loading && !onRetry) setHasOpened(true);
-  }, [active, loading, onRetry]);
+  if (!active) return null;
 
   return (
-    <div className={`w-full h-full ${active ? 'flex flex-col' : 'hidden'}`} aria-busy={active && loading} data-active-draft-form={active ? '' : undefined}>
-      {active && loading && <DocumentDraftSkeleton mode={mode} isFormCardOnly />}
-      {active && onRetry && !loading && (
+    <div className="flex h-full w-full flex-col" aria-busy={loading} data-active-draft-form="">
+      {loading && <DocumentDraftSkeleton mode={mode} isFormCardOnly />}
+      {onRetry && !loading && (
         <div role="alert" className="flex flex-col items-center gap-3 p-8 text-center">
           <p className="text-sm text-muted-foreground">Could not load the latest document details.</p>
           <button type="button" onClick={onRetry} className="rounded-md border border-border px-4 py-2 text-sm font-semibold hover:bg-muted">
@@ -816,9 +813,7 @@ function DraftFormPane({
           </button>
         </div>
       )}
-      <div key={revision} className={loading || onRetry ? 'hidden' : 'contents'} inert={loading || Boolean(onRetry)}>
-        {(hasOpened || (active && !loading && !onRetry)) && children}
-      </div>
+      {!loading && !onRetry && children}
     </div>
   );
 }
@@ -1109,8 +1104,25 @@ export function DocumentDraftWorkspace({
       ? initialShipmentInstructionData.contract
       : null)
   );
-  const [stepLoadState, setStepLoadState] = useState<'loading' | 'ready' | 'error'>('ready');
-  const [formRevisions, setFormRevisions] = useState<Record<string, number>>({});
+  const [{ status: stepLoadState, visit: renderedVisit }, setStepLoad] = useState<{
+    status: 'loading' | 'ready' | 'error';
+    visit: number;
+  }>({ status: 'ready', visit: 0 });
+  const [loadedStepSlug, setLoadedStepSlug] = useState<string | null>(null);
+  const [stepContext, setStepContext] = useState<Awaited<ReturnType<typeof getDraftStepContextAction>>>(null);
+  const [isMutatingDraft, setIsMutatingDraft] = useState(false);
+  const pendingDraftMutations = useRef(0);
+
+  const runDraftMutation = async <Result,>(mutation: () => Promise<Result>) => {
+    pendingDraftMutations.current += 1;
+    setIsMutatingDraft(true);
+    try {
+      return await mutation();
+    } finally {
+      pendingDraftMutations.current -= 1;
+      if (pendingDraftMutations.current === 0) setIsMutatingDraft(false);
+    }
+  };
   const [proformaData, setProformaData] = useState<any>(
     initialProformaData ||
     (initialShipmentInstructionData?.proforma && typeof initialShipmentInstructionData.proforma === 'object'
@@ -1118,6 +1130,7 @@ export function DocumentDraftWorkspace({
       : null)
   );
   const [shipmentInstructionData, setShipmentInstructionData] = useState<any>(initialShipmentInstructionData || null);
+  const shipmentCocFields = readCocFields(shipmentInstructionData, readCocFields(initialShipmentInstructionData));
   const [billOfLadingData, setBillOfLadingData] = useState<any>(initialBillOfLadingData || null);
   const [customInvoiceData, setCustomInvoiceData] = useState<any>(initialCustomInvoiceData || null);
   const [commercialInvoiceData, setCommercialInvoiceData] = useState<any>(initialCommercialInvoiceData || null);
@@ -1240,12 +1253,31 @@ export function DocumentDraftWorkspace({
       'packing-list',
       'packing_list',
       'packing',
+      'phyto-certificate',
+      'phyto_certificate',
+      'phyto',
+      'phytosanitary',
+      'fumigation-certificate',
+      'fumigation_certificate',
+      'fumigation',
+      'certificate-of-origin',
+      'certificate_of_origin',
+      'origin',
+      'origin-certificate',
+      'wq-certificate',
+      'wq_certificate',
+      'wq',
+      'weight',
       'invoice',
       '4',
       '5',
       '6',
       '7',
       '8',
+      '9',
+      '10',
+      '11',
+      '12',
     ];
     if (docSlugs.includes(stepParam)) return true;
     if (
@@ -1282,19 +1314,10 @@ export function DocumentDraftWorkspace({
     return 'confirmation';
   });
 
-  // Step data version counters to signal forms on stepper navigation and fresh API fetch
-  const [confirmationVersion, setConfirmationVersion] = useState<number>(0);
-  const [contractVersion, setContractVersion] = useState<number>(0);
-  const [proformaVersion, setProformaVersion] = useState<number>(0);
+  // Versions used to apply post-submit details to these document forms.
   const [shipmentVersion, setShipmentVersion] = useState<number>(0);
   const [billOfLadingVersion, setBillOfLadingVersion] = useState<number>(0);
-  const [customInvoiceVersion, setCustomInvoiceVersion] = useState<number>(0);
   const [commercialInvoiceVersion, setCommercialInvoiceVersion] = useState<number>(0);
-  const [packingListVersion, setPackingListVersion] = useState<number>(0);
-  const [phytoCertificateVersion, setPhytoCertificateVersion] = useState<number>(0);
-  const [fumigationCertificateVersion, setFumigationCertificateVersion] = useState<number>(0);
-  const [certificateOfOriginVersion, setCertificateOfOriginVersion] = useState<number>(0);
-  const [wqCertificateVersion, setWqCertificateVersion] = useState<number>(0);
 
   // Compute initial selected step (honoring explicit URL param or defaulting to latest open step)
   const [selectedStepIndex, setSelectedStepIndex] = useState<number>(() =>
@@ -2945,74 +2968,14 @@ export function DocumentDraftWorkspace({
     pinnedWorkflowAnchorType,
   ]);
 
-  // Check if this workflow is for a specific partial shipment / document:
-  const isDocumentWorkflow = useMemo(() => {
-    if (pinnedWorkflowAnchorType === 'document' && pinnedWorkflowAnchorId) return true;
-    if (isInitialDocWorkflow) return true;
+  // The workspace keeps its workflow anchor across step changes.
+  const isDocumentWorkflow = Boolean(
+    (pinnedWorkflowAnchorType === 'document' && pinnedWorkflowAnchorId) ||
+    isInitialDocWorkflow ||
+    (isShipmentInstructionComplete && effectiveShipmentInstructionId) ||
+    (canonicalShipmentInstructionId && !canonicalContractId && !effectiveConfirmationId)
+  );
 
-    const stepParam = (initialStepParam || '').toLowerCase().trim();
-    const isDocStepParam = [
-      'shipment',
-      'shipment_instruction',
-      'shipment-instruction',
-      'instruction',
-      'document',
-      'bill-of-lading',
-      'bill_of_lading',
-      'lading',
-      'bl',
-      'custom-invoice',
-      'custom_invoice',
-      'custom',
-      'commercial-invoice',
-      'commercial_invoice',
-      'commercial',
-      'packing-list',
-      'packing_list',
-      'packing',
-      'phyto-certificate',
-      'phyto_certificate',
-      'phyto',
-      'invoice',
-      '4',
-      '5',
-      '6',
-      '7',
-      '8',
-      '9',
-    ].includes(stepParam);
-
-    return Boolean(
-      (isShipmentInstructionComplete && effectiveShipmentInstructionId) ||
-      isDocStepParam ||
-      isShipmentInstruction ||
-      isBillOfLading ||
-      isCustomInvoice ||
-      isCommercialInvoice ||
-      isPackingList ||
-      isPhytoCertificate ||
-      (canonicalShipmentInstructionId && !canonicalContractId && !effectiveConfirmationId)
-    );
-  }, [
-    pinnedWorkflowAnchorType,
-    pinnedWorkflowAnchorId,
-    isInitialDocWorkflow,
-    initialStepParam,
-    isShipmentInstructionComplete,
-    effectiveShipmentInstructionId,
-    isShipmentInstruction,
-    isBillOfLading,
-    isCustomInvoice,
-    isCommercialInvoice,
-    isPackingList,
-    isPhytoCertificate,
-    canonicalShipmentInstructionId,
-    canonicalContractId,
-    effectiveConfirmationId,
-  ]);
-
-  // Active document ID and type for stepper:
-  // "if SI complete ho gya hai to si ki id use karke Stepper karna hai and har bar usme jo form hai us form pe vo nahi karna hai hume kya bolte hai id change nahi karni hai stepper me just vo har form move karne par refresh karavani hai properly and also SI ka form open hua to uske resposnse me contract_id mile vo dikhani hai and if contract vala status hai to vo to proper solve hi hai and contract ke step me move hone par stepper me id change nahi karvani hai vaha sirf refresh hi karvana hai"
   const workflowAnchorType = useMemo(() => {
     // 1. If pinned to a document workflow, strictly keep 'document'
     if (pinnedWorkflowAnchorType === 'document' && pinnedWorkflowAnchorId) {
@@ -3108,18 +3071,6 @@ export function DocumentDraftWorkspace({
   const rootWorkflowId = workflowAnchorId;
 
   useEffect(() => {
-    if (initialSteps && initialSteps.length > 0) {
-      setSteps(initialSteps);
-    }
-  }, [initialSteps]);
-
-  useEffect(() => {
-    if (initialId) {
-      setDraftId(initialId);
-    }
-  }, [initialId]);
-
-  useEffect(() => {
     if (steps.length > 0) {
       const visibleList = steps.filter(isVisibleWorkflowStep);
       const targetList = visibleList.length > 0 ? visibleList : steps;
@@ -3146,8 +3097,7 @@ export function DocumentDraftWorkspace({
           return;
         }
       }
-      const active = targetList[selectedStepIndex] || targetList[0];
-      setSelectedStep(active);
+      if (!selectedStep) setSelectedStep(targetList[selectedStepIndex] || targetList[0]);
     }
   }, [steps, selectedStepIndex, selectedStep]);
 
@@ -3684,6 +3634,12 @@ export function DocumentDraftWorkspace({
   ]);
 
   const activeFetchSeqRef = useRef(0);
+  const stepRequestRef = useRef<{
+    step: StepperDocumentItem;
+    index: number;
+    workflowId?: string;
+    workflowType: string;
+  } | null>(null);
 
   const fetchLatestStepData = useCallback(
     async (
@@ -3694,42 +3650,51 @@ export function DocumentDraftWorkspace({
     ) => {
       const visit = ++activeFetchSeqRef.current;
       const slug = getStepSlug(targetStep, targetIndex);
-      setStepLoadState('loading');
+      stepRequestRef.current = { step: targetStep, index: targetIndex, workflowId, workflowType };
+      setLoadedStepSlug(null);
+      setStepLoad({ status: 'loading', visit });
 
       const confirmationId = effectiveConfirmationId ||
         (workflowType === 'confirmation' ? workflowId : '');
       const documents = {
-        confirmation: [confirmationId, getConfirmationAction, extractConfirmationData, setConfirmationData, setConfirmationVersion],
-        contract: [canonicalContractId, getContractAction, extractContractData, setContractData, setContractVersion],
-        proforma: [canonicalProformaId, getProformaAction, extractProformaData, setProformaData, setProformaVersion],
-        shipment: [canonicalShipmentInstructionId, getShipmentInstructionAction, extractShipmentInstructionData, setShipmentInstructionData, setShipmentVersion],
-        'bill-of-lading': [canonicalBillOfLadingId, getBillOfLadingAction, extractBillOfLadingData, setBillOfLadingData, setBillOfLadingVersion],
-        'custom-invoice': [canonicalCustomInvoiceId, getCustomInvoiceAction, extractCustomInvoiceData, setCustomInvoiceData, setCustomInvoiceVersion],
-        'commercial-invoice': [canonicalCommercialInvoiceId, getCommercialInvoiceAction, extractCommercialInvoiceData, setCommercialInvoiceData, setCommercialInvoiceVersion],
-        'packing-list': [canonicalPackingListId, getPackingListAction, extractPackingListData, setPackingListData, setPackingListVersion],
-        'phyto-certificate': [canonicalPhytoCertificateId, getPhytoCertificateAction, extractPhytoCertificateData, setPhytoCertificateData, setPhytoCertificateVersion],
-        'fumigation-certificate': [canonicalFumigationCertificateId, getFumigationCertificateAction, extractFumigationCertificateData, setFumigationCertificateData, setFumigationCertificateVersion],
-        'certificate-of-origin': [canonicalCertificateOfOriginId, getCertificateOfOriginAction, extractCertificateOfOriginData, setCertificateOfOriginData, setCertificateOfOriginVersion],
-        'wq-certificate': [canonicalWqCertificateId, getWqCertificateAction, extractWqCertificateData, setWqCertificateData, setWqCertificateVersion],
+        confirmation: [confirmationId, getConfirmationAction, extractConfirmationData, setConfirmationData],
+        contract: [canonicalContractId, getContractAction, extractContractData, setContractData],
+        proforma: [canonicalProformaId, getProformaAction, extractProformaData, setProformaData],
+        shipment: [canonicalShipmentInstructionId, getShipmentInstructionAction, extractShipmentInstructionData, setShipmentInstructionData],
+        'bill-of-lading': [canonicalBillOfLadingId, getBillOfLadingAction, extractBillOfLadingData, setBillOfLadingData],
+        'custom-invoice': [canonicalCustomInvoiceId, getCustomInvoiceAction, extractCustomInvoiceData, setCustomInvoiceData],
+        'commercial-invoice': [canonicalCommercialInvoiceId, getCommercialInvoiceAction, extractCommercialInvoiceData, setCommercialInvoiceData],
+        'packing-list': [canonicalPackingListId, getPackingListAction, extractPackingListData, setPackingListData],
+        'phyto-certificate': [canonicalPhytoCertificateId, getPhytoCertificateAction, extractPhytoCertificateData, setPhytoCertificateData],
+        'fumigation-certificate': [canonicalFumigationCertificateId, getFumigationCertificateAction, extractFumigationCertificateData, setFumigationCertificateData],
+        'certificate-of-origin': [canonicalCertificateOfOriginId, getCertificateOfOriginAction, extractCertificateOfOriginData, setCertificateOfOriginData],
+        'wq-certificate': [canonicalWqCertificateId, getWqCertificateAction, extractWqCertificateData, setWqCertificateData],
       } as const;
 
       let loadState: 'ready' | 'error' = 'ready';
       try {
         if (!Object.hasOwn(documents, slug)) return;
-        const [knownId, fetchDocument, extractData, setData, bumpVersion] =
+        const [knownId, fetchDocument, extractData, setData] =
           documents[slug as keyof typeof documents];
 
-        let freshStep: StepperDocumentItem | undefined;
-        if (!isInvalidPlaceholder(workflowId)) {
-          const result = await getStepperListAction({ action: workflowType, step: workflowId, lang })
-            .catch(() => null);
-          if (activeFetchSeqRef.current !== visit) return;
-          if (result?.success && isRealStepperList(result.data)) {
-            const freshSteps = result.data;
-            freshStep = freshSteps.find((step) => getStepSlug(step, -1) === slug);
-            if (freshStep) setSteps((previous) => mergeStepperWithHidden(freshSteps, previous));
-          }
+        const context = await getDraftStepContextAction({
+          action: workflowType,
+          step: workflowId,
+          lang,
+        });
+        if (activeFetchSeqRef.current !== visit) return;
+        if (!context) {
+          loadState = 'error';
+          return;
         }
+
+        const freshSteps = context.stepper.data;
+        const freshStep = isRealStepperList(freshSteps)
+          ? freshSteps.find((step) => getStepSlug(step, -1) === slug)
+          : undefined;
+        // Backend templates and legacy workflows may omit the target row.
+        // Use the last known ID only as a lookup key and always read its details again.
+        if (freshStep) setSteps((previous) => mergeStepperWithHidden(freshSteps, previous));
 
         // A redirect returned for this stage is also used by the legacy forms for
         // server-provided draft templates. The local step row can lag behind a save.
@@ -3737,11 +3702,11 @@ export function DocumentDraftWorkspace({
         const freshId = isInvalidPlaceholder(freshRedirectId) ? '' : freshRedirectId;
         const localId = sanitizeDocId(extractStepRedirectId(targetStep));
         const isChildOfConfirmation = slug === 'contract' || slug === 'proforma';
-        const cachedId = [localId, knownId].find((id) =>
+        const fallbackId = [localId, knownId].find((id) =>
           !isInvalidPlaceholder(id) &&
           (!isChildOfConfirmation || (id !== confirmationId && (slug !== 'proforma' || id !== canonicalContractId)))
         );
-        const documentId = freshId || cachedId;
+        const documentId = freshId || fallbackId;
         const legacyId = isChildOfConfirmation || slug === 'shipment' || slug === 'commercial-invoice' || slug === 'custom-invoice'
           ? confirmationId
           : ['certificate-of-origin', 'wq-certificate'].includes(slug)
@@ -3749,7 +3714,7 @@ export function DocumentDraftWorkspace({
             : '';
         const readId = documentId || legacyId;
         if (!readId || isInvalidPlaceholder(readId)) {
-          bumpVersion((version) => version + 1);
+          setStepContext(context);
           return;
         }
 
@@ -3776,7 +3741,7 @@ export function DocumentDraftWorkspace({
         }
         if (!data) {
           loadState = documentId ? 'error' : 'ready';
-          if (!documentId) bumpVersion((version) => version + 1);
+          if (!documentId) setStepContext(context);
           return;
         }
 
@@ -3786,19 +3751,18 @@ export function DocumentDraftWorkspace({
         if (slug === 'contract') data = { ...data, _is_contract_loaded: true };
         if (slug === 'proforma') data = { ...data, _is_proforma_loaded: true };
         setData(data);
+        setLoadedStepSlug(slug);
         if (slug === 'shipment') {
           setContractData((previous: any) => previous || extractContractData(data.contract));
           setProformaData((previous: any) => previous || extractProformaData(data.proforma));
           setConfirmationData((previous: any) => previous || extractConfirmationData(data.confirmation));
         }
-        // Initialize from the new response so omitted fields cannot keep values
-        // from a previous visit to the same document.
-        setFormRevisions((previous) => ({ ...previous, [slug]: visit }));
+        setStepContext(context);
       } catch (error) {
         loadState = 'error';
         console.warn('[DocumentDraftWorkspace] Could not load document details:', error);
       } finally {
-        if (activeFetchSeqRef.current === visit) setStepLoadState(loadState);
+        if (activeFetchSeqRef.current === visit) setStepLoad({ status: loadState, visit });
       }
     },
     [
@@ -3822,7 +3786,10 @@ export function DocumentDraftWorkspace({
   );
 
   const retryStep = () => {
-    void fetchLatestStepData(fallbackStep, selectedStepIndex);
+    const request = stepRequestRef.current;
+    if (request) {
+      void fetchLatestStepData(request.step, request.index, request.workflowId, request.workflowType);
+    }
   };
 
   // Handle step selection with URL shallow synchronization for proper linking
@@ -3830,6 +3797,8 @@ export function DocumentDraftWorkspace({
   // Stepper root ID remains constant; step slug indicates current view.
   const handleSelectStep = useCallback(
     (step: StepperDocumentItem, index?: number, options?: { skipEnabledCheck?: boolean; workflowId?: string; workflowType?: string }) => {
+      if (pendingDraftMutations.current > 0 && !options?.skipEnabledCheck) return;
+
       let resolvedIndex = typeof index === 'number' ? index : -1;
       if (resolvedIndex < 0) {
         const visibleList = steps.filter(isVisibleWorkflowStep);
@@ -3861,6 +3830,7 @@ export function DocumentDraftWorkspace({
         }
       }
 
+      handleDraftChanges(false);
       setSelectedStepIndex(resolvedIndex);
       setSelectedStep(step);
       setIsMobileStepperOpen(false);
@@ -3868,25 +3838,12 @@ export function DocumentDraftWorkspace({
       const slug = getStepSlug(step, resolvedIndex);
       if (typeof window !== 'undefined') {
         const url = new URL(window.location.href);
-        // "har bar usme jo form hai us form pe vo nahi karna hai hume kya bolte hai id change nahi karni hai stepper me just vo har form move karne par refresh karavani hai properly"
-        // "and contract ke step me move hone par stepper me id change nahi karvani hai vaha sirf refresh hi karvana hai to solve proper ho jayega"
         const targetStepDocId = options?.workflowId || workflowAnchorId || initialId || draftId;
         if (targetStepDocId && targetStepDocId !== 'new-confirmation') {
           url.searchParams.set('id', targetStepDocId);
         }
         url.searchParams.set('step', slug);
         window.history.replaceState(null, '', url.toString());
-      }
-
-      // Seamlessly reset scroll position to top of document on step transition
-      if (typeof window !== 'undefined') {
-        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-        const draftCard = document.getElementById('draft-form-card');
-        if (draftCard) draftCard.scrollTop = 0;
-        const scrollContainers = document.querySelectorAll('.custom-scrollbar, .overflow-y-auto, main');
-        scrollContainers.forEach((el) => {
-          if (el instanceof HTMLElement) el.scrollTop = 0;
-        });
       }
 
       void fetchLatestStepData(step, resolvedIndex, options?.workflowId, options?.workflowType);
@@ -3905,6 +3862,7 @@ export function DocumentDraftWorkspace({
       initialId,
       draftId,
       fetchLatestStepData,
+      handleDraftChanges,
     ]
   );
 
@@ -3915,18 +3873,23 @@ export function DocumentDraftWorkspace({
       const visibleSteps = merged.filter(isVisibleWorkflowStep);
       setSteps((prevSteps) => mergeStepperWithHidden(newSteps, prevSteps));
 
-      if (visibleSteps.length > 0 && !visibleSteps.some((step) => isSameWorkflowStep(step, selectedStep))) {
+      if (pendingDraftMutations.current === 0 && visibleSteps.length > 0 && !visibleSteps.some((step) => isSameWorkflowStep(step, selectedStep))) {
         handleSelectStep(visibleSteps[0], 0);
       }
     },
     [steps, selectedStep, handleSelectStep]
   );
 
-  const formPaneProps = (slug: string, active: boolean) => ({
-    loading: active && stepLoadState === 'loading',
-    onRetry: active && stepLoadState === 'error' ? retryStep : undefined,
-    revision: formRevisions[slug],
-  });
+  const handleFormStepUpdate = (updatedSteps: StepperDocumentItem[]) => {
+    if (activeFetchSeqRef.current === renderedVisit) {
+      setSteps((previous) => mergeStepperWithHidden(updatedSteps, previous));
+    }
+  };
+
+  const formPaneProps = {
+    loading: stepLoadState === 'loading',
+    onRetry: stepLoadState === 'error' ? retryStep : undefined,
+  };
 
   const pageTitle = isContract || (!selectedStep && (initialStepParam === 'contract' || initialStepParam === '2'))
     ? dict?.smart_docs?.draft_contract_title || dict?.smart_docs?.draft_contract || 'Draft Contract'
@@ -4024,16 +3987,6 @@ export function DocumentDraftWorkspace({
         return `Draft ${rawName}`;
       })();
 
-  // Prevent browser from restoring scroll position to bottom of form on normal refresh
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      if ('scrollRestoration' in window.history) {
-        window.history.scrollRestoration = 'manual';
-      }
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    }
-  }, []);
-
   // Synchronize document.title dynamically when switching steps
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -4041,111 +3994,8 @@ export function DocumentDraftWorkspace({
     }
   }, [pageTitle]);
 
-  useEffect(() => {
-    if (initialContractData) {
-      setContractData((prev: any) => {
-        if (!prev || (prev.id && initialContractData.id && String(prev.id) !== String(initialContractData.id))) {
-          return initialContractData;
-        }
-        return { ...initialContractData, ...prev };
-      });
-    }
-  }, [initialContractData]);
-
-  useEffect(() => {
-    if (initialData) {
-      setConfirmationData((prev: any) => {
-        if (!prev || (prev.id && initialData.id && String(prev.id) !== String(initialData.id))) {
-          return initialData;
-        }
-        return { ...initialData, ...prev };
-      });
-    }
-  }, [initialData]);
-
-  useEffect(() => {
-    if (initialProformaData) {
-      setProformaData((prev: any) => {
-        if (!prev || (prev.id && initialProformaData.id && String(prev.id) !== String(initialProformaData.id))) {
-          return initialProformaData;
-        }
-        return { ...initialProformaData, ...prev };
-      });
-    }
-  }, [initialProformaData]);
-
-  useEffect(() => {
-    if (initialShipmentInstructionData) {
-      setShipmentInstructionData((prev: any) => {
-        if (!prev || (prev.id && initialShipmentInstructionData.id && String(prev.id) !== String(initialShipmentInstructionData.id))) {
-          return initialShipmentInstructionData;
-        }
-        return { ...initialShipmentInstructionData, ...prev };
-      });
-    }
-  }, [initialShipmentInstructionData]);
-
-  useEffect(() => {
-    if (initialBillOfLadingData) {
-      setBillOfLadingData((prev: any) => {
-        if (!prev || (prev.id && initialBillOfLadingData.id && String(prev.id) !== String(initialBillOfLadingData.id))) {
-          return initialBillOfLadingData;
-        }
-        return { ...initialBillOfLadingData, ...prev };
-      });
-    }
-  }, [initialBillOfLadingData]);
-
-  useEffect(() => {
-    if (initialCustomInvoiceData) {
-      setCustomInvoiceData((prev: any) => {
-        if (!prev || (prev.id && initialCustomInvoiceData.id && String(prev.id) !== String(initialCustomInvoiceData.id))) {
-          return initialCustomInvoiceData;
-        }
-        return { ...initialCustomInvoiceData, ...prev };
-      });
-      setCustomInvoiceVersion((v) => v + 1);
-    }
-  }, [initialCustomInvoiceData]);
-
-  useEffect(() => {
-    if (initialCommercialInvoiceData) {
-      setCommercialInvoiceData((prev: any) => {
-        if (!prev || (prev.id && initialCommercialInvoiceData.id && String(prev.id) !== String(initialCommercialInvoiceData.id))) {
-          return initialCommercialInvoiceData;
-        }
-        return { ...initialCommercialInvoiceData, ...prev };
-      });
-      setCommercialInvoiceVersion((v) => v + 1);
-    }
-  }, [initialCommercialInvoiceData]);
-
-  useEffect(() => {
-    if (initialPackingListData) {
-      setPackingListData((prev: any) => {
-        if (!prev || (prev.id && initialPackingListData.id && String(prev.id) !== String(initialPackingListData.id))) {
-          return initialPackingListData;
-        }
-        return { ...initialPackingListData, ...prev };
-      });
-      setPackingListVersion((v) => v + 1);
-    }
-  }, [initialPackingListData]);
-
-  useEffect(() => {
-    if (initialWqCertificateData) {
-      setWqCertificateData((prev: any) => {
-        if (!prev || (prev.id && initialWqCertificateData.id && String(prev.id) !== String(initialWqCertificateData.id))) {
-          return initialWqCertificateData;
-        }
-        return { ...initialWqCertificateData, ...prev };
-      });
-      setWqCertificateVersion((v) => v + 1);
-    }
-  }, [initialWqCertificateData]);
-
   const hasCheckedInitialStepRef = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (hasCheckedInitialStepRef.current || activeFetchSeqRef.current > 0 || !selectedStep) return;
     hasCheckedInitialStepRef.current = true;
 
@@ -5386,6 +5236,7 @@ export function DocumentDraftWorkspace({
         {isMobileStepperOpen && (
           <div className="mt-2.5 pt-2 border-t border-border animate-in fade-in duration-200 max-h-[60vh] sm:max-h-[440px] overflow-y-auto overscroll-contain touch-pan-y custom-scrollbar">
             <DocumentStatusStepper
+              stepNavigationDisabled={isMutatingDraft}
               isMobile
               stepperType={workflowAnchorType}
               stepperId={workflowAnchorId}
@@ -5412,7 +5263,7 @@ export function DocumentDraftWorkspace({
         Left Side: A4-like Form Card
         - On desktop: fills left column with locked internal scrolling
         - On mobile: visible at full width, scrolling naturally with sticky bottom bar
-        - Opened forms stay mounted so their local state survives step changes.
+        - Mount the active form once its current API response is ready.
       */}
       <div 
         id="draft-form-card"
@@ -5420,11 +5271,10 @@ export function DocumentDraftWorkspace({
         className="w-full flex-1 min-w-0 min-h-fit lg:min-h-0 lg:h-full bg-card border border-border rounded-xl shadow-xs overflow-visible lg:overflow-hidden flex flex-col relative z-10"
       >
         {/* Confirmation Document Form: Visible when Confirmation Step is active */}
-        <DraftFormPane active={isConfirmation} {...formPaneProps('confirmation', isConfirmation)} mode="confirmation">
+        <DraftFormPane active={isConfirmation} {...formPaneProps} mode="confirmation">
           <ConfirmationDocumentForm
             onDraftChanges={isConfirmation ? handleDraftChanges : undefined}
             key="draft-form-confirmation"
-            dataVersion={confirmationVersion}
             initialData={
               confirmationData || initialData
             }
@@ -5432,15 +5282,16 @@ export function DocumentDraftWorkspace({
             selectedStep={selectedStep}
             lang={lang}
             dict={dict}
-            sellers={initialSellers}
-            buyers={initialBuyers}
-            products={initialProducts}
-            paymentTerms={initialPaymentTerms}
-            currencies={initialCurrencies}
+            sellers={stepContext?.sellers ?? initialSellers}
+            buyers={stepContext?.buyers ?? initialBuyers}
+            products={stepContext?.products ?? initialProducts}
+            paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
+            currencies={stepContext?.currencies ?? initialCurrencies}
             shippingTerms={shippingTerms}
-            countries={initialCountries}
-            onUpdateSteps={handleUpdateSteps}
+            countries={stepContext?.countries ?? initialCountries}
+            onUpdateSteps={handleFormStepUpdate}
             onSaveSuccess={(savedId, savedData) => {
+              if (activeFetchSeqRef.current !== renderedVisit) return;
               if (savedId) {
                 setDraftId(savedId);
                 const confNum =
@@ -5468,7 +5319,7 @@ export function DocumentDraftWorkspace({
                 }
               }
             }}
-            onSaveDraft={async (formData) => {
+            onSaveDraft={(formData) => runDraftMutation(async () => {
               const res = await saveConfirmationDraftAction(formData, lang);
               if (finalizeLeaveIfPending(res)) return res;
               if (res?.success) {
@@ -5494,9 +5345,9 @@ export function DocumentDraftWorkspace({
                 }));
               }
               return res;
-            }}
+            })}
             onSelectStep={handleSelectStep}
-            onSubmitContract={async (formData) => {
+            onSubmitContract={(formData) => runDraftMutation(async () => {
               const submitVisit = activeFetchSeqRef.current;
               const res = await submitConfirmationAction(formData, lang);
               if (finalizeLeaveIfPending(res)) return res;
@@ -5598,32 +5449,32 @@ export function DocumentDraftWorkspace({
                 }
               }
               return res;
-            }}
+            })}
           />
         </DraftFormPane>
 
         {/* Contract Document Form: Visible when Contract Step is active */}
-        <DraftFormPane active={isContract} {...formPaneProps('contract', isContract)}>
+        <DraftFormPane active={isContract} {...formPaneProps}>
           <ContractDocumentForm
             onDraftChanges={isContract ? handleDraftChanges : undefined}
             key="draft-form-contract"
-            dataVersion={contractVersion}
             initialData={effectiveContractInitialData}
             contractId={contractIdFromStepper && contractIdFromStepper !== effectiveConfirmationId ? contractIdFromStepper : (canonicalContractId && canonicalContractId !== effectiveConfirmationId ? canonicalContractId : '')}
             steps={steps}
             selectedStep={selectedStep}
-            onUpdateSteps={handleUpdateSteps}
+            onUpdateSteps={handleFormStepUpdate}
             onSelectStep={handleSelectStep}
             lang={lang}
             dict={dict}
-            sellers={initialSellers}
-            buyers={initialBuyers}
-            products={initialProducts}
-            paymentTerms={initialPaymentTerms}
-            currencies={initialCurrencies}
+            sellers={stepContext?.sellers ?? initialSellers}
+            buyers={stepContext?.buyers ?? initialBuyers}
+            products={stepContext?.products ?? initialProducts}
+            paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
+            currencies={stepContext?.currencies ?? initialCurrencies}
             shippingTerms={shippingTerms}
-            documentsList={initialDocumentList}
+            documentsList={stepContext?.documents ?? initialDocumentList}
             onSaveSuccess={(savedId: string, savedData?: any) => {
+              if (activeFetchSeqRef.current !== renderedVisit) return;
               if (savedId) {
                 if (!effectiveConfirmationId) {
                   setDraftId(savedId);
@@ -5668,7 +5519,7 @@ export function DocumentDraftWorkspace({
                 }
               }
             }}
-              onSaveDraft={async (formData) => {
+              onSaveDraft={(formData) => runDraftMutation(async () => {
                 const confStep = steps.find((s) => isConfirmationStep(s));
                 const confId = sanitizeDocId(
                   effectiveConfirmationId ||
@@ -5847,8 +5698,8 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
-              onSubmitContract={async (formData, passedId) => {
+              })}
+              onSubmitContract={(formData, passedId) => runDraftMutation(async () => {
                 const submitVisit = activeFetchSeqRef.current;
                 const confStep = steps.find((s) => isConfirmationStep(s));
                 const confId = sanitizeDocId(
@@ -6071,33 +5922,33 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
+              })}
             />
         </DraftFormPane>
 
         {/* Proforma Invoice Document Form: Visible when Proforma Step is active */}
-        <DraftFormPane active={isProforma} {...formPaneProps('proforma', isProforma)}>
+        <DraftFormPane active={isProforma} {...formPaneProps}>
           <ProformaDocumentForm
             onDraftChanges={isProforma ? handleDraftChanges : undefined}
             key="draft-form-proforma"
-            dataVersion={proformaVersion}
             initialData={effectiveProformaInitialData}
             proformaId={canonicalProformaId}
             contractId={canonicalContractId}
             confirmationId={effectiveConfirmationId}
             steps={steps}
             selectedStep={selectedStep}
-            onUpdateSteps={handleUpdateSteps}
+            onUpdateSteps={handleFormStepUpdate}
             onSelectStep={handleSelectStep}
             lang={lang}
             dict={dict}
-            sellers={initialSellers}
-            buyers={initialBuyers}
-            products={initialProducts}
-            paymentTerms={initialPaymentTerms}
-            currencies={initialCurrencies}
+            sellers={stepContext?.sellers ?? initialSellers}
+            buyers={stepContext?.buyers ?? initialBuyers}
+            products={stepContext?.products ?? initialProducts}
+            paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
+            currencies={stepContext?.currencies ?? initialCurrencies}
             shippingTerms={shippingTerms}
             onSaveSuccess={(savedId: string, savedData?: any) => {
+              if (activeFetchSeqRef.current !== renderedVisit) return;
               if (savedId) {
                 setProformaData((prev: any) => ({
                   ...(prev || {}),
@@ -6124,7 +5975,7 @@ export function DocumentDraftWorkspace({
                 }
               }
             }}
-              onSaveDraft={async (formData) => {
+              onSaveDraft={(formData) => runDraftMutation(async () => {
                 const validEffectiveId = canonicalProformaId || undefined;
 
                 if (typeof formData?.set === 'function') {
@@ -6240,8 +6091,8 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
-              onSubmitProforma={async (formData, passedId) => {
+              })}
+              onSubmitProforma={(formData, passedId) => runDraftMutation(async () => {
                 const submitVisit = activeFetchSeqRef.current;
                 const cleanPassed = sanitizeDocId(passedId);
                 const validEffectiveId =
@@ -6386,12 +6237,12 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
+              })}
             />
         </DraftFormPane>
 
         {/* Shipment Instruction Document Form: Visible when Shipment Instruction Step is active */}
-        <DraftFormPane active={isShipmentInstruction} {...formPaneProps('shipment', isShipmentInstruction)}>
+        <DraftFormPane active={isShipmentInstruction} {...formPaneProps}>
           <ShipmentInstructionDocumentForm
             onDraftChanges={isShipmentInstruction ? handleDraftChanges : undefined}
             key="draft-form-shipment-instruction"
@@ -6401,36 +6252,37 @@ export function DocumentDraftWorkspace({
               instructionId={canonicalShipmentInstructionId}
               shipmentInstructionId={canonicalShipmentInstructionId}
               initialConsignees={
-                initialConsigneesBuyerId &&
+                !stepContext && initialConsigneesBuyerId &&
                 buyerInstructionIdForShipment &&
                 sanitizeDocId(initialConsigneesBuyerId) === buyerInstructionIdForShipment
                   ? initialConsignees
                   : []
               }
               initialNotifyParties={
-                initialConsigneesBuyerId &&
+                !stepContext && initialConsigneesBuyerId &&
                 buyerInstructionIdForShipment &&
                 sanitizeDocId(initialConsigneesBuyerId) === buyerInstructionIdForShipment
                   ? initialNotifyParties
                   : []
               }
-              initialConsigneesBuyerId={initialConsigneesBuyerId}
+              initialConsigneesBuyerId={stepContext ? '' : initialConsigneesBuyerId}
               proformaId={canonicalProformaId}
               contractId={canonicalContractId}
               confirmationId={effectiveConfirmationId}
               steps={steps}
               selectedStep={selectedStep}
-              onUpdateSteps={handleUpdateSteps}
+              onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
               lang={lang}
               dict={dict}
-              sellers={initialSellers}
-              buyers={initialBuyers}
-              products={initialProducts}
-              currencies={initialCurrencies}
+              sellers={stepContext?.sellers ?? initialSellers}
+              buyers={stepContext?.buyers ?? initialBuyers}
+              products={stepContext?.products ?? initialProducts}
+              currencies={stepContext?.currencies ?? initialCurrencies}
               shippingTerms={shippingTerms}
-              countries={initialCountries}
+              countries={stepContext?.countries ?? initialCountries}
               onSaveSuccess={async (savedId: string, savedData?: any) => {
+                if (activeFetchSeqRef.current !== renderedVisit) return;
                 if (savedId) {
                   const cleanSavedId = sanitizeDocId(savedId);
                   let freshData = savedData;
@@ -6473,7 +6325,7 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={async (formData) => {
+              onSaveDraft={(formData) => runDraftMutation(async () => {
                 const activeDocId =
                   canonicalShipmentInstructionId ||
                   sanitizeDocId(
@@ -6589,8 +6441,8 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
-              onSubmitInstruction={async (formData, passedId) => {
+              })}
+              onSubmitInstruction={(formData, passedId) => runDraftMutation(async () => {
                 const activeDocId =
                   canonicalShipmentInstructionId ||
                   sanitizeDocId(
@@ -6733,13 +6585,14 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
+              })}
             />
         </DraftFormPane>
 
         {/* Bill of Lading Document Form: Visible when Bill of Lading Step is active */}
-        <DraftFormPane active={isBillOfLading} {...formPaneProps('bill-of-lading', isBillOfLading)}>
+        <DraftFormPane active={isBillOfLading} {...formPaneProps}>
           <BillOfLadingDocumentForm
+            shipmentCocFields={shipmentCocFields}
             onDraftChanges={isBillOfLading ? handleDraftChanges : undefined}
             key="draft-form-bill-of-lading"
             dataVersion={billOfLadingVersion}
@@ -6752,17 +6605,18 @@ export function DocumentDraftWorkspace({
             confirmationId={effectiveConfirmationId}
             steps={steps}
             selectedStep={selectedStep}
-            onUpdateSteps={handleUpdateSteps}
+            onUpdateSteps={handleFormStepUpdate}
             onSelectStep={handleSelectStep}
-            sellers={initialSellers}
-            buyers={initialBuyers}
-            products={initialProducts}
-            currencies={initialCurrencies}
+            sellers={stepContext?.sellers ?? initialSellers}
+            buyers={stepContext?.buyers ?? initialBuyers}
+            products={stepContext?.products ?? initialProducts}
+            currencies={stepContext?.currencies ?? initialCurrencies}
             shippingTerms={shippingTerms}
             lang={lang}
             dict={dict}
             readOnly={false}
             onSaveSuccess={(savedId, savedData) => {
+              if (activeFetchSeqRef.current !== renderedVisit) return;
               if (savedId) {
                 const rawServerData =
                   savedData?.data && typeof savedData.data === 'object'
@@ -6801,7 +6655,7 @@ export function DocumentDraftWorkspace({
                 }
               }
             }}
-            onSaveDraft={async (formData) => {
+            onSaveDraft={(formData) => runDraftMutation(async () => {
               const ladingStep = getBillOfLadingStep(steps, selectedStep);
               const parentIds = new Set(
                 [canonicalCustomInvoiceId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
@@ -6915,8 +6769,8 @@ export function DocumentDraftWorkspace({
                 }
               }
               return res;
-            }}
-            onSubmitLading={async (formData, id) => {
+            })}
+            onSubmitLading={(formData, id) => runDraftMutation(async () => {
               const cleanPassed = sanitizeDocId(id);
               const ladingStep = getBillOfLadingStep(steps, selectedStep);
               const parentIds = new Set(
@@ -7127,16 +6981,15 @@ export function DocumentDraftWorkspace({
                 }
               }
               return res;
-            }}
+            })}
           />
         </DraftFormPane>
 
         {/* Custom Invoice Document Form: Visible when Custom Invoice Step is active */}
-        <DraftFormPane active={isCustomInvoice} {...formPaneProps('custom-invoice', isCustomInvoice)}>
+        <DraftFormPane active={isCustomInvoice} {...formPaneProps}>
           <CustomInvoiceDocumentForm
               onDraftChanges={isCustomInvoice ? handleDraftChanges : undefined}
               key="draft-form-custom-invoice"
-              dataVersion={customInvoiceVersion}
               initialData={mergedCustomInvoiceData}
               customInvoiceId={canonicalCustomInvoiceId || ''}
               shipmentInstructionId={canonicalShipmentInstructionId}
@@ -7145,17 +6998,18 @@ export function DocumentDraftWorkspace({
               confirmationId={effectiveConfirmationId}
               steps={steps}
               selectedStep={selectedStep}
-              onUpdateSteps={handleUpdateSteps}
+              onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={initialSellers}
-              buyers={initialBuyers}
-              products={initialProducts}
-              currencies={initialCurrencies}
+              sellers={stepContext?.sellers ?? initialSellers}
+              buyers={stepContext?.buyers ?? initialBuyers}
+              products={stepContext?.products ?? initialProducts}
+              currencies={stepContext?.currencies ?? initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+                if (activeFetchSeqRef.current !== renderedVisit) return;
                 setCustomInvoiceData((previous: any) => ({
                   ...(previous || {}),
                   ...savedData,
@@ -7180,12 +7034,12 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={async (formData) => {
+              onSaveDraft={(formData) => runDraftMutation(async () => {
                 const res = await saveCustomInvoiceDraftAction(formData, lang);
                 finalizeLeaveIfPending(res);
                 return res;
-              }}
-              onSubmitInvoice={async (formData, id) => {
+              })}
+              onSubmitInvoice={(formData, id) => runDraftMutation(async () => {
                 const submitVisit = activeFetchSeqRef.current;
                 const res = await submitCustomInvoiceAction(formData, lang, id);
                 if (activeFetchSeqRef.current !== submitVisit || finalizeLeaveIfPending(res)) return res;
@@ -7274,12 +7128,12 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
+              })}
             />
         </DraftFormPane>
 
         {/* Commercial Invoice Document Form: Visible when Commercial Invoice Step is active */}
-        <DraftFormPane active={isCommercialInvoice} {...formPaneProps('commercial-invoice', isCommercialInvoice)}>
+        <DraftFormPane active={isCommercialInvoice} {...formPaneProps}>
             <CommercialInvoiceDocumentForm
               onDraftChanges={isCommercialInvoice ? handleDraftChanges : undefined}
               key="draft-form-commercial-invoice"
@@ -7293,18 +7147,19 @@ export function DocumentDraftWorkspace({
               confirmationId={effectiveConfirmationId}
               steps={steps}
               selectedStep={selectedStep}
-              onUpdateSteps={handleUpdateSteps}
+              onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={initialSellers}
-              buyers={initialBuyers}
-              products={initialProducts}
-              paymentTerms={initialPaymentTerms}
-              currencies={initialCurrencies}
+              sellers={stepContext?.sellers ?? initialSellers}
+              buyers={stepContext?.buyers ?? initialBuyers}
+              products={stepContext?.products ?? initialProducts}
+              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
+              currencies={stepContext?.currencies ?? initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+                if (activeFetchSeqRef.current !== renderedVisit) return;
                 if (savedId) {
                   setCommercialInvoiceData((prev: any) => ({
                     ...(prev || {}),
@@ -7331,7 +7186,7 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={async (formData) => {
+              onSaveDraft={(formData) => runDraftMutation(async () => {
                 const commercialStep = getCommercialInvoiceStep(steps, selectedStep);
                 const parentIds = new Set(
                   [canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId]
@@ -7390,8 +7245,8 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
-              onSubmitCommercialInvoice={async (formData, id) => {
+              })}
+              onSubmitCommercialInvoice={(formData, id) => runDraftMutation(async () => {
                 const cleanPassed = sanitizeDocId(id);
                 const commercialStep = getCommercialInvoiceStep(steps, selectedStep);
                 const parentIds = new Set(
@@ -7507,18 +7362,17 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
+              })}
             />
         </DraftFormPane>
 
         {/* Packing List Document Form: Visible when Packing List Step is active */}
-        <DraftFormPane active={isPackingList} {...formPaneProps('packing-list', isPackingList)}>
+        <DraftFormPane active={isPackingList} {...formPaneProps}>
             <PackingListDocumentForm
               onDraftChanges={isPackingList ? handleDraftChanges : undefined}
               key="draft-form-packing-list"
-              dataVersion={packingListVersion}
               initialData={
-                formRevisions['packing-list']
+                loadedStepSlug === 'packing-list'
                   ? packingListData
                   : packingListData && Object.keys(packingListData).length > 2
                   ? { ...mergedPackingListData, ...packingListData }
@@ -7535,18 +7389,19 @@ export function DocumentDraftWorkspace({
               confirmationId={effectiveConfirmationId}
               steps={steps}
               selectedStep={selectedStep}
-              onUpdateSteps={handleUpdateSteps}
+              onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={initialSellers}
-              buyers={initialBuyers}
-              products={initialProducts}
-              paymentTerms={initialPaymentTerms}
-              currencies={initialCurrencies}
+              sellers={stepContext?.sellers ?? initialSellers}
+              buyers={stepContext?.buyers ?? initialBuyers}
+              products={stepContext?.products ?? initialProducts}
+              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
+              currencies={stepContext?.currencies ?? initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+                if (activeFetchSeqRef.current !== renderedVisit) return;
                 if (savedId) {
                   setPackingListData((prev: any) => ({
                     ...(prev || {}),
@@ -7573,7 +7428,7 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={async (formData) => {
+              onSaveDraft={(formData) => runDraftMutation(async () => {
                 const packingStep = getPackingListStep(steps, selectedStep);
                 const parentIds = new Set(
                   [canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
@@ -7645,8 +7500,8 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
-              onSubmitPackingList={async (formData, id) => {
+              })}
+              onSubmitPackingList={(formData, id) => runDraftMutation(async () => {
                 const cleanPassed = sanitizeDocId(id);
                 const packingStep = getPackingListStep(steps, selectedStep);
                 const parentIds = new Set(
@@ -7749,18 +7604,18 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
+              })}
             />
         </DraftFormPane>
 
         {/* Phyto Certificate Document Form: Visible when Phyto Certificate Step is active */}
-        <DraftFormPane active={isPhytoCertificate} {...formPaneProps('phyto-certificate', isPhytoCertificate)}>
+        <DraftFormPane active={isPhytoCertificate} {...formPaneProps}>
             <PhytoCertificateDocumentForm
+              shipmentCocFields={shipmentCocFields}
               onDraftChanges={isPhytoCertificate ? handleDraftChanges : undefined}
               key="draft-form-phyto-certificate"
-              dataVersion={phytoCertificateVersion}
               initialData={
-                formRevisions['phyto-certificate']
+                loadedStepSlug === 'phyto-certificate'
                   ? phytoCertificateData
                   : phytoCertificateData && Object.keys(phytoCertificateData).length > 2
                   ? { ...mergedPhytoCertificateData, ...phytoCertificateData }
@@ -7778,18 +7633,19 @@ export function DocumentDraftWorkspace({
               confirmationId={effectiveConfirmationId}
               steps={steps}
               selectedStep={selectedStep}
-              onUpdateSteps={handleUpdateSteps}
+              onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={initialSellers}
-              buyers={initialBuyers}
-              products={initialProducts}
-              paymentTerms={initialPaymentTerms}
-              currencies={initialCurrencies}
+              sellers={stepContext?.sellers ?? initialSellers}
+              buyers={stepContext?.buyers ?? initialBuyers}
+              products={stepContext?.products ?? initialProducts}
+              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
+              currencies={stepContext?.currencies ?? initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+                if (activeFetchSeqRef.current !== renderedVisit) return;
                 if (savedId) {
                   setPhytoCertificateData((prev: any) => ({
                     ...(prev || {}),
@@ -7816,7 +7672,7 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={async (formData) => {
+              onSaveDraft={(formData) => runDraftMutation(async () => {
                 const phytoStep = getPhytoCertificateStep(steps, selectedStep);
                 const parentIds = new Set(
                   [canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
@@ -7870,8 +7726,8 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
-              onSubmitPhytoCertificate={async (formData, id) => {
+              })}
+              onSubmitPhytoCertificate={(formData, id) => runDraftMutation(async () => {
                 const cleanPassed = sanitizeDocId(id);
                 const phytoStep = getPhytoCertificateStep(steps, selectedStep);
                 const parentIds = new Set(
@@ -7968,18 +7824,18 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
+              })}
             />
         </DraftFormPane>
 
         {/* Fumigation Certificate Document Form: Visible when Fumigation Certificate Step is active */}
-        <DraftFormPane active={isFumigationCertificate} {...formPaneProps('fumigation-certificate', isFumigationCertificate)}>
+        <DraftFormPane active={isFumigationCertificate} {...formPaneProps}>
             <FumigationCertificateDocumentForm
+              shipmentCocFields={shipmentCocFields}
               onDraftChanges={isFumigationCertificate ? handleDraftChanges : undefined}
               key="draft-form-fumigation-certificate"
-              dataVersion={fumigationCertificateVersion}
               initialData={
-                formRevisions['fumigation-certificate']
+                loadedStepSlug === 'fumigation-certificate'
                   ? fumigationCertificateData
                   : fumigationCertificateData && Object.keys(fumigationCertificateData).length > 2
                   ? fumigationCertificateData
@@ -7998,18 +7854,19 @@ export function DocumentDraftWorkspace({
               confirmationId={effectiveConfirmationId}
               steps={steps}
               selectedStep={selectedStep}
-              onUpdateSteps={handleUpdateSteps}
+              onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={initialSellers}
-              buyers={initialBuyers}
-              products={initialProducts}
-              paymentTerms={initialPaymentTerms}
-              currencies={initialCurrencies}
+              sellers={stepContext?.sellers ?? initialSellers}
+              buyers={stepContext?.buyers ?? initialBuyers}
+              products={stepContext?.products ?? initialProducts}
+              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
+              currencies={stepContext?.currencies ?? initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+                if (activeFetchSeqRef.current !== renderedVisit) return;
                 if (savedId) {
                   setFumigationCertificateData((prev: any) => ({
                     ...(prev || {}),
@@ -8036,7 +7893,7 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={async (formData: any) => {
+              onSaveDraft={(formData: any) => runDraftMutation(async () => {
                 const fumigationStep = steps.find(isFumigationCertificateStep);
                 const parentIds = new Set(
                   [canonicalPhytoCertificateId, canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
@@ -8090,8 +7947,8 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
-              onSubmitFumigationCertificate={async (formData: any, id?: string) => {
+              })}
+              onSubmitFumigationCertificate={(formData: any, id?: string) => runDraftMutation(async () => {
                 const cleanPassed = sanitizeDocId(id);
                 const fumigationStep = steps.find(isFumigationCertificateStep);
                 const parentIds = new Set(
@@ -8185,18 +8042,18 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
+              })}
             />
         </DraftFormPane>
 
         {/* Certificate of Origin Document Form: Visible when Certificate of Origin Step is active */}
-        <DraftFormPane active={isCertificateOfOrigin} {...formPaneProps('certificate-of-origin', isCertificateOfOrigin)}>
+        <DraftFormPane active={isCertificateOfOrigin} {...formPaneProps}>
             <CertificateOfOriginDocumentForm
+              shipmentCocFields={shipmentCocFields}
               onDraftChanges={isCertificateOfOrigin ? handleDraftChanges : undefined}
               key="draft-form-certificate-of-origin"
-              dataVersion={certificateOfOriginVersion}
               initialData={
-                formRevisions['certificate-of-origin']
+                loadedStepSlug === 'certificate-of-origin'
                   ? certificateOfOriginData
                   : certificateOfOriginData && Object.keys(certificateOfOriginData).length > 2
                   ? { ...mergedCertificateOfOriginData, ...certificateOfOriginData }
@@ -8216,18 +8073,19 @@ export function DocumentDraftWorkspace({
               confirmationId={effectiveConfirmationId}
               steps={steps}
               selectedStep={selectedStep}
-              onUpdateSteps={handleUpdateSteps}
+              onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={initialSellers}
-              buyers={initialBuyers}
-              products={initialProducts}
-              paymentTerms={initialPaymentTerms}
-              currencies={initialCurrencies}
+              sellers={stepContext?.sellers ?? initialSellers}
+              buyers={stepContext?.buyers ?? initialBuyers}
+              products={stepContext?.products ?? initialProducts}
+              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
+              currencies={stepContext?.currencies ?? initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+                if (activeFetchSeqRef.current !== renderedVisit) return;
                 if (savedId) {
                   setCertificateOfOriginData((prev: any) => ({
                     ...(prev || {}),
@@ -8257,7 +8115,7 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={async (formData: any) => {
+              onSaveDraft={(formData: any) => runDraftMutation(async () => {
                 const originStep = steps.find(isCertificateOfOriginStep);
                 const parentIds = new Set(
                   [canonicalFumigationCertificateId, canonicalPhytoCertificateId, canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId]
@@ -8327,8 +8185,8 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
-              onSubmitCertificateOfOrigin={async (formData: any, id?: string) => {
+              })}
+              onSubmitCertificateOfOrigin={(formData: any, id?: string) => runDraftMutation(async () => {
                 const cleanPassed = sanitizeDocId(id);
                 const originStep = steps.find(isCertificateOfOriginStep);
                 const parentIds = new Set(
@@ -8442,18 +8300,17 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
+              })}
             />
         </DraftFormPane>
 
         {/* W & Q Certificate Document Form: Visible when W & Q Certificate Step is active */}
-        <DraftFormPane active={isWqCertificate} {...formPaneProps('wq-certificate', isWqCertificate)}>
+        <DraftFormPane active={isWqCertificate} {...formPaneProps}>
             <WqCertificateDocumentForm
               onDraftChanges={isWqCertificate ? handleDraftChanges : undefined}
               key="draft-form-wq-certificate"
-              dataVersion={wqCertificateVersion}
               initialData={
-                formRevisions['wq-certificate']
+                loadedStepSlug === 'wq-certificate'
                   ? wqCertificateData
                   : wqCertificateData && Object.keys(wqCertificateData).length > 2
                   ? { ...mergedWqCertificateData, ...wqCertificateData }
@@ -8474,18 +8331,19 @@ export function DocumentDraftWorkspace({
               confirmationId={effectiveConfirmationId}
               steps={steps}
               selectedStep={selectedStep}
-              onUpdateSteps={handleUpdateSteps}
+              onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={initialSellers}
-              buyers={initialBuyers}
-              products={initialProducts}
-              paymentTerms={initialPaymentTerms}
-              currencies={initialCurrencies}
+              sellers={stepContext?.sellers ?? initialSellers}
+              buyers={stepContext?.buyers ?? initialBuyers}
+              products={stepContext?.products ?? initialProducts}
+              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
+              currencies={stepContext?.currencies ?? initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
               readOnly={false}
               onSaveSuccess={(savedId, savedData) => {
+                if (activeFetchSeqRef.current !== renderedVisit) return;
                 if (savedId) {
                   setWqCertificateData((prev: any) => ({
                     ...(prev || {}),
@@ -8515,7 +8373,7 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={async (formData: any) => {
+              onSaveDraft={(formData: any) => runDraftMutation(async () => {
                 const wqStep = steps.find(isWqCertificateStep);
                 const parentIds = new Set(
                   [canonicalCertificateOfOriginId, canonicalFumigationCertificateId, canonicalPhytoCertificateId, canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId]
@@ -8585,8 +8443,8 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
-              onSubmitWqCertificate={async (formData: any, id?: string) => {
+              })}
+              onSubmitWqCertificate={(formData: any, id?: string) => runDraftMutation(async () => {
                 const cleanPassed = sanitizeDocId(id);
                 const wqStep = steps.find(isWqCertificateStep);
                 const parentIds = new Set(
@@ -8700,7 +8558,7 @@ export function DocumentDraftWorkspace({
                   }
                 }
                 return res;
-              }}
+              })}
             />
         </DraftFormPane>
 
@@ -8719,6 +8577,7 @@ export function DocumentDraftWorkspace({
         {/* Stepper Viewport (pinned header with internal scrollable list) */}
         <div className="w-full h-full flex flex-col p-2.5 sm:p-3 min-h-0">
           <DocumentStatusStepper
+            stepNavigationDisabled={isMutatingDraft}
             stepperType={workflowAnchorType}
             stepperId={workflowAnchorId}
             stepId={workflowAnchorId}
@@ -8740,9 +8599,9 @@ export function DocumentDraftWorkspace({
       </aside>
     </div>
 
-    {showUnsavedModal && (
+    {showUnsavedModal && typeof document !== 'undefined' && createPortal(
       <div
-        className="fixed inset-0 z-[1000002] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto overscroll-contain"
+        className="fixed inset-0 z-[1000002] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
         role="dialog"
         aria-modal="true"
         aria-labelledby="unsaved-changes-title"
@@ -8753,7 +8612,7 @@ export function DocumentDraftWorkspace({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="relative bg-card text-foreground rounded-3xl p-6 sm:p-7 w-[92vw] sm:w-[440px] shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200 mx-auto flex flex-col items-center text-center my-auto max-h-[90vh] overflow-y-auto"
+          className="relative bg-card text-foreground rounded-3xl p-6 sm:p-7 w-full max-w-[440px] shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200 mx-auto flex flex-col items-center text-center max-h-[90%] overflow-y-auto overscroll-contain"
         >
           <button
             type="button"
@@ -8807,7 +8666,8 @@ export function DocumentDraftWorkspace({
             </button>
           </div>
         </div>
-      </div>
+      </div>,
+      document.body
     )}
     </div>
   );
