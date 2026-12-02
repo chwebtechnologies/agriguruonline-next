@@ -1,5 +1,6 @@
 'use client';
 
+import { formatQuantityMt, getShipmentDetails, type ShipmentDetails } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -65,6 +66,7 @@ import {
 } from '@/lib/api/smart-docs.service';
 
 export interface CommercialInvoiceDocumentFormProps {
+  shipmentDetails?: ShipmentDetails;
   initialData?: any;
   dataVersion?: number;
   commercialInvoiceId?: string;
@@ -454,29 +456,6 @@ function extractCommercialGoodsDescription(data: any): string {
 }
 
 /**
- * Extracts QUANTITY IN MT prioritizing net_weight.
- */
-function extractCommercialQuantityMt(data: any): string {
-  if (!data || typeof data !== 'object') return '';
-  const candidates = [
-    data?.commercial_invoice?.net_weight,
-    data?.net_weight,
-    data?.custom_invoice?.net_weight,
-    data?.bill_of_lading?.net_weight,
-    data?.shipment_instruction?.net_weight,
-    data?.quantity_mt,
-    data?.mt_quantity,
-    data?.quantity,
-  ];
-  for (const raw of candidates) {
-    if (raw === undefined || raw === null) continue;
-    const str = safeString(raw, '').trim();
-    if (str !== '') return str;
-  }
-  return '';
-}
-
-/**
  * Extracts AMOUNT IN (top cell) from total_value.
  */
 function extractCommercialTotalValue(data: any): string {
@@ -572,6 +551,7 @@ const PLACEHOLDER_ID_REGEX =
 
 export function CommercialInvoiceDocumentForm({
   initialData,
+  shipmentDetails,
   dataVersion,
   commercialInvoiceId,
   customInvoiceId,
@@ -1015,23 +995,13 @@ export function CommercialInvoiceDocumentForm({
   );
 
   // Goods Table
-  const [countVessel, setCountVessel] = useState<string>(() => {
-    if (initialData?.count_vessel) return safeString(initialData.count_vessel);
-    if (initialData?.fcl_quantity) {
-      const typeStr = initialData?.fcl_type ? ` ${safeString(initialData.fcl_type)}` : '';
-      return `${safeString(initialData.fcl_quantity)}${typeStr} FCLS`;
-    }
-    if (initialData?.quantity_mt || initialData?.mt_quantity) {
-      return `${safeString(initialData.quantity_mt || initialData.mt_quantity)} MT`;
-    }
-    return '';
-  });
+  const shipment = shipmentDetails ?? getShipmentDetails(initialData);
+  const countVessel = shipment.containerVessel;
+
   const [goodsDescription, setGoodsDescription] = useState<string>(() =>
     extractCommercialGoodsDescription(initialData)
   );
-  const [quantityMt, setQuantityMt] = useState<number | string>(() =>
-    extractCommercialQuantityMt(initialData)
-  );
+  const quantityMt = shipment.quantityMt;
   const [currency, setCurrency] = useState<string>(() => {
     const raw =
       initialData?.currency ||
@@ -1667,11 +1637,7 @@ export function CommercialInvoiceDocumentForm({
       setVesselVoyageNo('');
     }
 
-    // Quantity (net_weight), Currency, Price, Count/Vessel, Balance Payment, Advance Payment, Total Value
-    const resolvedQty = extractCommercialQuantityMt(initialData);
-    if (resolvedQty !== '') {
-      setQuantityMt(resolvedQty);
-    }
+    // Currency, Price, Balance Payment, Advance Payment, Total Value
     const rawCur =
       initialData.currency ||
       initialData.currency_code ||
@@ -1692,12 +1658,6 @@ export function CommercialInvoiceDocumentForm({
       if (rawR !== undefined && rawR !== null && String(rawR).trim() !== '') {
         setRatePrice(String(rawR).trim().replace(/,/g, ''));
       }
-    }
-    if (initialData.fcl_quantity) {
-      const typeStr = initialData.fcl_type ? ` ${safeString(initialData.fcl_type)}` : '';
-      setCountVessel(`${safeString(initialData.fcl_quantity)}${typeStr} FCLS`);
-    } else if (initialData.count_vessel) {
-      setCountVessel(safeString(initialData.count_vessel));
     }
 
     const resolvedAdvance = extractCommercialAdvancePayment(initialData);
@@ -3195,7 +3155,7 @@ export function CommercialInvoiceDocumentForm({
                   {/* COUNT / VESSEL */}
                   <td rowSpan={2} className="py-3 px-3 align-top text-left">
                     <span className="font-semibold text-[14px] text-foreground tracking-wide select-all">
-                      {safeString(countVessel, '') || '-'}
+                      {countVessel}
                     </span>
                   </td>
 
@@ -3213,11 +3173,7 @@ export function CommercialInvoiceDocumentForm({
                   {/* QUANTITY IN MT */}
                   <td className="py-3 px-3 align-top text-right" id="field-quantityMt" data-field="quantityMt">
                     <span className="font-semibold text-[14px] text-foreground tracking-wide select-all tabular-nums">
-                      {quantityMt !== '' && quantityMt !== undefined && quantityMt !== null
-                        ? /\bmt[s]?\b/i.test(String(quantityMt))
-                          ? safeString(quantityMt).replace(/,/g, '')
-                          : `${safeString(quantityMt).replace(/,/g, '')} MT`
-                        : '0.000'}
+                      {formatQuantityMt(quantityMt)}
                     </span>
                   </td>
 

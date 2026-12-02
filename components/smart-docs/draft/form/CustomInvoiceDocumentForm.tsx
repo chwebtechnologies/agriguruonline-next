@@ -1,5 +1,6 @@
 'use client';
 
+import { formatQuantityMt, getShipmentDetails, type ShipmentDetails } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import DocUnderlineInput from './DocUnderlineInput';
@@ -50,6 +51,7 @@ export interface FormOptionItem {
 }
 
 export interface CustomInvoiceDocumentFormProps {
+  shipmentDetails?: ShipmentDetails;
   initialData?: any;
   dataVersion?: number;
   customInvoiceId?: string;
@@ -894,6 +896,7 @@ export function parseCustomInvoiceBackendErrors(
 
 export function CustomInvoiceDocumentForm({
   initialData,
+  shipmentDetails,
   dataVersion,
   customInvoiceId: propCustomInvoiceId,
   shipmentInstructionId,
@@ -1653,27 +1656,8 @@ export function CustomInvoiceDocumentForm({
   );
 
   // Goods Details (Display-only with Gross Weight input)
-  // User requirement: "Coult vesaal me proper dikha rahe ho sath me ek value me FCLs add karna hai"
-  const countVessel = useMemo(() => {
-    let raw = safeString(
-      initialData?.count_vessel ||
-      (initialData?.fcl_quantity && initialData?.fcl_type
-        ? `${initialData.fcl_quantity} X ${initialData.fcl_type}`
-        : '') ||
-      initialData?.container_count ||
-      initialData?.fcl_count ||
-      initialData?.fcl_quantity ||
-      initialData?.fcl_qty ||
-      initialData?.shipment_instruction?.container_count ||
-      initialData?.contract?.fcl_quantity,
-      ''
-    );
-    if (!raw) return '';
-    if (!/\bfcls?\b/i.test(raw)) {
-      raw = `${raw} FCLs`;
-    }
-    return raw;
-  }, [initialData]);
+  const shipment = shipmentDetails ?? getShipmentDetails(initialData);
+  const countVessel = shipment.containerVessel;
 
   const productName = safeString(
     initialData?.product_name ||
@@ -1840,48 +1824,8 @@ export function CustomInvoiceDocumentForm({
   }, [initialData]);
 
   // Quantity, Currency, Incoterm, Rates & Totals
-  const quantityMt = useMemo(() => {
-    const raw =
-      initialData?.quantity_mt ??
-      initialData?.mt_quantity ??
-      initialData?.quantity ??
-      initialData?.net_weight ??
-      initialData?.contract?.quantity_mt ??
-      initialData?.contract?.mt_quantity ??
-      initialData?.confirmation?.quantity_mt ??
-      initialData?.confirmation?.mt_quantity ??
-      initialData?.proforma?.quantity_mt ??
-      initialData?.shipment_instruction?.mt_quantity ??
-      initialData?.shipment_instruction?.quantity_mt;
-
-    if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
-      const num = parseFloat(String(raw).replace(/,/g, ''));
-      if (!isNaN(num) && num > 0) return num;
-    }
-
-    const fq = parseFloat(String(initialData?.fcl_quantity ?? initialData?.fcl_qty ?? initialData?.contract?.fcl_quantity ?? 0));
-    const fc = parseFloat(String(initialData?.fcl_capacity ?? initialData?.contract?.fcl_capacity ?? 0));
-    if (fq > 0 && fc > 0) return fq * fc;
-
-    return 0;
-  }, [initialData]);
-
-  // User requirement: "Custom Invoice me Gross Weight ki key gross_weight and Net Weight ki key net_weight hai"
-  const netWeight = useMemo(() => {
-    const directNetWeight = resolveWeightString(
-      initialData?.custom_invoice?.net_weight,
-      initialData?.net_weight
-    );
-    if (directNetWeight !== '') {
-      return directNetWeight;
-    }
-    return safeString(
-      (quantityMt > 0 ? `${formatNumberWithCommas(quantityMt)} MT` : '') ||
-      initialData?.quantity_mt ||
-      initialData?.mt_quantity,
-      ''
-    );
-  }, [initialData, quantityMt]);
+  const quantityMt = parseFloat(shipment.quantityMt) || 0;
+  const netWeight = shipment.netWeight || formatQuantityMt(shipment.quantityMt);
 
   const currency = useMemo(() => {
     const raw =
@@ -2960,7 +2904,7 @@ export function CustomInvoiceDocumentForm({
                 {/* QUANTITY IN MT */}
                 <td className="py-3 px-3 align-top text-right">
                   <span className="font-semibold text-[13px] sm:text-[14px] text-foreground tracking-wide tabular-nums">
-                    {formatNumberWithCommas(quantityMt)}
+                    {formatQuantityMt(shipment.quantityMt)}
                   </span>
                 </td>
 

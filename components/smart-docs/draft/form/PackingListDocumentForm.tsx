@@ -1,5 +1,6 @@
 'use client';
 
+import { getShipmentDetails, type ShipmentDetails } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -64,6 +65,7 @@ export interface ContainerRowItem {
 }
 
 export interface PackingListDocumentFormProps {
+  shipmentDetails?: ShipmentDetails;
   initialData?: any;
   dataVersion?: number;
   packingListId?: string;
@@ -471,6 +473,7 @@ function buildInitialContainers(data: any): ContainerRowItem[] {
 
 export function PackingListDocumentForm({
   initialData,
+  shipmentDetails,
   dataVersion,
   packingListId,
   commercialInvoiceId,
@@ -923,8 +926,6 @@ export function PackingListDocumentForm({
   const containerTotals = useMemo(() => {
     let totalBags = 0;
     let totalGrossKg = 0;
-    let totalNetKg = 0;
-    let hasContainersWithData = false;
 
     for (const c of containers) {
       const b = parseFloat(String(c.bags || 0).replace(/,/g, ''));
@@ -933,48 +934,18 @@ export function PackingListDocumentForm({
       const g = parseFloat(String(c.gross_weight || 0).replace(/,/g, ''));
       if (!isNaN(g) && g > 0) {
         totalGrossKg += g;
-        hasContainersWithData = true;
-      }
-
-      const n = parseFloat(String(c.net_weight || 0).replace(/,/g, ''));
-      if (!isNaN(n) && n > 0) {
-        totalNetKg += n;
-        hasContainersWithData = true;
       }
     }
 
     return {
       totalBags,
-      totalGrossKg,
-      totalNetKg,
       totalGrossMt: totalGrossKg,
-      totalNetMt: totalNetKg,
-      hasContainersWithData,
     };
   }, [containers]);
 
-  // Count / Vessel display
-  const countVessel = useMemo(() => {
-    if (containers.length > 0) {
-      return `${containers.length} FCLs`;
-    }
-    if (initialData?.fcl_quantity) {
-      const typeStr = initialData?.fcl_type ? ` ${safeString(initialData.fcl_type)}` : '';
-      return `${safeString(initialData.fcl_quantity)}${typeStr} FCLs`;
-    }
-    if (initialData?.count_vessel) return safeString(initialData.count_vessel);
-    return '-';
-  }, [containers.length, initialData]);
-
-  const isVesselShipment = useMemo(() => {
-    const rawShipBy =
-      initialData?.ship_by ||
-      initialData?.shipBy ||
-      initialData?.packing_list?.ship_by ||
-      initialData?.packing_list?.shipBy ||
-      '';
-    return String(rawShipBy).trim().toUpperCase() === 'VESSEL';
-  }, [initialData]);
+  const shipment = shipmentDetails ?? getShipmentDetails(initialData);
+  const countVessel = shipment.containerVessel;
+  const isVesselShipment = countVessel === 'VESSEL';
 
   // Product Name & Marking Brand
   const productName = useMemo(() => {
@@ -1013,19 +984,7 @@ export function PackingListDocumentForm({
     return raw ? parseFloat(String(raw).replace(/,/g, '')) || 0 : 0;
   }, [containerTotals.totalBags, initialData]);
 
-  const effectiveNetWeightMt = useMemo(() => {
-    if (containerTotals.totalNetMt > 0) return containerTotals.totalNetMt;
-    const raw =
-      initialData?.net_weight ??
-      initialData?.quantity_mt ??
-      initialData?.mt_quantity ??
-      initialData?.quantity;
-    if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
-      const parsed = parseFloat(String(raw).replace(/,/g, ''));
-      if (!isNaN(parsed)) return parsed;
-    }
-    return 0;
-  }, [containerTotals.totalNetMt, initialData]);
+  const effectiveNetWeightMt = parseFloat(shipment.quantityMt) || 0;
 
   const effectiveGrossWeightMt = useMemo(() => {
     if (containerTotals.totalGrossMt > 0) return containerTotals.totalGrossMt;
@@ -2522,7 +2481,7 @@ export function PackingListDocumentForm({
                   {/* QUANTITY NET WT */}
                   <td className="py-3 px-3 align-top text-center">
                     <span className="font-bold text-[14px] text-foreground tracking-wide select-all tabular-nums">
-                      {formatWeightWithDecimals(effectiveNetWeightMt)}
+                      {shipment.quantityMt ? formatWeightWithDecimals(effectiveNetWeightMt) : ''}
                     </span>
                   </td>
 

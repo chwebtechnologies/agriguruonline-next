@@ -1,5 +1,6 @@
 'use client';
 
+import { formatQuantityMt, getShipmentDetails, type ShipmentDetails } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -53,6 +54,7 @@ export interface FormOptionItem {
 }
 
 export interface ProformaDocumentFormProps {
+  shipmentDetails?: ShipmentDetails;
   initialData?: any;
   dataVersion?: number;
   proformaId?: string;
@@ -2122,6 +2124,7 @@ export function parseProformaBackendErrors(
 
 export function ProformaDocumentForm({
   initialData,
+  shipmentDetails,
   dataVersion,
   proformaId,
   contractId,
@@ -2532,23 +2535,13 @@ export function ProformaDocumentForm({
   });
 
   // Goods Table (NON-INPUT display values)
-  const [countVessel, setCountVessel] = useState<string>(() => {
-    if (initialData?.count_vessel) return safeString(initialData.count_vessel);
-    if (initialData?.fcl_quantity) {
-      const typeStr = initialData?.fcl_type ? ` ${safeString(initialData.fcl_type)}` : '';
-      return `${safeString(initialData.fcl_quantity)}${typeStr} FCLS`;
-    }
-    if (initialData?.quantity_mt || initialData?.mt_quantity) {
-      return `${safeString(initialData.quantity_mt || initialData.mt_quantity)} MT`;
-    }
-    return '';
-  });
+  const shipment = shipmentDetails ?? getShipmentDetails(initialData);
+  const countVessel = shipment.containerVessel;
+
   const [goodsDescription, setGoodsDescription] = useState<string>(() => {
     return extractGoodsDescription(initialData);
   });
-  const [quantityMt, setQuantityMt] = useState<number | string>(() => {
-    return initialData?.quantity_mt || initialData?.mt_quantity || initialData?.quantity || '';
-  });
+  const quantityMt = shipment.quantityMt;
   const [currency, setCurrency] = useState<string>(() => {
     const raw =
       initialData?.currency ||
@@ -3144,9 +3137,6 @@ export function ProformaDocumentForm({
     }
 
     // Quantity, Price, Currency
-    if (initialData.quantity_mt || initialData.mt_quantity || initialData.quantity) {
-      setQuantityMt(initialData.quantity_mt || initialData.mt_quantity || initialData.quantity || '');
-    }
     const rawCur =
       initialData.currency ||
       initialData.currency_code ||
@@ -3161,12 +3151,6 @@ export function ProformaDocumentForm({
       if (rawR !== undefined && rawR !== null && String(rawR).trim() !== '') {
         setRatePrice(String(rawR).trim().replace(/,/g, ''));
       }
-    }
-    if (initialData.fcl_quantity) {
-      const typeStr = initialData.fcl_type ? ` ${safeString(initialData.fcl_type)}` : '';
-      setCountVessel(`${safeString(initialData.fcl_quantity)}${typeStr} FCLS`);
-    } else if (initialData.count_vessel) {
-      setCountVessel(safeString(initialData.count_vessel));
     }
     const rawAdv =
       initialData?.advance_payment_amt ??
@@ -4815,7 +4799,7 @@ export function ProformaDocumentForm({
                   {/* COUNT / VESSEL (NON-INPUT Text) - Vertically merged across row 1 & row 2 */}
                   <td rowSpan={2} className="py-3 px-3 align-top text-left">
                     <span className="font-semibold text-[14px] text-foreground tracking-wide select-all">
-                      {safeString(countVessel, '') || '-'}
+                      {countVessel}
                     </span>
                   </td>
 
@@ -4835,7 +4819,7 @@ export function ProformaDocumentForm({
                   {/* QUANTITY IN MT (NON-INPUT Text - Accounting Right Align) */}
                   <td className="py-3 px-3 align-top text-right" id="field-quantityMt" data-field="quantityMt">
                     <span className="font-semibold text-[14px] text-foreground tracking-wide select-all tabular-nums">
-                      {quantityMt ? `${safeString(quantityMt).replace(/,/g, '')} MT` : ''}
+                      {formatQuantityMt(quantityMt)}
                     </span>
                     {(errors.quantityMt || errors.quantity_mt) && (
                       <span className="text-[11px] text-brand-red font-semibold mt-1 px-0.5 tracking-tight animate-in fade-in duration-200 flex items-center justify-end gap-1.5">

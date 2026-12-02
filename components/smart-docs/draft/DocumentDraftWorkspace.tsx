@@ -97,6 +97,7 @@ import ProformaDocumentForm from './form/ProformaDocumentForm';
 import ShipmentInstructionDocumentForm from './form/ShipmentInstructionDocumentForm';
 import BillOfLadingDocumentForm from './form/BillOfLadingDocumentForm';
 import { readCocFields } from './coc-fields';
+import { getShipmentDetails } from './shipment-details';
 import CustomInvoiceDocumentForm from './form/CustomInvoiceDocumentForm';
 import CommercialInvoiceDocumentForm from './form/CommercialInvoiceDocumentForm';
 import PackingListDocumentForm from './form/PackingListDocumentForm';
@@ -1123,12 +1124,7 @@ export function DocumentDraftWorkspace({
       if (pendingDraftMutations.current === 0) setIsMutatingDraft(false);
     }
   };
-  const [proformaData, setProformaData] = useState<any>(
-    initialProformaData ||
-    (initialShipmentInstructionData?.proforma && typeof initialShipmentInstructionData.proforma === 'object'
-      ? initialShipmentInstructionData.proforma
-      : null)
-  );
+  const [proformaData, setProformaData] = useState<any>(initialProformaData || null);
   const [shipmentInstructionData, setShipmentInstructionData] = useState<any>(initialShipmentInstructionData || null);
   const shipmentCocFields = readCocFields(shipmentInstructionData, readCocFields(initialShipmentInstructionData));
   const [billOfLadingData, setBillOfLadingData] = useState<any>(initialBillOfLadingData || null);
@@ -3754,7 +3750,6 @@ export function DocumentDraftWorkspace({
         setLoadedStepSlug(slug);
         if (slug === 'shipment') {
           setContractData((previous: any) => previous || extractContractData(data.contract));
-          setProformaData((previous: any) => previous || extractProformaData(data.proforma));
           setConfirmationData((previous: any) => previous || extractConfirmationData(data.confirmation));
         }
         setStepContext(context);
@@ -5932,6 +5927,7 @@ export function DocumentDraftWorkspace({
             onDraftChanges={isProforma ? handleDraftChanges : undefined}
             key="draft-form-proforma"
             initialData={effectiveProformaInitialData}
+            shipmentDetails={getShipmentDetails(proformaData ?? initialProformaData)}
             proformaId={canonicalProformaId}
             contractId={canonicalContractId}
             confirmationId={effectiveConfirmationId}
@@ -6991,6 +6987,7 @@ export function DocumentDraftWorkspace({
               onDraftChanges={isCustomInvoice ? handleDraftChanges : undefined}
               key="draft-form-custom-invoice"
               initialData={mergedCustomInvoiceData}
+              shipmentDetails={getShipmentDetails(customInvoiceData ?? initialCustomInvoiceData)}
               customInvoiceId={canonicalCustomInvoiceId || ''}
               shipmentInstructionId={canonicalShipmentInstructionId}
               proformaId={canonicalProformaId}
@@ -7139,6 +7136,7 @@ export function DocumentDraftWorkspace({
               key="draft-form-commercial-invoice"
               dataVersion={commercialInvoiceVersion}
               initialData={commercialInvoiceData || initialCommercialInvoiceData || mergedCommercialInvoiceData || null}
+              shipmentDetails={getShipmentDetails(commercialInvoiceData ?? initialCommercialInvoiceData)}
               commercialInvoiceId={canonicalCommercialInvoiceId || ''}
               customInvoiceId={canonicalCustomInvoiceId}
               shipmentInstructionId={canonicalShipmentInstructionId}
@@ -7371,6 +7369,7 @@ export function DocumentDraftWorkspace({
             <PackingListDocumentForm
               onDraftChanges={isPackingList ? handleDraftChanges : undefined}
               key="draft-form-packing-list"
+              shipmentDetails={getShipmentDetails(packingListData ?? initialPackingListData)}
               initialData={
                 loadedStepSlug === 'packing-list'
                   ? packingListData
@@ -7948,7 +7947,7 @@ export function DocumentDraftWorkspace({
                 }
                 return res;
               })}
-              onSubmitFumigationCertificate={(formData: any, id?: string) => runDraftMutation(async () => {
+              onSubmitFumigationCertificate={(formData: any, id?: string, passedNextStep?: StepperDocumentItem | null) => runDraftMutation(async () => {
                 const cleanPassed = sanitizeDocId(id);
                 const fumigationStep = steps.find(isFumigationCertificateStep);
                 const parentIds = new Set(
@@ -8033,12 +8032,26 @@ export function DocumentDraftWorkspace({
                   setSteps(targetList);
 
                   const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                    visibleList, getSubmittedNextDocument(res), isFumigationCertificateStep
-                  );
+                  const nextDocument = getSubmittedNextDocument(res);
+                  let { nextStepToSelect, targetIdx } = nextDocument
+                    ? resolveSubmittedNextStep(visibleList, nextDocument, isFumigationCertificateStep)
+                    : { nextStepToSelect: null, targetIdx: -1 };
+
+                  if (!nextStepToSelect) {
+                    targetIdx = visibleList.findIndex((step) =>
+                      !isFumigationCertificateStep(step) && isSameWorkflowStep(step, passedNextStep)
+                    );
+                    if (targetIdx < 0) {
+                      const currentIdx = visibleList.findIndex(isFumigationCertificateStep);
+                      if (currentIdx >= 0) targetIdx = currentIdx + 1;
+                    }
+                    nextStepToSelect = visibleList[targetIdx] ?? null;
+                  }
+
                   if (nextStepToSelect && targetIdx >= 0) {
-                    setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStepToSelect) ? nextStepToSelect : step));
-                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
+                    const nextStep = nextStepToSelect;
+                    setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStep) ? nextStep : step));
+                    handleSelectStep(nextStep, targetIdx, { skipEnabledCheck: true });
                   }
                 }
                 return res;

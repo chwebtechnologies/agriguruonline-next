@@ -529,7 +529,7 @@ async function DraftPageDataLoader({
         ? { ...wqCertificateRes.data, _is_wq_certificate_loaded: true }
         : null);
 
-    // If initialShipmentInstructionData contains nested contract/confirmation/proforma objects, seed missing data
+    // Seed missing contract and confirmation details from the shipment instruction.
     if (!initialContractData && initialShipmentInstructionData?.contract && typeof initialShipmentInstructionData.contract === 'object') {
       const ext = extractContractData(initialShipmentInstructionData.contract);
       if (ext) initialContractData = ext;
@@ -537,10 +537,6 @@ async function DraftPageDataLoader({
     if (!initialConfirmationData && initialShipmentInstructionData?.confirmation && typeof initialShipmentInstructionData.confirmation === 'object') {
       const ext = extractConfirmationData(initialShipmentInstructionData.confirmation);
       if (ext) initialConfirmationData = ext;
-    }
-    if (!initialProformaData && initialShipmentInstructionData?.proforma && typeof initialShipmentInstructionData.proforma === 'object') {
-      const ext = extractProformaData(initialShipmentInstructionData.proforma);
-      if (ext) initialProformaData = ext;
     }
 
     // Linked ID Discovery
