@@ -187,7 +187,7 @@ export default async function LatestNewsPage(props: {
 }) {
   const params = await props.params;
   const searchParams = await props.searchParams;
-  const lang = params.lang || 'en'
+  const lang = getSafeLanguage(params.lang)
 
   const page = typeof searchParams.page === 'string' ? parseInt(searchParams.page, 10) : 1
   const currentPage = !isNaN(page) && page > 0 ? page : 1

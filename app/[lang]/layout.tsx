@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import Script from 'next/script'
+import { notFound } from 'next/navigation'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -22,7 +23,7 @@ import ServiceWorkerRegister from '@/components/ui/ServiceWorkerRegister'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { getCategories } from '@/lib/category'
 import { getTradingApiUrl, getAssetsUrl, withTimeout } from '@/lib/api-utils'
-import { getSafeLanguage, getSiteUrl, SEO_DICTIONARY, getRobotsMetadata } from '@/lib/seo'
+import { getSafeLanguage, getSiteUrl, isValidLanguage, SEO_DICTIONARY, getRobotsMetadata } from '@/lib/seo'
 import { NotificationProvider } from '@/components/providers/NotificationProvider'
 import { NotificationPermissionPopup } from '@/components/modals/NotificationPermissionPopup'
 import { ThemeProvider } from '@/components/providers/ThemeProvider'
@@ -102,8 +103,9 @@ export default async function LocalizedRootLayout(props: {
   params: Promise<{ lang: string }>
 }) {
   const { children } = props;
-  const params = await props.params;
-  const activeLang = params.lang || 'en'
+  const { lang: activeLang } = await props.params
+  // Missing build assets must not stream through the localized page fallback.
+  if (!isValidLanguage(activeLang)) notFound()
   const dir = activeLang === 'ar' ? 'rtl' : 'ltr'
 
   const [rawDict, apiCategories] = await Promise.all([
