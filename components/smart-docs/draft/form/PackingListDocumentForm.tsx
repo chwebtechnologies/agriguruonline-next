@@ -2483,7 +2483,7 @@ export function PackingListDocumentForm({
               <thead>
                 <tr className="border-b border-border bg-muted/20 font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
                   <th className="py-2.5 px-3 border-r border-border text-center">
-                    COUNT/VESSEL
+                    CONTAINER/VESSEL
                   </th>
                   <th className="py-2.5 px-3 border-r border-border text-left">
                     DESCRIPTIONS OF GOODS AND/SERVICES

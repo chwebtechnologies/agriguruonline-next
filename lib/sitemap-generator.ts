@@ -75,6 +75,7 @@ export function extractYouTubeId(url?: string): string | null {
 export interface SitemapUrlEntry {
   path: string
   lastModified?: string
+  englishOnly?: boolean
   changeFrequency: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
   priority: number
 }
@@ -167,6 +168,8 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
       priority: staticRoute.priority,
     })
   }
+
+  entries.push({ path: '/media-coverage', changeFrequency: 'weekly', priority: 0.7 })
 
   // 2. Dynamic Slugs from Footer
   if (data.footerData && typeof data.footerData === 'object') {
@@ -318,12 +321,15 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     <priority>${entry.priority.toFixed(2)}</priority>`
 
     // Inject bidirectional hreflang links across all supported languages + x-default
-    for (const lang of SUPPORTED_LANGUAGES) {
-      xml += `
+    if (!entry.englishOnly) {
+      for (const lang of SUPPORTED_LANGUAGES) {
+        xml += `
     <xhtml:link rel="alternate" hreflang="${lang}" href="${escapeXml(`${siteUrl}/${lang}${entry.path}`)}" />`
+      }
+      xml += `
+    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(`${siteUrl}/en${entry.path}`)}" />`
     }
     xml += `
-    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(`${siteUrl}/en${entry.path}`)}" />
   </url>`
   }
 

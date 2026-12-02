@@ -34,6 +34,7 @@ interface HeaderGuestProps {
       market_updates?: string
       video_gallery?: string
       participation_gallery?: string
+      media_coverage?: string
       categories: {
         rice: string
         sugar: string
@@ -106,7 +107,8 @@ export function HeaderGuestBase({
   const isEventsActive = pathname === `/${activeLang}/events` || pathname === `/events`
   const isVideoGalleryActive = pathname === `/${activeLang}/video-gallery` || pathname === `/video-gallery`
   const isParticipationGalleryActive = pathname === `/${activeLang}/participation-gallery` || pathname === `/participation-gallery` || pathname?.startsWith(`/${activeLang}/participation-gallery/`) || pathname?.startsWith('/participation-gallery/') || pathname === `/${activeLang}/photo-gallery` || pathname === `/photo-gallery`
-  const isInsightsActive = isMarketUpdatesActive || isNewsActive || isMarketReportsActive || isEventsActive || isVideoGalleryActive || isParticipationGalleryActive
+  const isMediaCoverageActive = pathname === `/${activeLang}/media-coverage` || pathname === `/media-coverage` || pathname?.startsWith(`/${activeLang}/media-coverage/`) || pathname?.startsWith('/media-coverage/')
+  const isInsightsActive = isMarketUpdatesActive || isNewsActive || isMarketReportsActive || isEventsActive || isVideoGalleryActive || isParticipationGalleryActive || isMediaCoverageActive
   
   const dir = activeLang === 'ar' ? 'rtl' : 'ltr'
 
@@ -344,6 +346,7 @@ export function HeaderGuestBase({
                       <Link href={`/${activeLang}/events`} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isEventsActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.events || 'Global Agri Events'}</Link>
                       <Link href={`/${activeLang}/video-gallery`} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isVideoGalleryActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.video_gallery || 'Video Gallery'}</Link>
                       <Link href={`/${activeLang}/participation-gallery`} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isParticipationGalleryActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.participation_gallery || 'Our Participation'}</Link>
+                      <Link href={`/${activeLang}/media-coverage`} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isMediaCoverageActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.media_coverage || 'Media Coverage'}</Link>
                     </div>
                   </div>
                 </div>
