@@ -1805,9 +1805,9 @@ export default function BillOfLadingDocumentForm({
 
   const packingQuantity = Number(initialData?.packing_type_quantity ?? initialData?.packing_type?.quantity ?? initialData?.packingTypeQuantity) || 1;
   const packingConversion = Number(initialData?.packing_type_conversion_factor ?? initialData?.packing_type?.conversion_factor ?? initialData?.packingTypeConversionFactor) || 1;
-  const displayTotalBags = String(isVesselShipment
+  const displayTotalBags = isVesselShipment
     ? Math.round(((Number(netWeight) || 0) * 1000 / packingQuantity) * packingConversion)
-    : tableTotals.totalBags);
+    : tableTotals.totalBags;
   const displayGrossWeight = isVesselShipment ? grossWeight : formatWeightMtsForPayload(tableTotals.totalGrossMts);
   const displayNetWeight = isVesselShipment ? netWeight : formatWeightMtsForPayload(tableTotals.totalNetMts);
 
@@ -3097,12 +3097,12 @@ export default function BillOfLadingDocumentForm({
             {/* NUMBER AND KIND OF PACKAGES DESCRIPTION OF GOODS (COL 4-9) */}
             <div className="lg:col-span-6 p-3 sm:p-4 flex flex-col gap-2">
               <div className="flex flex-col gap-1.5 text-[13px] sm:text-[14px] text-foreground tracking-wide px-0.5 leading-relaxed">
-                {displayTotalBags && displayTotalBags !== '0' ? (
+                {(!isVesselShipment || displayTotalBags !== 0) && (
                   <div>
                     <span className="font-bold text-muted-foreground/85 uppercase tracking-wider">TOTAL BAGS: </span>
                     <span className="font-medium text-foreground">{formatNumberWithCommas(displayTotalBags)} BAGS</span>
                   </div>
-                ) : null}
+                )}
                 {productName ? (
                   <div>
                     <span className="font-bold text-muted-foreground/85 uppercase tracking-wider">PRODUCT NAME: </span>
