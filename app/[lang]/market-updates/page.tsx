@@ -4,7 +4,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import ListingFilters from '@/components/shared/ListingFilters'
 import type { Metadata } from 'next'
 import type { MarketUpdatesResponse } from '@/types/marketUpdates'
-import { cache, Suspense } from 'react'
+import { cache } from 'react'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils';
 import { cmsService } from '@/lib/api/cms.service';
 import { getDictionary } from '@/app/[lang]/dictionaries';

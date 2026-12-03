@@ -4,10 +4,9 @@ import React from 'react';
 
 interface SmartDocsFooterProps {
   dict?: any;
-  downloadPromo: React.ReactNode;
 }
 
-export function SmartDocsFooter({ dict, downloadPromo }: SmartDocsFooterProps) {
+export function SmartDocsFooter({ dict }: SmartDocsFooterProps) {
   const currentYear = new Date().getFullYear();
 
   return (
@@ -28,18 +27,6 @@ export function SmartDocsFooter({ dict, downloadPromo }: SmartDocsFooterProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
-          <details>
-            <summary
-              aria-label={dict?.footer?.download_today || 'Download AgriGuru Online'}
-              className="flex h-9 min-w-9 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold text-brand-blue hover:bg-muted focus-visible:outline-2 focus-visible:outline-brand-blue dark:text-sky-300 [&::-webkit-details-marker]:hidden"
-            >
-              <i className="fa-solid fa-mobile-screen-button" aria-hidden="true" />
-              <span className="hidden sm:inline">{dict?.header?.download_app || 'Download App'}</span>
-            </summary>
-            <div className="absolute inset-x-0 bottom-full max-h-[calc(100dvh-8rem)] overflow-y-auto border-t border-border bg-background shadow-lg">
-              {downloadPromo}
-            </div>
-          </details>
           <a
             href="https://wa.me/918980131000?text=Hello%20AgriGuru%20Team%2C%20I%20need%20assistance%20with%20Smart%20Docs."
             target="_blank"

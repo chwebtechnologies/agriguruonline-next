@@ -30,7 +30,7 @@ export const STATIC_ROUTES_CONFIG: StaticRouteConfig[] = [
   { path: '/membership', changeFrequency: 'weekly', priority: 0.75 },
   { path: '/about-us', changeFrequency: 'monthly', priority: 0.75 },
   { path: '/contact-us', changeFrequency: 'monthly', priority: 0.75 },
-  { path: '/our-team', changeFrequency: 'monthly', priority: 0.6 },
+  { path: '/media-coverage', changeFrequency: 'weekly', priority: 0.7 },
   { path: '/founder-profile', changeFrequency: 'monthly', priority: 0.7 },
   { path: '/career', changeFrequency: 'monthly', priority: 0.6 },
   { path: '/download-application', changeFrequency: 'weekly', priority: 0.75 },
@@ -76,8 +76,28 @@ export interface SitemapUrlEntry {
   path: string
   lastModified?: string
   englishOnly?: boolean
+  languages?: readonly SupportedLanguage[]
   changeFrequency: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
   priority: number
+}
+
+export async function fetchSitemapNews() {
+  const limit = 200
+  const fetchPage = (page: number) =>
+    withTimeout(cmsService.getLatestNews({ lang: 'en', page, limit }).catch(() => null), 6000, null)
+
+  const firstPage = await fetchPage(1)
+  const news = [...(firstPage?.data.news ?? [])]
+  const pageCount = Math.ceil((firstPage?.data.total ?? 0) / limit)
+
+  // Keep each response below Next.js's data-cache size limit.
+  for (let page = 2; page <= pageCount; page += 5) {
+    const batch = Array.from({ length: Math.min(5, pageCount - page + 1) }, (_, offset) => fetchPage(page + offset))
+    for (const result of await Promise.all(batch)) {
+      news.push(...(result?.data.news ?? []))
+    }
+  }
+  return news
 }
 
 /**
@@ -94,7 +114,7 @@ export async function fetchSitemapRawData() {
     participationCats,
     footerData,
   ] = await Promise.all([
-    withTimeout(cmsService.getAllNewsStaticParams(1000).catch(() => []), 6000, []),
+    fetchSitemapNews(),
     withTimeout(cmsService.getAllMarketUpdatesStaticParams(1000).catch(() => []), 6000, []),
     withTimeout(cmsService.getAllEventsStaticParams(500).catch(() => []), 6000, []),
     withTimeout(tradingService.getAllProducts('en').catch(() => []), 6000, []),
@@ -160,16 +180,23 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
 
   const entries: SitemapUrlEntry[] = []
 
+  // CMS pages can be unpublished independently of the application.
+  const cmsPaths = new Set([
+    '/our-team', '/founder-profile', '/privacy-policy', '/refund-cancellation-policy',
+    '/disclaimer', '/terms-conditions', '/user-manual', '/user-guide',
+  ])
+  const cmsEntries = new Map<string, SitemapUrlEntry>()
+
   // 1. Static Routes
   for (const staticRoute of STATIC_ROUTES_CONFIG) {
-    entries.push({
-      path: staticRoute.path,
-      changeFrequency: staticRoute.changeFrequency,
-      priority: staticRoute.priority,
-    })
+    if (cmsPaths.has(staticRoute.path)) {
+      cmsEntries.set(staticRoute.path, staticRoute)
+    } else {
+      entries.push(staticRoute)
+    }
   }
 
-  entries.push({ path: '/media-coverage', changeFrequency: 'weekly', priority: 0.7 })
+  cmsEntries.set('/our-team', { path: '/our-team', changeFrequency: 'monthly', priority: 0.6 })
 
   // 2. Dynamic Slugs from Footer
   if (data.footerData && typeof data.footerData === 'object') {
@@ -187,10 +214,23 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
         const slug = item.slug.trim().replace(/^\/+|\/+$/g, '')
         // The CMS catch-all only serves single-segment pages.
         if (!/^[\p{L}\p{N}_-]+$/u.test(slug) || excludedSlugs.has(slug)) continue
-        entries.push({ path: `/${encodeURIComponent(slug)}`, changeFrequency: 'monthly', priority: 0.6 })
+        const path = `/${encodeURIComponent(slug)}`
+        if (!cmsEntries.has(path)) {
+          cmsEntries.set(path, { path, changeFrequency: 'monthly', priority: 0.6 })
+        }
       }
     }
   }
+
+  const publishedCmsEntries = await Promise.all([...cmsEntries.values()].map(async (entry) => {
+    const slug = decodeURIComponent(entry.path.slice(1))
+    const published = await Promise.all(SUPPORTED_LANGUAGES.map(async (lang) => {
+      const page = await withTimeout(cmsService.getContentBySlug(slug, lang).catch(() => null), 4000, null)
+      return page && page.is_active !== false ? lang : null
+    }))
+    return { ...entry, languages: published.filter((lang) => lang !== null) }
+  }))
+  entries.push(...publishedCmsEntries.filter((entry) => entry.languages.includes(targetLang)))
 
   // 3. Categories & Subcategories (Fetched concurrently for optimal performance)
   const categoryPromises = data.categories.map(async (cat: any) => {
@@ -322,11 +362,12 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
 
     // Inject bidirectional hreflang links across all supported languages + x-default
     if (!entry.englishOnly) {
-      for (const lang of SUPPORTED_LANGUAGES) {
+      const languages = entry.languages ?? SUPPORTED_LANGUAGES
+      for (const lang of languages) {
         xml += `
     <xhtml:link rel="alternate" hreflang="${lang}" href="${escapeXml(`${siteUrl}/${lang}${entry.path}`)}" />`
       }
-      xml += `
+      if (languages.includes('en')) xml += `
     <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(`${siteUrl}/en${entry.path}`)}" />`
     }
     xml += `

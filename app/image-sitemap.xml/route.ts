@@ -2,7 +2,7 @@ import { getSiteUrl } from '@/lib/seo'
 import { cmsService } from '@/lib/api/cms.service'
 import { tradingService } from '@/lib/api/trading.service'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
-import { escapeXml, SITEMAP_REVALIDATE_SECONDS } from '@/lib/sitemap-generator'
+import { escapeXml, fetchSitemapNews, SITEMAP_REVALIDATE_SECONDS } from '@/lib/sitemap-generator'
 
 export const revalidate = 86400 // 24 hours
 
@@ -17,7 +17,7 @@ export async function GET() {
 
   try {
     const [news, marketUpdates, events, products] = await Promise.all([
-      withTimeout(cmsService.getAllNewsStaticParams(1000).catch(() => []), 6000, []),
+      fetchSitemapNews(),
       withTimeout(cmsService.getAllMarketUpdatesStaticParams(1000).catch(() => []), 6000, []),
       withTimeout(cmsService.getAllEventsStaticParams(500).catch(() => []), 6000, []),
       withTimeout(tradingService.getAllProducts('en').catch(() => []), 6000, []),

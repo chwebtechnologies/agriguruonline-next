@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { connection } from 'next/server';
 import CoverageThumbnail from './CoverageThumbnail';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { getDictionary } from '@/app/[lang]/dictionaries';
 import { getMediaEntries, thumbnailId, type MediaEntry } from '@/lib/media-coverage/entries';
 import { MediaCoverageError } from '@/lib/media-coverage/sheets';
@@ -213,20 +213,8 @@ export default async function MediaCoveragePage({ params }: Props) {
     <div className="bg-background text-foreground">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }} />
       <div className="w-full pad-for-badges">
-        <div className="mx-auto max-w-7xl pb-8 sm:pb-12">
-          <header className="mb-6 border-b border-border pt-4 pb-5 sm:mb-8 sm:pt-6 sm:pb-7">
-            <nav aria-label={copy.breadcrumb} className="text-sm text-muted-foreground">
-              <ol className="flex flex-wrap items-center gap-2">
-                <li><Link href={home} className="hover:text-foreground hover:underline">{header.home}</Link></li>
-                <li className="flex items-center gap-2">
-                  <i className="fa-solid fa-chevron-right text-[0.6rem] rtl:rotate-180" aria-hidden="true" />
-                  <span aria-current="page">{pageTitle}</span>
-                </li>
-              </ol>
-            </nav>
-            <h1 className="mt-3 text-3xl font-bold tracking-tight sm:mt-4 sm:text-4xl">{pageTitle}</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">{description}</p>
-          </header>
+        <div className="mx-auto max-w-7xl pt-3 pb-5">
+          <PageHeader title={pageTitle} backHref={home} />
 
           {coverage.length === 0 ? (
             <p className="rounded-2xl border border-border bg-card px-5 py-8 text-center text-sm text-muted-foreground">

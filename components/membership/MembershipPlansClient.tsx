@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useTransition } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { MembershipPlan, InitiateUpgradeResponse } from '@/lib/api/user.service';
 import { isRegularAccount, isMembershipExpired, isUserMember, getActiveMembershipPlanName, getUserFromClientCookie } from '@/lib/membership-status';
@@ -25,8 +25,6 @@ export default function MembershipPlansClient({
   dict,
 }: MembershipPlansClientProps) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const notice = searchParams?.get('notice');
   const [isPending, startTransition] = useTransition();
 
   // Client-side fallback to user_info cookie if userProfile prop is missing/stale

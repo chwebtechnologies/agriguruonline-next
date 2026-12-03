@@ -7,9 +7,6 @@ import { getSafeLang, getNormalizedUserType, withTimeout } from '@/lib/api-utils
 import { tradingService } from '@/lib/api/trading.service'
 import { getUserProfile } from '@/lib/user-data'
 import { getValidAuthToken } from '@/lib/auth-token'
-import { Suspense } from 'react'
-import { ProductChartsGridSkeleton } from '@/components/product-charts/ProductChartsGridSkeleton'
-
 import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(
@@ -191,9 +188,7 @@ export default async function ChartsPage(props: { params: Promise<{ lang: string
           <PageHeader title="Product Charts" backText="Back" backHref={`/${lang}#market-watchlist`} />
 
           <div className="mt-1 sm:mt-1.5">
-            <Suspense fallback={<ProductChartsGridSkeleton />}>
-              <ChartsContent lang={lang} common={dict?.common} />
-            </Suspense>
+            <ChartsContent lang={lang} common={dict?.common} />
           </div>
         </div>
       </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useEffect, useEffectEvent, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { lazyWithRetry } from '@/lib/dynamic-import';
 import { ActionButton } from '@/components/ui/ActionButton';
@@ -34,6 +34,21 @@ interface ProductActionButtonsProps {
   onModalOpenChange?: (isOpen: boolean) => void;
 }
 
+function ProductActionFromUrl({ productSlugOrId, onAction }: {
+  productSlugOrId: string;
+  onAction: (action: 'buy' | 'sell') => void;
+}) {
+  const searchParams = useSearchParams();
+  const openAction = useEffectEvent(onAction);
+
+  useEffect(() => {
+    const action = searchParams.get('action');
+    if (action === 'buy' || action === 'sell') openAction(action);
+  }, [searchParams, productSlugOrId]);
+
+  return null;
+}
+
 export function ProductActionButtons({
   productSlugOrId,
   lang,
@@ -62,23 +77,9 @@ export function ProductActionButtons({
   const [kycSecondaryText, setKycSecondaryText] = useState<string | undefined>();
   const [kycSecondaryUrl, setKycSecondaryUrl] = useState<string | undefined>();
 
-  const searchParams = useSearchParams();
-
   useEffect(() => {
     onModalOpenChange?.(isModalOpen || isAddModalOpen || isKYCModalOpen);
   }, [isModalOpen, isAddModalOpen, isKYCModalOpen, onModalOpenChange]);
-
-  // Handle URL query trigger (?action=buy or ?action=sell)
-  useEffect(() => {
-    const actionQuery = searchParams?.get('action');
-    if (actionQuery === 'buy' || actionQuery === 'sell') {
-      const syntheticEvent = {
-        preventDefault: () => {},
-        stopPropagation: () => {},
-      } as unknown as React.MouseEvent<HTMLAnchorElement | HTMLButtonElement>;
-      handleActionClick(syntheticEvent, actionQuery, `/${lang}/product/${encodeURIComponent(productSlugOrId)}`);
-    }
-  }, [searchParams, productSlugOrId]);
 
   const handleActionSuccess = () => {
     setIsModalOpen(false);
@@ -136,7 +137,7 @@ export function ProductActionButtons({
     sizeClass = 'min-h-[36px] sm:min-h-[40px] py-1.5 sm:py-2 px-1.5 sm:px-2.5 text-xs sm:text-sm rounded-lg whitespace-nowrap';
   }
 
-  const handleActionClick = async (e: React.MouseEvent<HTMLAnchorElement | HTMLButtonElement>, action: 'buy' | 'sell' | 'add', fallbackHref: string) => {
+  const handleActionClick = async (e: Pick<React.MouseEvent, 'preventDefault'>, action: 'buy' | 'sell' | 'add', fallbackHref: string) => {
     e.preventDefault();
     
     // Check if user is logged in via cookie
@@ -377,6 +378,15 @@ export function ProductActionButtons({
   return (
     <>
       {renderButtons()}
+      <Suspense fallback={null}>
+        <ProductActionFromUrl
+          productSlugOrId={productSlugOrId}
+          onAction={(action) => {
+            const event = { preventDefault() {} };
+            void handleActionClick(event, action, `/${lang}/product/${encodeURIComponent(productSlugOrId)}`);
+          }}
+        />
+      </Suspense>
       
       {isModalOpen && (
         <ProductInquiryModal 

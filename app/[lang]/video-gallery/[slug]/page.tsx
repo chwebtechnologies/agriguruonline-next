@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import { cmsService } from '@/lib/api/cms.service'
-import { Suspense } from 'react'
 import { getDictionary } from '../../dictionaries'
 import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 import YouTubeEmbedPlayer from '@/components/ui/YouTubeEmbedPlayer'
@@ -100,25 +100,7 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
   const assetsUrl = getAssetsUrl();
   const defaultBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`;
 
-  if (!video) {
-    return (
-      <div className="text-center py-20 bg-background rounded-2xl border border-dashed border-border mt-2">
-        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-background border border-border mb-4 text-foreground/75">
-          <i className="fa-solid fa-video-slash text-2xl"></i>
-        </div>
-        <h2 className="text-xl font-semibold text-foreground mb-2">Video Not Found</h2>
-        <p className="text-foreground/80 max-w-md mx-auto mb-6">
-          The requested video could not be found or has been removed.
-        </p>
-        <Link
-          href={`/${lang}/video-gallery`}
-          className="inline-flex items-center justify-center px-6 py-2.5 text-sm font-bold rounded-xl bg-primary text-white hover:opacity-90 transition-all shadow-sm"
-        >
-          {dict?.common?.back || "Back to Video Gallery"}
-        </Link>
-      </div>
-    );
-  }
+  if (!video) notFound();
 
   const rawVideoUrl = video.url || video.video_url || '';
   const ytId = getYoutubeId(rawVideoUrl);
@@ -275,28 +257,6 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
   );
 }
 
-function VideoDetailSkeleton() {
-  return (
-    <div className="w-full animate-pulse">
-      <div className="py-1 sm:py-1.5 flex items-center justify-between w-full mb-1 sm:mb-1.5 border-b border-border/40">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-muted" />
-          <div className="w-48 h-6 bg-muted rounded-md" />
-        </div>
-        <div className="w-20 h-8 bg-muted rounded-full" />
-      </div>
-
-      <div className="flex flex-col items-center mt-4">
-        <div className="w-full max-w-4xl aspect-video bg-muted rounded-2xl" />
-        <div className="w-full max-w-4xl mt-5 bg-card border border-border rounded-2xl p-6 space-y-4">
-          <div className="w-3/4 h-7 bg-muted rounded" />
-          <div className="w-full h-16 bg-muted rounded" />
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default async function VideoDetailPage(props: {
   params: Promise<{ lang: string; slug: string }>
 }) {
@@ -308,9 +268,7 @@ export default async function VideoDetailPage(props: {
     <div className="bg-background text-foreground">
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
-          <Suspense fallback={<VideoDetailSkeleton />}>
-            <VideoDetailContent slug={slug} lang={lang} />
-          </Suspense>
+          <VideoDetailContent slug={slug} lang={lang} />
         </div>
       </div>
     </div>

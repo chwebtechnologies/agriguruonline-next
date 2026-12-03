@@ -7,7 +7,6 @@ import { getDictionary } from '@/app/[lang]/dictionaries';
 import { getClientAuthData } from '@/app/actions/authData';
 import { SmartDocsHeader } from '@/components/smart-docs/SmartDocsHeader';
 import { SmartDocsFooter } from '@/components/smart-docs/SmartDocsFooter';
-import AppDownloadPromo from '@/components/layout/AppDownloadPromo';
 import { getValidAuthToken } from '@/lib/auth-token';
 import { withTimeout } from '@/lib/api-utils';
 
@@ -142,7 +141,7 @@ export default async function SmartDocsLayout({
       </main>
 
       {/* Locked Screen Bottom Footer */}
-      <SmartDocsFooter dict={dict} downloadPromo={<AppDownloadPromo copy={dict.footer} />} />
+      <SmartDocsFooter dict={dict} />
     </div>
   );
 }

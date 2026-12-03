@@ -5,7 +5,7 @@ import ListingFilters from '@/components/shared/ListingFilters'
 import type { Metadata } from 'next'
 import type { EventsResponse } from '@/types/events'
 import { getCategories } from '@/lib/category'
-import { cache, Suspense } from 'react'
+import { cache } from 'react'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { cmsService } from '@/lib/api/cms.service';
 import { getAssetsUrl } from '@/lib/api-utils';
@@ -29,22 +29,6 @@ export async function generateMetadata(
     pathname: 'events',
     lang,
   });
-}
-
-/* ---------- Skeleton Component for Events Cards Feed ---------- */
-function EventsFeedGridSkeleton() {
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5 mt-2">
-      {[...Array(8)].map((_, i) => (
-        <div key={i} className="flex flex-col gap-2 rounded-2xl border border-border p-3 animate-pulse bg-card">
-          <div className="w-full aspect-[4/3] bg-muted rounded-xl"></div>
-          <div className="h-4 bg-muted w-3/4 mt-2 rounded"></div>
-          <div className="h-4 bg-muted w-1/2 rounded"></div>
-          <div className="h-3 bg-muted w-1/4 mt-auto rounded"></div>
-        </div>
-      ))}
-    </div>
-  )
 }
 
 import { withTimeout } from '@/lib/api-utils'
@@ -216,20 +200,15 @@ export default async function LatestEventsPage(props: {
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <PageHeader title={pageTitle} backText={dict.common?.back || "Back"} backHref={`/${lang}#events-section`} />
           <ListingFilters categories={categoryOptions} />
-          <Suspense 
-            key={`${lang}-${currentPage}-${categorySlug || ''}-${searchQuery || ''}`} 
-            fallback={<EventsFeedGridSkeleton />}
-          >
-            <EventsFeed 
-              lang={lang} 
-              currentPage={currentPage} 
-              limit={limit} 
-              searchQuery={searchQuery} 
-              categoryId={categoryId} 
-              matchedCategory={matchedCategory} 
-              dict={dict} 
-            />
-          </Suspense>
+          <EventsFeed
+            lang={lang}
+            currentPage={currentPage}
+            limit={limit}
+            searchQuery={searchQuery}
+            categoryId={categoryId}
+            matchedCategory={matchedCategory}
+            dict={dict}
+          />
         </div>
       </div>
     </div>

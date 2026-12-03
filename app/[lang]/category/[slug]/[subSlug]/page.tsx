@@ -1,4 +1,5 @@
 import { cache } from 'react'
+import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
@@ -146,8 +147,6 @@ export async function generateMetadata(
 }
 
 
-import { Suspense } from 'react'
-
 export default async function SubCategoryProductsPage(
   props: { params: Promise<{ lang: string; slug: string; subSlug: string }> }
 ) {
@@ -155,48 +154,15 @@ export default async function SubCategoryProductsPage(
   const lang = params?.lang || 'en'
   const slug = params?.slug || ''
   const subSlug = params?.subSlug || ''
-  const dict = await getDictionary(lang as any).catch(() => ({}))
-  const common = (dict as any)?.common || {}
 
   return (
     <div className="bg-background text-foreground">
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
-          <Suspense fallback={<SubCategoryProductsSkeleton subSlug={subSlug} slug={slug} lang={lang} dict={common} />}>
-            <SubCategoryProductsContent lang={lang} slug={slug} subSlug={subSlug} />
-          </Suspense>
+          <SubCategoryProductsContent lang={lang} slug={slug} subSlug={subSlug} />
         </div>
       </div>
     </div>
-  )
-}
-
-function SubCategoryProductsSkeleton({ subSlug, slug, lang, dict }: { subSlug: string, slug: string, lang: string, dict?: any }) {
-  const productListText = dict?.product_list || 'Product List';
-  const pageTitle = subSlug ? `${subSlug.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')} ${productListText}` : productListText;
-
-  return (
-    <>
-      <PageHeader title={pageTitle} backText={dict?.back || "Back"} backHref={`/${lang}/category/${slug}`} />
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4 mt-1 sm:mt-1.5">
-        {[...Array(10)].map((_, i) => (
-          <div key={i} className="flex flex-col rounded-2xl bg-card border border-border overflow-hidden shadow-xs">
-            <div className="relative w-full aspect-square bg-muted animate-pulse border-b border-border"></div>
-            <div className="p-2 sm:p-3 flex flex-col flex-1 gap-2">
-              <div className="h-4 bg-muted animate-pulse rounded w-3/4 mx-auto mb-2"></div>
-              <div className="mt-auto space-y-1.5">
-                <div className="h-8 bg-muted animate-pulse rounded-lg w-full"></div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <div className="h-8 bg-muted animate-pulse rounded-lg"></div>
-                  <div className="h-8 bg-muted animate-pulse rounded-lg"></div>
-                </div>
-                <div className="h-8 bg-muted animate-pulse rounded-lg w-full mt-0.5"></div>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </>
   )
 }
 
@@ -205,6 +171,8 @@ async function SubCategoryProductsContent({ lang, slug, subSlug }: { lang: strin
     withTimeout(tradingService.getProductsForSubcategory(slug, subSlug, lang).catch(() => null), 2500, null),
     getDictionary(lang).catch(() => ({})),
   ])
+
+  if (!data) notFound()
   const userType = null;
   const commonDict = (dict as Record<string, any>)?.common || {}
   const common = {

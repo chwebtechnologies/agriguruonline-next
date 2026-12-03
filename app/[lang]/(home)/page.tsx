@@ -16,15 +16,12 @@ import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import type { Metadata } from 'next'
 import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 import WatchlistSection from '@/components/home/WatchlistSection'
-import WatchlistSectionSkeleton from '@/components/home/WatchlistSectionSkeleton'
 import WatchlistScrollHandler from '@/components/home/WatchlistScrollHandler'
 import HomeSectionScrollHandler from '@/components/home/HomeSectionScrollHandler'
 import { cookies } from 'next/headers'
 import { getUserProfile } from '@/lib/user-data'
 import { getValidAuthToken } from '@/lib/auth-token'
 import { isUserMember } from '@/lib/membership-status'
-import { Suspense } from 'react'
-
 function OrganizationSchema({ lang }: { lang: string }) {
   const siteUrl = getSiteUrl()
   const schema = {
@@ -92,37 +89,6 @@ export async function generateMetadata(
     pathname: '',
     lang: activeLang,
   })
-}
-
-function HomeFeedSkeleton() {
-  return (
-    <div className="w-full space-y-8 animate-pulse pt-4 pb-8">
-      {/* Section 1 Skeleton */}
-      <div className="space-y-4">
-        <div className="flex flex-col items-center space-y-2">
-          <div className="h-8 w-64 bg-muted rounded-lg" />
-          <div className="h-4 w-96 max-w-full bg-muted/60 rounded-md" />
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-72 rounded-2xl bg-card border border-border" />
-          ))}
-        </div>
-      </div>
-      {/* Section 2 Skeleton */}
-      <div className="space-y-4 pt-4">
-        <div className="flex flex-col items-center space-y-2">
-          <div className="h-8 w-64 bg-muted rounded-lg" />
-          <div className="h-4 w-96 max-w-full bg-muted/60 rounded-md" />
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-72 rounded-2xl bg-card border border-border" />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 async function HomeFeed({ activeLang, dict }: { activeLang: string; dict: any }) {
@@ -411,7 +377,6 @@ export default async function LocalizedHomePage() {
   return (
     <>
       <OrganizationSchema lang={activeLang} />
-      {/* Hero carousel first slide title is LCP — renders immediately without blocking on external APIs */}
 
       <div className="bg-background text-foreground transition-theme" dir={dir}>
         <div className="w-full pad-for-badges">
@@ -435,14 +400,10 @@ export default async function LocalizedHomePage() {
                   {dict?.home?.watchlist_desc || 'Easily track FOB, CNF/CFR, and CIF product prices. Monitor live Ocean Port-to-Port freight rates to stay updated on global market trends effortlessly.'}
                 </p>
               </div>
-              <Suspense fallback={<WatchlistSectionSkeleton dict={dict} />}>
-                <WatchlistSection dict={dict} lang={activeLang} />
-              </Suspense>
+              <WatchlistSection dict={dict} lang={activeLang} />
             </section>
 
-            <Suspense fallback={<HomeFeedSkeleton />}>
-              <HomeFeed activeLang={activeLang} dict={dict} />
-            </Suspense>
+            <HomeFeed activeLang={activeLang} dict={dict} />
 
           </div>
         </div>
