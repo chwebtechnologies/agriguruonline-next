@@ -51,6 +51,7 @@ export interface DocUnderlineSelectProps {
   allowCustom?: boolean;
   align?: 'left' | 'center' | 'right';
   displayValue?: string;
+  uppercase?: boolean;
 }
 
 export function DocUnderlineSelect({
@@ -77,6 +78,7 @@ export function DocUnderlineSelect({
   onAddNew,
   allowCustom = false,
   align = 'left',
+  uppercase = false,
 }: DocUnderlineSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -467,7 +469,7 @@ export function DocUnderlineSelect({
                   : isSelectedOrHasDisplayValue
                   ? 'font-semibold text-foreground'
                   : 'font-normal text-muted-foreground/50 uppercase'
-              }`}
+              } ${uppercase && isSelectedOrHasDisplayValue ? 'uppercase' : ''}`}
             >
               {displayText}
             </span>

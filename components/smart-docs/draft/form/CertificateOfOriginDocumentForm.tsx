@@ -1488,7 +1488,7 @@ export function CertificateOfOriginDocumentForm({
               ORIGIN
             </div>
             <div className="flex-1 p-2.5 sm:p-3 flex items-center min-w-0">
-              <span className="font-normal text-[14px] text-foreground tracking-wide select-all">
+              <span className="font-normal text-[14px] text-foreground tracking-wide select-all uppercase">
                 {resolveString(originCountry, '-')}
               </span>
             </div>
@@ -1530,7 +1530,7 @@ export function CertificateOfOriginDocumentForm({
               PORT OF LOADING
             </div>
             <div className="flex-1 p-2.5 sm:p-3 flex items-center min-w-0">
-              <span className="font-normal text-[14px] text-foreground tracking-wide select-all">
+              <span className="font-normal text-[14px] text-foreground tracking-wide select-all uppercase">
                 {resolveString(portOfLoading, '-')}
               </span>
             </div>
@@ -1544,7 +1544,7 @@ export function CertificateOfOriginDocumentForm({
               PORT OF DISCHARGE
             </div>
             <div className="flex-1 p-2.5 sm:p-3 flex items-center min-w-0">
-              <span className="font-normal text-[14px] text-foreground tracking-wide select-all">
+              <span className="font-normal text-[14px] text-foreground tracking-wide select-all uppercase">
                 {resolveString(portOfDischarge, '-')}
               </span>
             </div>

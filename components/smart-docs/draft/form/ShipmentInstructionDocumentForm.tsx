@@ -3947,7 +3947,7 @@ export function ShipmentInstructionDocumentForm({
                 </span>
               </div>
               <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-                <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide select-all">
+                <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide select-all uppercase">
                   {placeOfReceipt || '-'}
                 </span>
               </div>
@@ -3974,12 +3974,12 @@ export function ShipmentInstructionDocumentForm({
             {/* Sub-row B Values (bg-card) */}
             <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border bg-card">
               <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-                <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide select-all">
+                <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide select-all uppercase">
                   {portOfLoading || '-'}
                 </span>
               </div>
               <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-                <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide select-all">
+                <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide select-all uppercase">
                   {portOfDischarge || '-'}
                 </span>
               </div>
@@ -3999,7 +3999,7 @@ export function ShipmentInstructionDocumentForm({
                     placeholder="Enter place of delivery"
                     icon="fa-solid fa-pen"
                     align="center"
-                    inputClassName="text-[14px] font-semibold text-foreground text-center tracking-wide"
+                    inputClassName="text-[14px] font-semibold text-foreground text-center tracking-wide uppercase"
                     className="w-full"
                   />
                 </div>

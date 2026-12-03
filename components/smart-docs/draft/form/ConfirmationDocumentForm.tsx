@@ -5132,6 +5132,7 @@ export function ConfirmationDocumentForm({
             <div className="md:col-span-9 py-1 px-2.5 sm:py-1.5 sm:px-3 flex items-center">
               <DocUnderlineSelect
                 id="field-loadingPort"
+                uppercase
                 options={isProductSelected ? loadingPortsList : []}
                 value={isProductSelected ? loadingPort : ''}
                 displayValue={
@@ -5175,6 +5176,7 @@ export function ConfirmationDocumentForm({
             <div className="md:col-span-9 py-1 px-2.5 sm:py-1.5 sm:px-3 flex items-center">
               <DocUnderlineSelect
                 id="field-destinationPort"
+                uppercase
                 options={isProductSelected ? destinationPortsList : []}
                 value={isProductSelected ? destinationPort : ''}
                 displayValue={

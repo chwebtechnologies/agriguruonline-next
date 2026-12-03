@@ -2286,7 +2286,7 @@ export function PackingListDocumentForm({
                   </span>
                 </div>
                 <div className="p-2 sm:p-2.5 text-center min-h-[36px] flex items-center justify-center">
-                  <span className="font-semibold text-[14px] text-foreground tracking-wide select-all">
+                  <span className="font-semibold text-[14px] text-foreground tracking-wide select-all uppercase">
                     {safeString(placeOfReceipt || countryOfOrigin, '') || '-'}
                   </span>
                 </div>
@@ -2294,12 +2294,12 @@ export function PackingListDocumentForm({
 
               <div className="w-full md:w-[63%] min-w-0 flex-1 grid grid-cols-2 divide-x divide-border">
                 <div className="p-2 sm:p-2.5 text-center min-h-[36px] flex items-center justify-center">
-                  <span className="font-semibold text-[14px] text-foreground tracking-wide select-all">
+                  <span className="font-semibold text-[14px] text-foreground tracking-wide select-all uppercase">
                     {safeString(countryOfOrigin || placeOfReceipt, '') || '-'}
                   </span>
                 </div>
                 <div className="p-2 sm:p-2.5 text-center min-h-[36px] flex items-center justify-center">
-                  <span className="font-semibold text-[14px] text-foreground tracking-wide select-all">
+                  <span className="font-semibold text-[14px] text-foreground tracking-wide select-all uppercase">
                     {safeString(countryOfDestination, '') || '-'}
                   </span>
                 </div>
@@ -2335,7 +2335,7 @@ export function PackingListDocumentForm({
 
               <div className="w-full md:w-[63%] min-w-0 flex-1 grid grid-cols-2 divide-x divide-border">
                 <div className="p-2 sm:p-2.5 text-center min-h-[36px] flex items-center justify-center">
-                  <span className="font-semibold text-[14px] text-foreground tracking-wide select-all">
+                  <span className="font-semibold text-[14px] text-foreground tracking-wide select-all uppercase">
                     {safeString(portOfLoading, '') || '-'}
                   </span>
                 </div>
@@ -2363,12 +2363,12 @@ export function PackingListDocumentForm({
 
             <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border">
               <div className="p-2.5 sm:p-3 text-center min-h-[44px] flex items-center justify-center">
-                <span className="font-semibold text-[14px] text-foreground tracking-wide select-all whitespace-pre-line leading-relaxed">
+                <span className="font-semibold text-[14px] text-foreground tracking-wide select-all whitespace-pre-line leading-relaxed uppercase">
                   {safeString(portOfDestination, '') || '-'}
                 </span>
               </div>
               <div className="p-2.5 sm:p-3 text-center min-h-[44px] flex items-center justify-center">
-                <span className="font-semibold text-[14px] text-foreground tracking-wide select-all whitespace-pre-line leading-relaxed">
+                <span className="font-semibold text-[14px] text-foreground tracking-wide select-all whitespace-pre-line leading-relaxed uppercase">
                   {safeString(finalDestination, '') || '-'}
                 </span>
               </div>

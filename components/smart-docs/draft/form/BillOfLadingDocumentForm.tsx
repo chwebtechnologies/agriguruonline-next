@@ -2796,17 +2796,17 @@ export default function BillOfLadingDocumentForm({
               </span>
             </div>
             <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide uppercase">
                 {countryOfOrigin || '-'}
               </span>
             </div>
             <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide uppercase">
                 {countryOfOrigin || '-'}
               </span>
             </div>
             <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide uppercase">
                 {countryOfDestination || '-'}
               </span>
             </div>
@@ -2839,6 +2839,7 @@ export default function BillOfLadingDocumentForm({
               <div className="p-2.5 sm:p-3 flex flex-col justify-center min-h-[44px]" id="field-port_of_loading" data-field="port_of_loading">
                 <DocUnderlineSelect
                   id="field-loadingPort"
+                  uppercase
                   options={loadingPortsList}
                   value={portOfLoading}
                   onChange={(val) => {
@@ -2877,7 +2878,7 @@ export default function BillOfLadingDocumentForm({
                 id="field-port_of_loading"
                 data-field="port_of_loading"
               >
-                <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide">
+                <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide uppercase">
                   {portOfLoadingDisplayText || '-'}
                 </span>
                 {(errors.port_of_loading ||
@@ -2901,14 +2902,14 @@ export default function BillOfLadingDocumentForm({
 
             {/* PORT OF DESTINATION */}
             <div className="p-2.5 sm:p-3 text-center min-h-[44px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide uppercase">
                 {portOfDestination || '-'}
               </span>
             </div>
 
             {/* FINAL DESTINATION */}
             <div className="p-2.5 sm:p-3 text-center min-h-[44px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide uppercase">
                 {finalDestination || '-'}
               </span>
             </div>

@@ -2703,17 +2703,17 @@ export function CustomInvoiceDocumentForm({
               </span>
             </div>
             <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide uppercase">
                 {placeOfReceipt}
               </span>
             </div>
             <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide uppercase">
                 {countryOfOrigin}
               </span>
             </div>
             <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide uppercase">
                 {countryOfDestination}
               </span>
             </div>
@@ -2743,7 +2743,7 @@ export function CustomInvoiceDocumentForm({
               </span>
             </div>
             <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide uppercase">
                 {portOfLoading}
               </span>
             </div>
@@ -2770,12 +2770,12 @@ export function CustomInvoiceDocumentForm({
 
           <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border bg-card">
             <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed uppercase">
                 {portOfDestination}
               </span>
             </div>
             <div className="p-2.5 sm:p-3 text-center min-h-[40px] flex items-center justify-center">
-              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed">
+              <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed uppercase">
                 {finalDestination}
               </span>
             </div>
