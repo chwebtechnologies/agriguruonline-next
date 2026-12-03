@@ -10,7 +10,7 @@ import DocUnderlineSelect from './DocUnderlineSelect';
 import DocToggle from './DocToggle';
 import DocNotesEditor from './DocNotesEditor';
 import DocSegmentedToggle, { DocSegmentedToggleOption } from './DocSegmentedToggle';
-import DocDocumentMultiSelect, { STANDARD_TRADE_DOCUMENTS } from './DocDocumentMultiSelect';
+import DocDocumentMultiSelect from './DocDocumentMultiSelect';
 import { DateRangePicker } from '@/components/ui/DateRangePicker';
 import SellerManageModal from '@/components/smart-docs/SellerManageModal';
 import BuyerManageModal from '@/components/smart-docs/BuyerManageModal';
@@ -2125,41 +2125,40 @@ export function extractAndResolveContractDocuments(
     data.documentsList,
     data.contract_documents,
     data.contractDocuments,
-    data.default_documents,
-    data.defaultDocuments,
     data.document_ids,
     data.documentIds,
     data.docs,
+    data.default_documents,
+    data.defaultDocuments,
+    data.default_document_list,
+    data.defaultDocumentList,
   ];
 
-  let rawList: any[] = [];
-  for (const c of rawCandidates) {
-    if (Array.isArray(c) && c.length > 0) {
-      rawList = c;
+  // An explicitly saved empty list takes precedence over older aliases and defaults.
+  let rawList: any[] | undefined;
+  for (const candidate of rawCandidates) {
+    if (Array.isArray(candidate)) {
+      rawList = candidate;
       break;
-    } else if (typeof c === 'string' && c.trim()) {
+    }
+    if (typeof candidate === 'string' && candidate.trim()) {
       try {
-        const parsed = JSON.parse(c);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        const parsed: unknown = JSON.parse(candidate);
+        if (Array.isArray(parsed)) {
           rawList = parsed;
           break;
         }
       } catch {
-        const split = c.split(',').map((s) => s.trim()).filter(Boolean);
-        if (split.length > 0) {
-          rawList = split;
-          break;
-        }
+        rawList = parseDefaultDocuments(candidate);
+        break;
       }
     }
   }
 
-  if (rawList.length === 0) return [];
-
   const resolvedDocs: string[] = [];
   const seen = new Set<string>();
 
-  for (const item of rawList) {
+  for (const item of rawList ?? []) {
     if (!item) continue;
 
     let candidateName = '';
@@ -2994,142 +2993,33 @@ export function ContractDocumentForm({
     return val !== undefined && val !== null ? String(val) : '';
   });
 
-  // ROW 27: Documents (Documents Required - Unified List)
-  const [internalDocumentList, setInternalDocumentList] = useState<SmartDocsSelectionDocumentOption[]>(() => {
-    const baseList =
-      documentsList && documentsList.length > 0
-        ? [...documentsList]
-        : [...DEFAULT_DOCUMENT_SELECTION_OPTIONS];
-    const initResolved = extractAndResolveContractDocuments(initialData, baseList);
-    const existingNames = new Set(baseList.map((p) => p.name.toUpperCase()));
-    for (const doc of initResolved) {
-      if (!existingNames.has(doc.toUpperCase())) {
-        existingNames.add(doc.toUpperCase());
-        baseList.push({
-          id: doc,
-          name: doc,
-          label: doc,
-          value: doc,
-          isCustom: true,
-        });
-      }
-    }
-    if (!existingNames.has('ECTN CERTIFICATE')) {
-      existingNames.add('ECTN CERTIFICATE');
-      baseList.push({
-        id: 'ECTN CERTIFICATE',
-        name: 'ECTN CERTIFICATE',
-        label: 'ECTN CERTIFICATE',
-        value: 'ECTN CERTIFICATE',
-        isCustom: true,
-      });
-    }
-    if (!existingNames.has('COC CERTIFICATE')) {
-      existingNames.add('COC CERTIFICATE');
-      baseList.push({
-        id: 'COC CERTIFICATE',
-        name: 'COC CERTIFICATE',
-        label: 'COC CERTIFICATE',
-        value: 'COC CERTIFICATE',
-        isCustom: true,
-      });
-    }
-    return baseList;
-  });
-
-  const [selectedDocuments, setSelectedDocuments] = useState<string[]>(() => {
-    const fromReq = extractAndResolveContractDocuments(
-      initialData,
-      documentsList && documentsList.length > 0
-        ? documentsList
-        : DEFAULT_DOCUMENT_SELECTION_OPTIONS
-    );
-    const legacyDefaults = parseDefaultDocuments(
-      initialData?.default_documents ||
-      initialData?.defaultDocuments ||
-      initialData?.default_document_list ||
-      initialData?.defaultDocumentList
-    );
-    const combined = [...fromReq];
-    const seen = new Set(fromReq.map((d) => d.trim().toUpperCase()));
-    for (const d of legacyDefaults) {
-      if (d && !seen.has(d.trim().toUpperCase())) {
-        seen.add(d.trim().toUpperCase());
-        combined.push(d.trim().toUpperCase());
-      }
-    }
-    const isInitEctn = parseNullableBoolean(initialData?.ectn_field ?? initialData?.ectnField ?? initialData?.ectn) === true;
-    const isInitCoc = parseNullableBoolean(initialData?.coc_fields ?? initialData?.cocFields ?? initialData?.coc_field ?? initialData?.cocField ?? initialData?.coc) === true;
-    if (isInitEctn && !seen.has('ECTN CERTIFICATE')) {
-      seen.add('ECTN CERTIFICATE');
-      combined.push('ECTN CERTIFICATE');
-    } else if (isInitCoc && !isInitEctn && !seen.has('COC CERTIFICATE')) {
-      seen.add('COC CERTIFICATE');
-      combined.push('COC CERTIFICATE');
-    }
-    return combined;
-  });
+  // ROW 27: Documents
+  const [fetchedDocumentList, setFetchedDocumentList] = useState<SmartDocsSelectionDocumentOption[]>([]);
+  const documentOptions = documentsList?.length
+    ? documentsList
+    : fetchedDocumentList.length
+      ? fetchedDocumentList
+      : DEFAULT_DOCUMENT_SELECTION_OPTIONS;
+  const [editedDocuments, setEditedDocuments] = useState<string[] | null>(null);
+  const selectedDocuments = useMemo(
+    () => editedDocuments ?? extractAndResolveContractDocuments(initialData, documentOptions),
+    [editedDocuments, initialData, documentOptions]
+  );
 
   const ECTN_DOC_NAME = 'ECTN CERTIFICATE';
   const COC_DOC_NAME = 'COC CERTIFICATE';
 
-  // Automatically manages ECTN & COC Certificate inclusion in selectedDocuments
-  const updateCertificateDocuments = useCallback((isEctnYes: boolean, isCocYes: boolean) => {
-    setSelectedDocuments((prev) => {
-      // Remove both ECTN CERTIFICATE and COC CERTIFICATE first
-      const next = prev.filter((doc) => {
-        const upper = doc.trim().toUpperCase();
-        return (
-          upper !== ECTN_DOC_NAME &&
-          upper !== 'ECTN' &&
-          upper !== COC_DOC_NAME &&
-          upper !== 'COC'
-        );
-      });
-
-      // Add appropriate certificate at the end
-      if (isEctnYes) {
-        next.push(ECTN_DOC_NAME);
-      } else if (isCocYes) {
-        next.push(COC_DOC_NAME);
-      }
-
-      return next;
+  const updateCertificateDocuments = (isEctnYes: boolean, isCocYes: boolean) => {
+    const documents = selectedDocuments.filter((doc) => {
+      const name = doc.trim().toUpperCase();
+      return name !== ECTN_DOC_NAME && name !== 'ECTN' && name !== COC_DOC_NAME && name !== 'COC';
     });
+    if (isEctnYes) documents.push(ECTN_DOC_NAME);
+    if (isCocYes) documents.push(COC_DOC_NAME);
+    setEditedDocuments(documents);
+  };
 
-    // Ensure options exist in internalDocumentList
-    if (isEctnYes) {
-      setInternalDocumentList((prev) => {
-        if (prev.some((p) => p.name.toUpperCase() === ECTN_DOC_NAME)) return prev;
-        return [
-          ...prev,
-          {
-            id: ECTN_DOC_NAME,
-            name: ECTN_DOC_NAME,
-            label: ECTN_DOC_NAME,
-            value: ECTN_DOC_NAME,
-            isCustom: true,
-          },
-        ];
-      });
-    } else if (isCocYes) {
-      setInternalDocumentList((prev) => {
-        if (prev.some((p) => p.name.toUpperCase() === COC_DOC_NAME)) return prev;
-        return [
-          ...prev,
-          {
-            id: COC_DOC_NAME,
-            name: COC_DOC_NAME,
-            label: COC_DOC_NAME,
-            value: COC_DOC_NAME,
-            isCustom: true,
-          },
-        ];
-      });
-    }
-  }, []);
-
-  const handleEctnChange = useCallback((val: boolean | null) => {
+  const handleEctnChange = (val: boolean | null) => {
     markDirty();
     setEctnField(val);
 
@@ -3140,9 +3030,9 @@ export function ContractDocumentForm({
     } else {
       updateCertificateDocuments(false, cocFields === true);
     }
-  }, [cocFields, markDirty, updateCertificateDocuments]);
+  };
 
-  const handleCocChange = useCallback((val: boolean | null) => {
+  const handleCocChange = (val: boolean | null) => {
     markDirty();
     setCocFields(val);
 
@@ -3153,7 +3043,7 @@ export function ContractDocumentForm({
     } else {
       updateCertificateDocuments(ectnField === true, false);
     }
-  }, [ectnField, markDirty, updateCertificateDocuments]);
+  };
 
   // Component-scoped effective documents ensuring ECTN or COC Certificate is included if toggled YES
   const effectiveDocs = useMemo(() => {
@@ -3910,98 +3800,17 @@ export function ContractDocumentForm({
   }, [currencies, lang]);
 
   useEffect(() => {
-    if (documentsList && documentsList.length > 0) {
-      setInternalDocumentList((prev) => {
-        const base = [...documentsList];
-        const existingNames = new Set(base.map((p) => p.name.toUpperCase()));
-        for (const p of prev) {
-          if (p.isCustom && !existingNames.has(p.name.toUpperCase())) {
-            existingNames.add(p.name.toUpperCase());
-            base.push(p);
-          }
-        }
-        return base;
-      });
-
-      // Re-resolve selected documents with master options
-      const newlyResolved = extractAndResolveContractDocuments(initialData, documentsList);
-      if (newlyResolved.length > 0) {
-        setSelectedDocuments((prev) => {
-          const merged = new Set([...prev, ...newlyResolved]);
-          return Array.from(merged);
-        });
-      }
-    }
-  }, [documentsList, initialData]);
-
-  useEffect(() => {
     if ((!documentsList || documentsList.length === 0) && !hasFetchedDocumentListRef.current) {
       hasFetchedDocumentListRef.current = true;
       getSmartDocsDocumentListAction({ lang })
         .then((res) => {
-          if (res?.success && res.documents && res.documents.length > 0) {
-            setInternalDocumentList((prev) => {
-              const base = [...res.documents];
-              const existingNames = new Set(base.map((p: any) => p.name.toUpperCase()));
-              for (const p of prev) {
-                if (p.isCustom && !existingNames.has(p.name.toUpperCase())) {
-                  existingNames.add(p.name.toUpperCase());
-                  base.push(p);
-                }
-              }
-              return base;
-            });
-
-            // Re-resolve selected documents
-            const newlyResolved = extractAndResolveContractDocuments(initialData, res.documents);
-            if (newlyResolved.length > 0) {
-              setSelectedDocuments((prev) => {
-                const merged = new Set([...prev, ...newlyResolved]);
-                return Array.from(merged);
-              });
-            }
+          if (res?.success && res.documents.length > 0) {
+            setFetchedDocumentList(res.documents);
           }
         })
         .catch((err) => console.error('[ContractDocumentForm] Error fetching documents list:', err));
     }
-  }, [documentsList, lang, initialData]);
-
-  useEffect(() => {
-    if (!initialData) return;
-    const resolved = extractAndResolveContractDocuments(
-      initialData,
-      internalDocumentList.length > 0 ? internalDocumentList : (documentsList || [])
-    );
-    if (resolved.length > 0) {
-      setSelectedDocuments((prev) => {
-        // If the form has already been initialized and holds active documents,
-        // do not discard user additions when initialData is updated or passed post-save!
-        if (isFormInitializedRef.current && prev.length > 0) {
-          const prevSet = new Set(prev.map((d) => d.trim().toUpperCase()));
-          const toAdd = resolved.filter((d) => !prevSet.has(d.trim().toUpperCase()));
-          return toAdd.length > 0 ? [...prev, ...toAdd] : prev;
-        }
-        return resolved;
-      });
-      setInternalDocumentList((prev) => {
-        const existingNames = new Set(prev.map((p) => p.name.toUpperCase()));
-        const toAdd: SmartDocsSelectionDocumentOption[] = [];
-        for (const doc of resolved) {
-          if (!existingNames.has(doc.toUpperCase())) {
-            existingNames.add(doc.toUpperCase());
-            toAdd.push({
-              id: doc,
-              name: doc,
-              label: doc,
-              value: doc,
-              isCustom: true,
-            });
-          }
-        }
-        return toAdd.length > 0 ? [...prev, ...toAdd] : prev;
-      });
-    }
-  }, [initialData, documentsList]);
+  }, [documentsList, lang]);
 
   const handleAddNewSeller = () => {
     setEditingSeller(null);
@@ -5758,11 +5567,6 @@ export function ContractDocumentForm({
     setEctnField(ectnVal);
     setCocFields(cocVal);
 
-    if (ectnVal === true) {
-      updateCertificateDocuments(true, false);
-    } else if (cocVal === true) {
-      updateCertificateDocuments(false, true);
-    }
 
     if (initialData.free_days !== undefined || initialData.freeDays !== undefined) {
       setFreeDays(toCleanText(initialData.free_days ?? initialData.freeDays ?? ''));
@@ -5822,47 +5626,7 @@ export function ContractDocumentForm({
       ));
     }
 
-    const legacyDefDocs = parseDefaultDocuments(
-      initialData.default_documents ||
-      initialData.defaultDocuments ||
-      initialData.default_document_list ||
-      initialData.defaultDocumentList
-    );
-
-    const resolvedDocs = extractAndResolveContractDocuments(
-      initialData,
-      internalDocumentList.length > 0 ? internalDocumentList : (documentsList || [])
-    );
-
-    const combinedDocs = [...resolvedDocs];
-    const seenDocs = new Set(resolvedDocs.map((d) => d.trim().toUpperCase()));
-    for (const d of legacyDefDocs) {
-      if (d && !seenDocs.has(d.trim().toUpperCase())) {
-        seenDocs.add(d.trim().toUpperCase());
-        combinedDocs.push(d.trim().toUpperCase());
-      }
-    }
-
-    if (combinedDocs.length > 0) {
-      setSelectedDocuments(combinedDocs);
-      setInternalDocumentList((prev) => {
-        const existingNames = new Set(prev.map((p) => p.name.toUpperCase()));
-        const toAdd: SmartDocsSelectionDocumentOption[] = [];
-        for (const doc of combinedDocs) {
-          if (!existingNames.has(doc.toUpperCase())) {
-            existingNames.add(doc.toUpperCase());
-            toAdd.push({
-              id: doc,
-              name: doc,
-              label: doc,
-              value: doc,
-              isCustom: true,
-            });
-          }
-        }
-        return toAdd.length > 0 ? [...prev, ...toAdd] : prev;
-      });
-    }
+    setEditedDocuments(null);
 
     const sLine =
       initialData.shipping_line ??
@@ -8440,7 +8204,7 @@ export function ContractDocumentForm({
                   trueLabel="YES"
                   falseLabel="NO"
                   allowDeselect={true}
-                  disabled={readOnly}
+                  disabled={readOnly || isSavingDraft || isSubmitting}
                 />
               </div>
 
@@ -8456,7 +8220,7 @@ export function ContractDocumentForm({
                   trueLabel="YES"
                   falseLabel="NO"
                   allowDeselect={true}
-                  disabled={readOnly}
+                  disabled={readOnly || isSavingDraft || isSubmitting}
                 />
               </div>
             </div>
@@ -8579,16 +8343,16 @@ export function ContractDocumentForm({
             </div>
             <div className="md:col-span-9 py-2 px-2.5 sm:px-3">
               <DocDocumentMultiSelect
-                value={selectedDocuments}
-                onChange={(val) => {
+                value={effectiveDocs}
+                onChange={(documents) => {
                   markDirty();
-                  setSelectedDocuments(val);
+                  setEditedDocuments(documents);
+                  if (ectnField === true && !documents.includes(ECTN_DOC_NAME)) setEctnField(false);
+                  if (cocFields === true && !documents.includes(COC_DOC_NAME)) setCocFields(false);
                   setErrors((prev) => ({ ...prev, documentsRequired: '', documents: '' }));
                 }}
-                options={internalDocumentList}
-                disabled={readOnly}
+                disabled={readOnly || isSavingDraft || isSubmitting}
                 placeholder="Enter Document"
-                lang={lang}
               />
               {(errors.documentsRequired || errors.documents) && (
                 <div className="w-full text-[11px] text-brand-red font-semibold px-0.5 tracking-tight flex items-center gap-1.5 mt-1 select-none">

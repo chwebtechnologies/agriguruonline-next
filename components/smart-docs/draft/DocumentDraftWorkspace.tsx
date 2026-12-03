@@ -5611,14 +5611,13 @@ export function DocumentDraftWorkspace({
                       if (contNum) {
                         updated.contract_number = contNum;
                       }
-                      const submittedDocs =
-                        typeof (formData as any)?.getAll === 'function'
-                          ? (formData as any).getAll('documents_required[]')
-                          : null;
-                      if (submittedDocs && submittedDocs.length > 0) {
+                      const submittedDocs = formData?.documents_required;
+                      if (Array.isArray(submittedDocs)) {
                         updated.documents_required = submittedDocs;
                         updated.documents = submittedDocs;
                         updated.required_documents = submittedDocs;
+                        updated.ectn_field = formData.ectn_field;
+                        updated.coc_fields = formData.coc_fields;
                       }
                       const isFormData = typeof formData?.get === 'function';
                       const getVal = (key: string) => isFormData ? formData.get(key) : (formData as any)?.[key];
@@ -5795,14 +5794,13 @@ export function DocumentDraftWorkspace({
                       if (contNum) {
                         updated.contract_number = contNum;
                       }
-                      const submittedDocs =
-                        typeof (formData as any)?.getAll === 'function'
-                          ? (formData as any).getAll('documents_required[]')
-                          : null;
-                      if (submittedDocs && submittedDocs.length > 0) {
+                      const submittedDocs = formData?.documents_required;
+                      if (Array.isArray(submittedDocs)) {
                         updated.documents_required = submittedDocs;
                         updated.documents = submittedDocs;
                         updated.required_documents = submittedDocs;
+                        updated.ectn_field = formData.ectn_field;
+                        updated.coc_fields = formData.coc_fields;
                       }
                       const isFormData = typeof formData?.get === 'function';
                       const getVal = (key: string) => isFormData ? formData.get(key) : (formData as any)?.[key];

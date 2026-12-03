@@ -1,31 +1,17 @@
 'use client';
 
 import React, { useState, useRef, useMemo, useCallback } from 'react';
-import {
-  type SmartDocsSelectionDocumentOption,
-  DEFAULT_DOCUMENT_SELECTION_OPTIONS,
-} from '@/lib/api/smart-docs.service';
-
-export const STANDARD_TRADE_DOCUMENTS: string[] = DEFAULT_DOCUMENT_SELECTION_OPTIONS.map(
-  (doc) => doc.name
-);
 
 export interface DocDocumentMultiSelectProps {
   value: string[];
   onChange: (docs: string[]) => void;
-  options?: (SmartDocsSelectionDocumentOption | string)[];
-  defaultDocuments?: string[];
-  isLoading?: boolean;
   disabled?: boolean;
   placeholder?: string;
-  lang?: string;
-  offsetIndex?: number;
 }
 
 export function DocDocumentMultiSelect({
   value = [],
   onChange,
-  defaultDocuments = [],
   disabled = false,
   placeholder = 'Enter Document',
 }: DocDocumentMultiSelectProps) {
@@ -33,35 +19,10 @@ export function DocDocumentMultiSelect({
   const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Unified list of all documents (merging any legacy defaultDocuments into value without duplicates)
-  const effectiveList: string[] = useMemo(() => {
-    const list: string[] = [];
-    const seen = new Set<string>();
-
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        if (!item) continue;
-        const s = typeof item === 'string' ? item.trim() : String(item).trim();
-        if (s && !seen.has(s.toUpperCase())) {
-          seen.add(s.toUpperCase());
-          list.push(s.toUpperCase());
-        }
-      }
-    }
-
-    if (Array.isArray(defaultDocuments)) {
-      for (const item of defaultDocuments) {
-        if (!item) continue;
-        const s = typeof item === 'string' ? item.trim() : String(item).trim();
-        if (s && !seen.has(s.toUpperCase())) {
-          seen.add(s.toUpperCase());
-          list.push(s.toUpperCase());
-        }
-      }
-    }
-
-    return list;
-  }, [value, defaultDocuments]);
+  const effectiveList = useMemo(
+    () => [...new Set(value.map((doc) => doc.trim().toUpperCase()).filter(Boolean))],
+    [value]
+  );
 
   /**
    * Parses raw user text into clean document names:
@@ -208,20 +169,18 @@ export function DocDocumentMultiSelect({
         </button>
       </div>
 
-      {/* Unified 2-Column Documents List */}
       {effectiveList.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 pt-1 text-[13px] sm:text-[14px] uppercase tracking-wide">
+        <ol
+          role="list"
+          className="grid grid-cols-1 gap-x-6 gap-y-1.5 px-1 pt-1 text-[13px] sm:text-[14px] uppercase tracking-wide md:grid-flow-col md:grid-cols-2 md:grid-rows-(--document-grid-rows)"
+          style={{ '--document-grid-rows': `repeat(${Math.ceil(effectiveList.length / 2)}, auto)` } as React.CSSProperties}
+        >
           {effectiveList.map((doc, idx) => (
-            <div
-              key={`${doc}-${idx}`}
-              className="flex items-center justify-between py-1 px-1 transition-colors"
-            >
-              <div className="flex items-center gap-2.5 text-foreground font-semibold min-w-0">
-                <span className="text-muted-foreground/90 font-bold w-5 shrink-0 text-left">
-                  {idx + 1}.
-                </span>
-                <span className="min-w-0 wrap-anywhere">{doc}</span>
-              </div>
+            <li key={doc} className="flex min-w-0 items-baseline gap-2.5 py-1 font-semibold text-foreground">
+              <span aria-hidden="true" className="min-w-[3ch] shrink-0 whitespace-nowrap font-bold tabular-nums text-muted-foreground/90">
+                {idx + 1}.
+              </span>
+              <span className="min-w-0 flex-1 wrap-anywhere">{doc}</span>
               {!disabled && (
                 <button
                   type="button"
@@ -233,9 +192,9 @@ export function DocDocumentMultiSelect({
                   <i className="fa-solid fa-xmark" />
                 </button>
               )}
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
       ) : (
         <div className="text-[12px] text-muted-foreground/60 italic py-1 px-1">
           No documents added yet.

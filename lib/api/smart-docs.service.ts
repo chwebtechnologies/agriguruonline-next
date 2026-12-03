@@ -720,6 +720,8 @@ function formatSplitLabel(val: any, index: number): string {
   return label || 'A';
 }
 
+const CONTRACT_DOCUMENT_FIELDS = ['documents_required', 'required_documents', 'documents'];
+
 /**
  * Safely converts a FormData payload to a structured contract JSON object.
  * Parses bracket notation (splits[0][fcl_quantity]), JSON strings (splits, partial_breakdown),
@@ -761,6 +763,11 @@ export function formDataToContractJson(fd: any): Record<string, any> {
         json[arrName] = [];
       }
       json[arrName].push(value);
+      continue;
+    }
+
+    if (CONTRACT_DOCUMENT_FIELDS.includes(key) && value === '[]') {
+      json[key] = [];
       continue;
     }
 
@@ -871,7 +878,7 @@ async function sendContractRequest(
           body.append(`${key}[${index}][${field}]`, String(fieldValue));
         }
       }
-    } else if (Array.isArray(value) && ['documents_required', 'required_documents', 'documents'].includes(key)) {
+    } else if (Array.isArray(value) && value.length > 0 && CONTRACT_DOCUMENT_FIELDS.includes(key)) {
       for (const item of value) {
         if (item != null && String(item).trim()) body.append(`${key}[]`, String(item).trim());
       }
@@ -13525,7 +13532,7 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
     } else if (typeof value === 'boolean') {
       cleaned[key] = value;
     } else if (Array.isArray(value)) {
-      if (value.length > 0) cleaned[key] = value;
+      if (value.length > 0 || CONTRACT_DOCUMENT_FIELDS.includes(key)) cleaned[key] = value;
     } else if (typeof value === 'object') {
       const nested = cleanContractPayload(value);
       if (Object.keys(nested).length > 0) cleaned[key] = nested;
