@@ -365,6 +365,28 @@ export const SEO_DICTIONARY: Record<
       ],
     },
   },
+  media_coverage: {
+    en: {
+      title: 'Media Coverage, Interviews & Events',
+      description: 'Explore press coverage, interviews, event highlights, and videos featuring AgriGuru Online and its work in global agricultural commodity trading.',
+      keywords: ['AgriGuru Online media coverage', 'AgriGuru Online press', 'agricultural trade interviews'],
+    },
+    ar: {
+      title: 'التغطية الإعلامية والمقابلات والفعاليات',
+      description: 'اطّلع على التغطية الصحفية والمقابلات وأبرز الفعاليات ومقاطع الفيديو عن AgriGuru Online ودورها في تجارة السلع الزراعية العالمية.',
+      keywords: ['التغطية الإعلامية لـ AgriGuru Online', 'مقابلات التجارة الزراعية'],
+    },
+    zh: {
+      title: '媒体报道、访谈与行业活动',
+      description: '浏览有关 AgriGuru Online 及其全球农产品大宗商品贸易业务的媒体报道、专访、活动亮点和视频。',
+      keywords: ['AgriGuru Online 媒体报道', '农产品贸易访谈'],
+    },
+    fr: {
+      title: 'Couverture médiatique, interviews et événements',
+      description: 'Retrouvez les articles, interviews, temps forts des événements et vidéos consacrés à AgriGuru Online et à ses activités dans le négoce agricole mondial.',
+      keywords: ['couverture médiatique AgriGuru Online', 'interviews sur le négoce agricole'],
+    },
+  },
   events: {
     en: {
       title: 'Global Agriculture Events, Expos & Conferences',
@@ -930,6 +952,7 @@ export const SOCIAL_PREVIEW_PAGE_IMAGES: Record<string, { file: string; width: n
   'marketed_products': { file: 'marketed-products.png', width: 700, height: 368 },
   'membership': { file: 'membership-plan.png', width: 700, height: 368 },
   'news': { file: 'news.png', width: 700, height: 368 },
+  'media_coverage': { file: 'media-coverage.png', width: 1200, height: 630 },
   'latest_offers': { file: 'offers-for-buyers.png', width: 700, height: 368 },
   'participation_gallery': { file: 'photo-gallery.png', width: 700, height: 368 },
   'market_updates': { file: 'updates.png', width: 700, height: 368 },
