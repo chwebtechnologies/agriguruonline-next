@@ -1,5 +1,6 @@
 'use client';
 
+import { readShipBy } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import DocUnderlineInput from './DocUnderlineInput';
@@ -55,6 +56,7 @@ export interface ContainerItem {
 
 export interface BillOfLadingDocumentFormProps {
   initialData?: any;
+  contractShipBy?: string;
   shipmentCocFields?: CocFields;
   dataVersion?: number;
   billOfLadingId?: string;
@@ -1108,6 +1110,7 @@ export function parseBillOfLadingBackendErrors(
 
 export default function BillOfLadingDocumentForm({
   initialData,
+  contractShipBy,
   shipmentCocFields,
   dataVersion = 0,
   billOfLadingId,
@@ -1133,6 +1136,7 @@ export default function BillOfLadingDocumentForm({
   readOnly = false,
   onDraftChanges,
 }: BillOfLadingDocumentFormProps) {
+  const shipByForLabel = contractShipBy || readShipBy(initialData?.contract, initialData, initialData?.bill_of_lading);
   // Stepper & Active IDs Resolution
   const selfStep = useMemo(() => getBillOfLadingStep(steps, selectedStep), [steps, selectedStep]);
   const cleanSelfId = useMemo(() => getBillOfLadingIdFromStepper(steps, selectedStep), [steps, selectedStep]);
@@ -2503,7 +2507,7 @@ export default function BillOfLadingDocumentForm({
                 {/* VOYAGE NO */}
                 <div className="p-2.5 sm:p-3 flex flex-col justify-center min-h-[64px]" id="field-voyage_no" data-field="voyage_no">
                   <div className="font-bold text-muted-foreground/85 uppercase text-[13px] sm:text-[14px] tracking-wider px-0.5 mb-1">
-                    {isVesselShipment ? 'IMO NUMBER' : 'VOYAGE NO'}
+                    {/^VESSEL$/i.test(shipByForLabel) ? 'IMO NUMBER' : 'VOYAGE NO'}
                   </div>
                   <DocUnderlineInput
                     value={voyageNo}

@@ -1,6 +1,6 @@
 'use client';
 
-import { formatQuantityMt, getShipmentDetails, type ShipmentDetails } from '../shipment-details';
+import { formatQuantityMt, getShipmentDetails, readShipBy, VESSEL_IMO_LABEL, type ShipmentDetails } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -56,6 +56,7 @@ export interface FormOptionItem {
 export interface ProformaDocumentFormProps {
   shipmentDetails?: ShipmentDetails;
   initialData?: any;
+  contractShipBy?: string;
   dataVersion?: number;
   proformaId?: string;
   contractId?: string;
@@ -2124,6 +2125,7 @@ export function parseProformaBackendErrors(
 
 export function ProformaDocumentForm({
   initialData,
+  contractShipBy,
   shipmentDetails,
   dataVersion,
   proformaId,
@@ -2149,6 +2151,7 @@ export function ProformaDocumentForm({
   readOnly = false,
   onDraftChanges,
 }: ProformaDocumentFormProps) {
+  const shipByForLabel = contractShipBy || readShipBy(initialData?.contract, initialData, initialData?.proforma_invoice || initialData?.proforma);
   // Refs
   const gstInputRef = useRef<any>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -4618,7 +4621,7 @@ export function ProformaDocumentForm({
             <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-border bg-muted/20">
               {/* Left 37% Header */}
               <div className="w-full md:w-[37%] shrink-0 p-2 sm:p-2.5 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider leading-tight flex items-center justify-center min-h-[38px]">
-                VESSEL / VOYAGE NO.
+                {/^VESSEL$/i.test(shipByForLabel) ? VESSEL_IMO_LABEL : 'VESSEL / VOYAGE NO.'}
               </div>
 
               {/* Right 63% Headers */}

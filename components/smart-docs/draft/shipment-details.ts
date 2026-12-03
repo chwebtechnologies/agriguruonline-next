@@ -22,6 +22,20 @@ function textValue(value: unknown): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
 }
 
+interface ShippingModeFields extends Pick<ShipmentFields, 'ship_by' | 'shipBy' | 'fcl_type'> {
+  fclType?: unknown;
+}
+
+export function readShipBy(...sources: (ShippingModeFields | null | undefined)[]): string {
+  const values = [
+    ...sources.flatMap((source) => [source?.ship_by, source?.shipBy]),
+    ...sources.flatMap((source) => [source?.fcl_type, source?.fclType]),
+  ];
+  return values.map(textValue).find(Boolean) ?? '';
+}
+
+export const VESSEL_IMO_LABEL = 'VESSEL / IMO NUMBER';
+
 function readNumber(pattern: RegExp, ...values: unknown[]): string {
   return values.map((value) => textValue(value).replace(/,/g, ''))
     .find((value) => pattern.test(value)) ?? '';

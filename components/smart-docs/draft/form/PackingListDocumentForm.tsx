@@ -1,6 +1,6 @@
 'use client';
 
-import { getShipmentDetails, type ShipmentDetails } from '../shipment-details';
+import { getShipmentDetails, readShipBy, VESSEL_IMO_LABEL, type ShipmentDetails } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -67,6 +67,7 @@ export interface ContainerRowItem {
 export interface PackingListDocumentFormProps {
   shipmentDetails?: ShipmentDetails;
   initialData?: any;
+  contractShipBy?: string;
   dataVersion?: number;
   packingListId?: string;
   commercialInvoiceId?: string;
@@ -473,6 +474,7 @@ function buildInitialContainers(data: any): ContainerRowItem[] {
 
 export function PackingListDocumentForm({
   initialData,
+  contractShipBy,
   shipmentDetails,
   dataVersion,
   packingListId,
@@ -498,6 +500,7 @@ export function PackingListDocumentForm({
   readOnly = false,
   onDraftChanges,
 }: PackingListDocumentFormProps) {
+  const shipByForLabel = contractShipBy || readShipBy(initialData?.contract, initialData, initialData?.packing_list);
   // Refs
   const logoInputRef = useRef<HTMLInputElement>(null);
 
@@ -2313,7 +2316,7 @@ export function PackingListDocumentForm({
           <div className="flex flex-col divide-y divide-border">
             <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-border bg-muted/20">
               <div className="w-full md:w-[37%] shrink-0 p-2 sm:p-2.5 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider leading-tight flex items-center justify-center min-h-[38px]">
-                VESSEL / VOYAGE NO.
+                {/^VESSEL$/i.test(shipByForLabel) ? VESSEL_IMO_LABEL : 'VESSEL / VOYAGE NO.'}
               </div>
 
               <div className="w-full md:w-[63%] min-w-0 flex-1 grid grid-cols-2 divide-x divide-border">

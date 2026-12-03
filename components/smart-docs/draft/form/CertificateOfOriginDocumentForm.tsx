@@ -1,5 +1,6 @@
 'use client';
 
+import { readShipBy } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -39,6 +40,7 @@ import {
 
 export interface CertificateOfOriginDocumentFormProps {
   initialData?: any;
+  contractShipBy?: string;
   shipmentCocFields?: CocFields;
   dataVersion?: number;
   certificateOfOriginId?: string;
@@ -609,6 +611,7 @@ function extractOriginValues(data: any) {
 
 export function CertificateOfOriginDocumentForm({
   initialData,
+  contractShipBy,
   shipmentCocFields,
   dataVersion = 0,
   certificateOfOriginId,
@@ -641,6 +644,7 @@ export function CertificateOfOriginDocumentForm({
   readOnly = false,
   onDraftChanges,
 }: CertificateOfOriginDocumentFormProps) {
+  const shipByForLabel = contractShipBy || readShipBy(initialData?.contract, initialData, initialData?.certificate_of_origin);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // Document identity
@@ -1660,7 +1664,7 @@ export function CertificateOfOriginDocumentForm({
           */}
           <div className="flex flex-col sm:flex-row divide-y sm:divide-y-0 sm:divide-x divide-border min-h-[42px]">
             <div className="w-full sm:w-64 md:w-72 shrink-0 p-2.5 sm:p-3 flex items-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-2.5 sm:px-3">
-              VOYAGE NUMBER
+              {/^VESSEL$/i.test(shipByForLabel) ? 'IMO NUMBER' : 'VOYAGE NUMBER'}
             </div>
             <div className="flex-1 p-2.5 sm:p-3 flex items-center min-w-0">
               <span className="font-normal text-[14px] text-foreground tracking-wide select-all">

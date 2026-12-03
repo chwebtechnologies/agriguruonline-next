@@ -1,5 +1,6 @@
 'use client';
 
+import { readShipBy } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -37,6 +38,7 @@ import {
 
 export interface WqCertificateDocumentFormProps {
   initialData?: any;
+  contractShipBy?: string;
   dataVersion?: number;
   wqCertificateId?: string;
   certificateOfOriginId?: string;
@@ -320,6 +322,7 @@ function formatWeightNumber(val: any): string {
  */
 export function WqCertificateDocumentForm({
   initialData,
+  contractShipBy,
   dataVersion,
   wqCertificateId,
   certificateOfOriginId,
@@ -344,6 +347,7 @@ export function WqCertificateDocumentForm({
   readOnly = false,
   onDraftChanges,
 }: WqCertificateDocumentFormProps) {
+  const shipByForLabel = contractShipBy || readShipBy(initialData?.contract, initialData, initialData?.wq_certificate);
   // Document status
   // Document IDs
   const [draftId, setDraftId] = useState<string>(() => {
@@ -1655,7 +1659,7 @@ export function WqCertificateDocumentForm({
           */}
           <div className="flex flex-col sm:flex-row divide-y sm:divide-y-0 sm:divide-x divide-border min-h-[42px]">
             <div className="w-full sm:w-64 md:w-72 shrink-0 p-2.5 sm:p-3 flex items-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider px-2.5 sm:px-3">
-              VOYAGE NUMBER
+              {/^VESSEL$/i.test(shipByForLabel) ? 'IMO NUMBER' : 'VOYAGE NUMBER'}
             </div>
             <div className="flex-1 p-2.5 sm:p-3 flex items-center min-w-0">
               <span className="font-normal text-[14px] text-foreground tracking-wide select-all uppercase">

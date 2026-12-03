@@ -1,6 +1,6 @@
 'use client';
 
-import { formatQuantityMt, getShipmentDetails, type ShipmentDetails } from '../shipment-details';
+import { formatQuantityMt, getShipmentDetails, readShipBy, VESSEL_IMO_LABEL, type ShipmentDetails } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import DocUnderlineInput from './DocUnderlineInput';
@@ -54,6 +54,7 @@ export interface FormOptionItem {
 export interface CustomInvoiceDocumentFormProps {
   shipmentDetails?: ShipmentDetails;
   initialData?: any;
+  contractShipBy?: string;
   dataVersion?: number;
   customInvoiceId?: string;
   shipmentInstructionId?: string;
@@ -897,6 +898,7 @@ export function parseCustomInvoiceBackendErrors(
 
 export function CustomInvoiceDocumentForm({
   initialData,
+  contractShipBy,
   shipmentDetails,
   dataVersion,
   customInvoiceId: propCustomInvoiceId,
@@ -921,6 +923,7 @@ export function CustomInvoiceDocumentForm({
   readOnly = false,
   onDraftChanges,
 }: CustomInvoiceDocumentFormProps) {
+  const shipByForLabel = contractShipBy || readShipBy(initialData?.contract, initialData, initialData?.custom_invoice);
   const isInitialDataRealCustom = Boolean(
     initialData?.custom_invoice_id ||
     initialData?.custom_invoice_number ||
@@ -2726,7 +2729,7 @@ export function CustomInvoiceDocumentForm({
         <div className="border-b border-border flex flex-col divide-y divide-border">
           <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border bg-muted/20">
             <div className="p-2 sm:p-2.5 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
-              VESSEL / VOYAGE NO.
+              {/^VESSEL$/i.test(shipByForLabel) ? VESSEL_IMO_LABEL : 'VESSEL / VOYAGE NO.'}
             </div>
             <div className="p-2 sm:p-2.5 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider">
               PORT OF LOADING

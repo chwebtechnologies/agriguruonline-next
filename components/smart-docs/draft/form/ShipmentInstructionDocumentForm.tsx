@@ -1,7 +1,7 @@
 'use client';
 
 import { useDraftChanges } from './useDraftChanges';
-import { formatFclTypeDisplay } from '../shipment-details';
+import { formatFclTypeDisplay, readShipBy, VESSEL_IMO_LABEL } from '../shipment-details';
 import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import DocToggle from './DocToggle';
 import DocTitleInput from './DocTitleInput';
@@ -62,6 +62,7 @@ export interface FormOptionItem {
 
 export interface ShipmentInstructionDocumentFormProps {
   initialData?: any;
+  contractShipBy?: string;
   dataVersion?: number;
   instructionId?: string;
   shipmentInstructionId?: string;
@@ -868,6 +869,7 @@ export function parseShipmentInstructionBackendErrors(
 
 export function ShipmentInstructionDocumentForm({
   initialData,
+  contractShipBy,
   dataVersion,
   instructionId,
   shipmentInstructionId,
@@ -894,6 +896,7 @@ export function ShipmentInstructionDocumentForm({
   readOnly = false,
   onDraftChanges,
 }: ShipmentInstructionDocumentFormProps) {
+  const shipByForLabel = contractShipBy || readShipBy(initialData?.contract, initialData, initialData?.shipment_instruction);
   const [draftEdit, setDraftEdit] = useState<symbol | null>(null);
   const isDraftSavedToBackendRef = useRef<boolean>(false);
   const isFormInitializedRef = useRef<boolean>(false);
@@ -3935,7 +3938,7 @@ export function ShipmentInstructionDocumentForm({
                 PLACE OF RECEIPT
               </div>
               <div className="p-2 sm:p-2.5 text-center font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider flex items-center justify-center min-h-[38px]">
-                VESSEL / VOYAGE NO.
+                {/^VESSEL$/i.test(shipByForLabel) ? VESSEL_IMO_LABEL : 'VESSEL / VOYAGE NO.'}
               </div>
             </div>
 

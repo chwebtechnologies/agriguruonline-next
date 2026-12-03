@@ -96,7 +96,7 @@ import ProformaDocumentForm from './form/ProformaDocumentForm';
 import ShipmentInstructionDocumentForm from './form/ShipmentInstructionDocumentForm';
 import BillOfLadingDocumentForm from './form/BillOfLadingDocumentForm';
 import { readCocFields } from './coc-fields';
-import { getShipmentDetails } from './shipment-details';
+import { getShipmentDetails, readShipBy } from './shipment-details';
 import CustomInvoiceDocumentForm from './form/CustomInvoiceDocumentForm';
 import CommercialInvoiceDocumentForm from './form/CommercialInvoiceDocumentForm';
 import PackingListDocumentForm from './form/PackingListDocumentForm';
@@ -4077,6 +4077,11 @@ export function DocumentDraftWorkspace({
       : dict?.smart_docs?.draft_title || 'Trade Confirmation')
   );
 
+  const contractShipBy = readShipBy(
+    contractData?.contract, contractData, initialContractData,
+    shipmentInstructionData?.contract, initialShipmentInstructionData?.contract,
+  );
+
   // Safe context inheritance for Shipment Instruction:
   // Inherits only trade reference attributes (parties, product, contract references)
   // NEVER copies document IDs, statuses, or step-specific fields (consignee, notify parties, marks, freight)
@@ -5499,6 +5504,7 @@ export function DocumentDraftWorkspace({
         {/* Proforma Invoice Document Form: Visible when Proforma Step is active */}
         <DraftFormPane active={isProforma} {...formPaneProps}>
           <ProformaDocumentForm
+            contractShipBy={contractShipBy}
             onDraftChanges={isProforma ? handleDraftChanges : undefined}
             key="draft-form-proforma"
             initialData={effectiveProformaInitialData}
@@ -5571,6 +5577,7 @@ export function DocumentDraftWorkspace({
         {/* Shipment Instruction Document Form: Visible when Shipment Instruction Step is active */}
         <DraftFormPane active={isShipmentInstruction} {...formPaneProps}>
           <ShipmentInstructionDocumentForm
+            contractShipBy={contractShipBy}
             onDraftChanges={isShipmentInstruction ? handleDraftChanges : undefined}
             key="draft-form-shipment-instruction"
             dataVersion={shipmentVersion}
@@ -5671,6 +5678,7 @@ export function DocumentDraftWorkspace({
         {/* Bill of Lading Document Form: Visible when Bill of Lading Step is active */}
         <DraftFormPane active={isBillOfLading} {...formPaneProps}>
           <BillOfLadingDocumentForm
+            contractShipBy={contractShipBy}
             shipmentCocFields={shipmentCocFields}
             onDraftChanges={isBillOfLading ? handleDraftChanges : undefined}
             key="draft-form-bill-of-lading"
@@ -5759,6 +5767,7 @@ export function DocumentDraftWorkspace({
         {/* Custom Invoice Document Form: Visible when Custom Invoice Step is active */}
         <DraftFormPane active={isCustomInvoice} {...formPaneProps}>
           <CustomInvoiceDocumentForm
+              contractShipBy={contractShipBy}
               onDraftChanges={isCustomInvoice ? handleDraftChanges : undefined}
               key="draft-form-custom-invoice"
               initialData={mergedCustomInvoiceData}
@@ -5831,6 +5840,7 @@ export function DocumentDraftWorkspace({
         {/* Commercial Invoice Document Form: Visible when Commercial Invoice Step is active */}
         <DraftFormPane active={isCommercialInvoice} {...formPaneProps}>
             <CommercialInvoiceDocumentForm
+              contractShipBy={contractShipBy}
               onDraftChanges={isCommercialInvoice ? handleDraftChanges : undefined}
               key="draft-form-commercial-invoice"
               dataVersion={commercialInvoiceVersion}
@@ -5908,6 +5918,7 @@ export function DocumentDraftWorkspace({
         {/* Packing List Document Form: Visible when Packing List Step is active */}
         <DraftFormPane active={isPackingList} {...formPaneProps}>
             <PackingListDocumentForm
+              contractShipBy={contractShipBy}
               onDraftChanges={isPackingList ? handleDraftChanges : undefined}
               key="draft-form-packing-list"
               shipmentDetails={getShipmentDetails(packingListData ?? initialPackingListData)}
@@ -6166,6 +6177,7 @@ export function DocumentDraftWorkspace({
         {/* Certificate of Origin Document Form: Visible when Certificate of Origin Step is active */}
         <DraftFormPane active={isCertificateOfOrigin} {...formPaneProps}>
             <CertificateOfOriginDocumentForm
+              contractShipBy={contractShipBy}
               shipmentCocFields={shipmentCocFields}
               onDraftChanges={isCertificateOfOrigin ? handleDraftChanges : undefined}
               key="draft-form-certificate-of-origin"
@@ -6257,6 +6269,7 @@ export function DocumentDraftWorkspace({
         {/* W & Q Certificate Document Form: Visible when W & Q Certificate Step is active */}
         <DraftFormPane active={isWqCertificate} {...formPaneProps}>
             <WqCertificateDocumentForm
+              contractShipBy={contractShipBy}
               onDraftChanges={isWqCertificate ? handleDraftChanges : undefined}
               key="draft-form-wq-certificate"
               initialData={
