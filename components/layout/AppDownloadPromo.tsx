@@ -81,7 +81,7 @@ export default function AppDownloadPromo({ copy }: { copy: Partial<PromoCopy> })
               rel="noopener noreferrer"
               className={`flex min-h-[44px] w-full items-center rounded-lg transition-opacity hover:opacity-85 max-[430px]:min-h-[60px] ${focusRing}`}
             >
-              <Image src={badge} alt={name} width={201} height={62} className="h-auto w-full" />
+              <Image src={badge} alt={name} width={201} height={62} unoptimized className="h-auto w-full" />
             </a>
             <Image
               src={qr}
