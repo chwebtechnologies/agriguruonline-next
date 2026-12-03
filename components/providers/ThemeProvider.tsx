@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useLayoutEffect, useState } from 'react';
 
 type Theme = 'light' | 'dark' | 'system';
 
@@ -11,56 +11,59 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+function readSavedTheme(): Theme {
+  try {
+    const savedTheme = window.localStorage.getItem('theme');
+    if (savedTheme === 'light' || savedTheme === 'dark') return savedTheme;
+  } catch {
+    // Storage may be unavailable in this browser context.
+  }
+  return 'system';
+}
+
+function applyTheme(theme: Theme) {
+  const { classList } = document.documentElement;
+  classList.toggle('dark', theme === 'dark');
+  classList.toggle('light', theme === 'light');
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>('system');
-  const [mounted, setMounted] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
-    const savedTheme = (localStorage.getItem('theme') as Theme) || 'system';
-    setThemeState(savedTheme);
-  }, []);
-
-  const setTheme = (newTheme: Theme) => {
-    // Temporarily disable transitions to allow instant theme swap without visual glitches
-    document.documentElement.classList.add('disable-transitions');
-    
-    setThemeState(newTheme);
-    
-    if (newTheme === 'system') {
-      localStorage.removeItem('theme');
-    } else {
-      localStorage.setItem('theme', newTheme);
-    }
-    
+  const updateTheme = (newTheme: Theme) => {
     const root = document.documentElement;
-    if (newTheme === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-    } else if (newTheme === 'light') {
-      root.classList.add('light');
-      root.classList.remove('dark');
-    } else {
-      root.classList.remove('dark');
-      root.classList.remove('light');
-    }
-
-    // Dispatch event for other components if needed (legacy support)
+    root.classList.add('disable-transitions');
+    applyTheme(newTheme);
+    setThemeState(newTheme);
     window.dispatchEvent(new Event('theme-changed'));
-
-    // Restore transitions after the browser has painted the new theme
     setTimeout(() => {
-      document.documentElement.classList.remove('disable-transitions');
+      root.classList.remove('disable-transitions');
     }, 0);
   };
 
-  // Sync if another tab changes the theme
-  useEffect(() => {
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'theme') {
-        const newTheme = (e.newValue as Theme) || 'system';
-        setTheme(newTheme);
+  const setTheme = (newTheme: Theme) => {
+    try {
+      if (newTheme === 'system') {
+        window.localStorage.removeItem('theme');
+      } else {
+        window.localStorage.setItem('theme', newTheme);
       }
+    } catch {
+      // Keep the theme usable for the current page when storage is unavailable.
+    }
+    updateTheme(newTheme);
+  };
+
+  useLayoutEffect(() => {
+    // React can reset the root classes during hydration or a development remount.
+    const savedTheme = readSavedTheme();
+    applyTheme(savedTheme);
+    setThemeState(savedTheme);
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== 'theme' && event.key !== null) return;
+      if (event.storageArea !== window.localStorage) return;
+      updateTheme(readSavedTheme());
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);

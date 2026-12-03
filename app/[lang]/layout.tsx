@@ -168,6 +168,21 @@ export default async function LocalizedRootLayout(props: {
       suppressHydrationWarning
     >
       <head>
+        <script
+          id="theme-initializer"
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function() {
+                try {
+                  var theme = localStorage.getItem('theme');
+                  var classes = document.documentElement.classList;
+                  classes.toggle('dark', theme === 'dark');
+                  classes.toggle('light', theme === 'light');
+                } catch {}
+              })()
+            `,
+          }}
+        />
         {(() => {
           const assetsUrl = getAssetsUrl();
           return (
@@ -186,29 +201,6 @@ export default async function LocalizedRootLayout(props: {
           strategy="beforeInteractive"
           dangerouslySetInnerHTML={{
             __html: `if(typeof window!=='undefined'&&window.trustedTypes&&window.trustedTypes.createPolicy){try{if(!window.trustedTypes.defaultPolicy){window.trustedTypes.createPolicy('default',{createHTML:function(s){return s},createScript:function(s){return s},createScriptURL:function(s){return s}})}}catch(e){}}`
-          }}
-        />
-        <script
-          id="theme-initializer"
-          dangerouslySetInnerHTML={{
-            __html: `
-              (function() {
-                try {
-                  var t = localStorage.getItem('theme') || 'system';
-                  var d = document.documentElement;
-                  if (t === 'dark') {
-                    d.classList.add('dark');
-                    d.classList.remove('light');
-                  } else if (t === 'light') {
-                    d.classList.remove('dark');
-                    d.classList.add('light');
-                  } else {
-                    d.classList.remove('dark');
-                    d.classList.remove('light');
-                  }
-                } catch(e) {}
-              })()
-            `,
           }}
         />
       </head>
