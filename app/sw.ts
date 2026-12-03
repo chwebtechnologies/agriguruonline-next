@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
+import type { PrecacheEntry, SerwistGlobalConfig, SerwistPlugin } from "serwist";
 import {
   Serwist,
   CacheFirst,
@@ -17,6 +17,37 @@ declare global {
 
 declare const self: ServiceWorkerGlobalScope;
 
+const staticAssetsCache = "agriguru-static-assets-v5";
+const localIconsCache = "agriguru-local-icons-v5";
+const precache = "agriguru-precache-v5";
+
+function isValidAssetResponse(request: Request, response: Response): boolean {
+  if (response.status !== 200) return false;
+
+  const { pathname } = new URL(request.url);
+  if (!pathname.startsWith("/_next/static/")) return true;
+
+  const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (pathname.endsWith(".css")) return contentType === "text/css";
+  if (pathname.endsWith(".js")) {
+    return /^(application|text)\/(javascript|ecmascript)$/.test(contentType ?? "");
+  }
+  return true;
+}
+
+const validateStaticAssets: SerwistPlugin = {
+  async fetchDidSucceed({ request, response }) {
+    if (response.status === 200 && !isValidAssetResponse(request, response)) {
+      // Recover from an HTML response still present in the browser's HTTP cache.
+      return fetch(request, { cache: "reload" });
+    }
+    return response;
+  },
+  async cacheWillUpdate({ request, response }) {
+    return isValidAssetResponse(request, response) ? response : null;
+  },
+};
+
 // Import Firebase Messaging into the main worker for background push coverage
 try {
   self.importScripts('/firebase-messaging-sw.js');
@@ -29,6 +60,10 @@ const serwist = new Serwist({
     ...(self.__SW_MANIFEST || []),
     { url: "/~offline", revision: "offline-fallback-v3" }
   ],
+  precacheOptions: {
+    cacheName: precache,
+    plugins: [validateStaticAssets],
+  },
   skipWaiting: true,
   clientsClaim: true,
   navigationPreload: false,
@@ -62,11 +97,9 @@ const serwist = new Serwist({
           url.pathname.startsWith("/webfonts/")
         ),
       handler: new CacheFirst({
-        cacheName: "agriguru-static-assets-v4",
+        cacheName: staticAssetsCache,
         plugins: [
-          new CacheableResponsePlugin({
-            statuses: [200],
-          }),
+          validateStaticAssets,
           new ExpirationPlugin({
             maxEntries: 150,
             maxAgeSeconds: 7 * 24 * 60 * 60, // 7 days
@@ -81,7 +114,7 @@ const serwist = new Serwist({
         sameOrigin &&
         /\.(?:png|jpg|jpeg|svg|webp|gif|avif|ico)$/i.test(url.pathname),
       handler: new CacheFirst({
-        cacheName: "agriguru-local-icons-v5",
+        cacheName: localIconsCache,
         plugins: [
           new CacheableResponsePlugin({
             statuses: [200],
@@ -97,14 +130,16 @@ const serwist = new Serwist({
   ],
 });
 
-// Purge ALL stale legacy caches on SW activation so corrupted RSC, old pages, and failed image caches are immediately wiped
+// Remove the prior worker's cache so returning visitors refetch previously stored HTML.
 self.addEventListener("activate", (event) => {
-  const currentCaches = ["agriguru-static-assets-v4", "agriguru-local-icons-v5", "serwist-precache-v2"];
   event.waitUntil(
     caches.keys().then((cacheNames) =>
       Promise.all(
         cacheNames
-          .filter((name) => !currentCaches.includes(name) || name.includes("v1") || name.includes("v2") || name.includes("v3"))
+          .filter((name) =>
+            (name.startsWith("agriguru-") || name.startsWith("serwist-precache-")) &&
+            ![staticAssetsCache, localIconsCache, precache].includes(name)
+          )
           .map((name) => caches.delete(name))
       )
     )

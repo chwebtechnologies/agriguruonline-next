@@ -1,15 +1,16 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { FooterSections, FooterLinkItem } from '@/types/cms'
+import { whatsappUrl } from './AppDownloadPromo'
+
+const scrollButtonClassName = 'flex h-9.5 w-9.5 items-center justify-center rounded-full bg-muted border border-border text-foreground hover:text-brand-blue shadow-lg hover:scale-115 active:scale-95 duration-200 transition-all cursor-pointer'
 
 interface FooterProps {
   dict: {
     footer: {
-      tagline: string
-      download_today: string
       company_details: string
       trade_services: string
       membership_plans: string
@@ -39,11 +40,13 @@ interface FooterProps {
   }
   activeLang: string
   footerData?: FooterSections | null
+  downloadPromo: ReactNode
 }
 
-export default function FooterClient({ dict, activeLang, footerData }: FooterProps) {
+export default function FooterClient({ dict, activeLang, footerData, downloadPromo }: FooterProps) {
   const pathname = usePathname() || '/'
   const [showScrollTop, setShowScrollTop] = useState(false)
+  const [showScrollBottom, setShowScrollBottom] = useState(false)
 
   const tabs = [
     {
@@ -79,15 +82,31 @@ export default function FooterClient({ dict, activeLang, footerData }: FooterPro
   ]
 
   useEffect(() => {
-    const handleScroll = () => {
-      setShowScrollTop(window.scrollY > 300)
+    const scrollRoot = document.scrollingElement ?? document.documentElement
+    const updateScrollButtons = () => {
+      const { scrollTop, scrollHeight, clientHeight } = scrollRoot
+      setShowScrollTop(scrollTop > 300)
+      // Scroll positions can be fractional while scrollHeight and clientHeight are rounded.
+      setShowScrollBottom(scrollHeight - clientHeight - Math.max(0, scrollTop) > 1)
     }
-    window.addEventListener('scroll', handleScroll, { passive: true })
-    return () => window.removeEventListener('scroll', handleScroll)
+
+    const resizeObserver = new ResizeObserver(updateScrollButtons)
+    resizeObserver.observe(document.body)
+    window.addEventListener('scroll', updateScrollButtons, { passive: true })
+    window.addEventListener('resize', updateScrollButtons)
+    return () => {
+      resizeObserver.disconnect()
+      window.removeEventListener('scroll', updateScrollButtons)
+      window.removeEventListener('resize', updateScrollButtons)
+    }
   }, [])
 
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const scrollToBottom = () => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })
   }
 
   const fallbackSections: FooterSections = useMemo(
@@ -202,7 +221,8 @@ export default function FooterClient({ dict, activeLang, footerData }: FooterPro
 
   if (pathname.includes('/smart-docs')) return null;
 
-  return (
+  return <>
+    {downloadPromo}
     <footer id="footer" className="w-full font-sans bg-card text-muted-foreground pt-3 sm:pt-4 md:pt-6 pb-0 relative transition-theme border-t border-border" dir={dir}>
 
       {/* ======================================================== */}
@@ -339,14 +359,26 @@ export default function FooterClient({ dict, activeLang, footerData }: FooterPro
       {/* Floating Action Buttons                                   */}
       {/* ======================================================== */}
 
-      {/* Bottom Left: Email Mail Floater (Hidden on mobile, visible on desktop) */}
-      <a 
-        href="mailto:support@agriguru.online" 
-        className="hidden lg:flex fixed bottom-6 left-6 z-45 h-11 w-11 items-center justify-center rounded-full bg-brand-blue text-white shadow-xl hover:scale-110 active:scale-95 duration-200 transition-all border border-blue-400/20" 
-        aria-label="Mail Support"
-      >
-        <i className="fa-solid fa-envelope text-lg"></i>
-      </a>
+      <div className="hidden lg:flex fixed bottom-6 left-6 z-45 flex-col items-center gap-2.5">
+        {showScrollBottom && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            className={scrollButtonClassName}
+            aria-label="Scroll to bottom"
+          >
+            <i className="fa-solid fa-chevron-down text-[15px]" aria-hidden="true"></i>
+          </button>
+        )}
+
+        <a
+          href="mailto:support@agriguru.online"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-blue text-white shadow-xl hover:scale-110 active:scale-95 duration-200 transition-all border border-blue-400/20"
+          aria-label="Mail Support"
+        >
+          <i className="fa-solid fa-envelope text-lg"></i>
+        </a>
+      </div>
 
       {/* Bottom Right Float Group */}
       <div className="fixed bottom-20 lg:bottom-6 right-6 z-45 flex flex-col gap-2.5">
@@ -354,7 +386,7 @@ export default function FooterClient({ dict, activeLang, footerData }: FooterPro
         {showScrollTop && (
           <button
             onClick={scrollToTop}
-            className="flex h-9.5 w-9.5 items-center justify-center rounded-full bg-muted border border-border text-foreground hover:text-brand-blue shadow-lg hover:scale-115 active:scale-95 duration-200 transition-all cursor-pointer"
+            className={scrollButtonClassName}
             aria-label="Scroll to top"
           >
             <i className="fa-solid fa-chevron-up text-[15px]"></i>
@@ -363,7 +395,7 @@ export default function FooterClient({ dict, activeLang, footerData }: FooterPro
 
         {/* WhatsApp Chat Floater (Hidden on mobile, visible on desktop) */}
         <a 
-          href="https://wa.me/123456789" 
+          href={whatsappUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="hidden lg:flex h-11 w-11 items-center justify-center rounded-full bg-[#25D366] text-white shadow-xl hover:scale-110 active:scale-95 duration-200 transition-all border border-green-400/20" 
@@ -408,5 +440,5 @@ export default function FooterClient({ dict, activeLang, footerData }: FooterPro
       </div>
 
     </footer>
-  )
+  </>
 }

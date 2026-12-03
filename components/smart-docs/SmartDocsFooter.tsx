@@ -3,11 +3,11 @@
 import React from 'react';
 
 interface SmartDocsFooterProps {
-  activeLang?: string;
   dict?: any;
+  downloadPromo: React.ReactNode;
 }
 
-export function SmartDocsFooter({ activeLang = 'en', dict }: SmartDocsFooterProps) {
+export function SmartDocsFooter({ dict, downloadPromo }: SmartDocsFooterProps) {
   const currentYear = new Date().getFullYear();
 
   return (
@@ -27,8 +27,19 @@ export function SmartDocsFooter({ activeLang = 'en', dict }: SmartDocsFooterProp
           <span>© {currentYear} AgriGuru Online. {dict?.smart_docs?.all_rights_reserved || dict?.footer?.rights_reserved || 'All rights reserved.'}</span>
         </div>
 
-        {/* Right Side: WhatsApp Help & Support button */}
-        <div className="flex items-center shrink-0">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          <details>
+            <summary
+              aria-label={dict?.footer?.download_today || 'Download AgriGuru Online'}
+              className="flex h-9 min-w-9 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold text-brand-blue hover:bg-muted focus-visible:outline-2 focus-visible:outline-brand-blue dark:text-sky-300 [&::-webkit-details-marker]:hidden"
+            >
+              <i className="fa-solid fa-mobile-screen-button" aria-hidden="true" />
+              <span className="hidden sm:inline">{dict?.header?.download_app || 'Download App'}</span>
+            </summary>
+            <div className="absolute inset-x-0 bottom-full max-h-[calc(100dvh-8rem)] overflow-y-auto border-t border-border bg-background shadow-lg">
+              {downloadPromo}
+            </div>
+          </details>
           <a
             href="https://wa.me/918980131000?text=Hello%20AgriGuru%20Team%2C%20I%20need%20assistance%20with%20Smart%20Docs."
             target="_blank"

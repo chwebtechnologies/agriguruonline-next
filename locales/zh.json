@@ -389,6 +389,8 @@
     "smart_docs": "智能文档"
   },
   "footer": {
+    "scan_to_download": "扫码下载",
+    "connect_with_us": "关注我们",
     "about_us": "关于我们",
     "company_details": "公司详情",
     "contact_us": "联系我们",

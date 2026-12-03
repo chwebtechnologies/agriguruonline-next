@@ -399,6 +399,8 @@
     "smart_docs": "Smart Docs"
   },
   "footer": {
+    "scan_to_download": "Scan to download",
+    "connect_with_us": "Connect with us",
     "about_us": "About Us",
     "company_details": "Company Details",
     "contact_us": "Contact Us",

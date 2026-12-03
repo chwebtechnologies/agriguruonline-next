@@ -389,6 +389,8 @@
     "smart_docs": "Documents Intelligents"
   },
   "footer": {
+    "scan_to_download": "Scannez pour télécharger",
+    "connect_with_us": "Retrouvez-nous",
     "about_us": "À Propos de Nous",
     "company_details": "Détails de l'Entreprise",
     "contact_us": "Contactez-nous",

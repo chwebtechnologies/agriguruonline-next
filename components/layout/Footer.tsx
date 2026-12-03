@@ -3,6 +3,7 @@ import { lang } from 'next/root-params'
 import FooterClient from './FooterClient'
 import { getSafeLanguage } from '@/lib/seo'
 import { cmsService } from '@/lib/api/cms.service'
+import AppDownloadPromo from './AppDownloadPromo'
 
 export default async function Footer() {
   const rawLang = await lang()
@@ -13,8 +14,6 @@ export default async function Footer() {
   ])
 
   const defaultFooter = {
-    tagline: "\"Your AgriTrade & Our AgriTech\"",
-    download_today: "Download AgriGuru Online Today!",
     company_details: "Company Details",
     trade_services: "Trade Services",
     membership_plans: "Membership Plans",
@@ -42,6 +41,11 @@ export default async function Footer() {
   }
 
   return (
-    <FooterClient dict={dict} activeLang={activeLang} footerData={footerData} />
+    <FooterClient
+      dict={dict}
+      activeLang={activeLang}
+      footerData={footerData}
+      downloadPromo={<AppDownloadPromo copy={dict.footer} />}
+    />
   )
 }
