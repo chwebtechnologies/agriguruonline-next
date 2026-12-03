@@ -178,6 +178,8 @@ function parseSpecifications(html?: string) {
   return { tableData, otherData }
 }
 
+import { Suspense } from 'react'
+
 export default async function ProductDetailPage(props: { params: Promise<{ lang: string; slug: string }> }) {
   const params = await props.params;
   const lang = params?.lang || 'en'
@@ -187,10 +189,57 @@ export default async function ProductDetailPage(props: { params: Promise<{ lang:
     <div className="bg-background text-foreground">
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
-          <ProductDetailContent lang={lang} slug={slug} />
+          <Suspense fallback={<ProductDetailSkeleton slug={slug} lang={lang} />}>
+            <ProductDetailContent lang={lang} slug={slug} />
+          </Suspense>
         </div>
       </div>
     </div>
+  )
+}
+
+function ProductDetailSkeleton({ slug, lang = 'en' }: { slug: string, lang?: string }) {
+  const productName = slug ? slug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : 'Loading...';
+
+  return (
+    <>
+      <PageHeader title={productName} backText="Back" backHref={`/${lang}/marketed-products`} headingTag="div" />
+      <div className="mt-1 sm:mt-1.5 bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6 p-4 sm:p-5 md:p-6">
+          <div className="flex flex-row md:flex-col gap-4 md:gap-0 md:space-y-4 md:col-span-5 lg:col-span-4">
+            <div className="relative w-2/5 md:w-full aspect-square bg-muted animate-pulse rounded-xl border border-border flex-shrink-0"></div>
+            <div className="flex flex-col md:hidden justify-start pt-1 flex-1 space-y-2.5">
+               <div className="h-6 bg-muted animate-pulse rounded w-3/4"></div>
+               <div className="h-4 bg-muted animate-pulse rounded w-1/2"></div>
+            </div>
+            <div className="hidden md:flex flex-col gap-2 mt-2">
+               <div className="h-12 w-full bg-muted animate-pulse rounded-xl"></div>
+               <div className="grid grid-cols-2 gap-2">
+                 <div className="h-12 bg-muted animate-pulse rounded-xl"></div>
+                 <div className="h-12 bg-muted animate-pulse rounded-xl"></div>
+               </div>
+            </div>
+          </div>
+          <div className="flex flex-col space-y-6 md:col-span-7 lg:col-span-8">
+            <div className="hidden md:block">
+              <div className="h-8 bg-muted animate-pulse rounded w-2/3 mb-4"></div>
+              <div className="h-5 bg-muted animate-pulse rounded w-1/3 mb-4"></div>
+              <div className="flex gap-2">
+                <div className="h-8 w-24 bg-muted animate-pulse rounded-full"></div>
+                <div className="h-8 w-32 bg-muted animate-pulse rounded-full"></div>
+              </div>
+            </div>
+            <hr className="border-border" />
+            <div className="space-y-4">
+              <div className="h-6 w-48 bg-muted animate-pulse rounded mb-4"></div>
+              <div className="h-4 w-full bg-muted animate-pulse rounded"></div>
+              <div className="h-4 w-5/6 bg-muted animate-pulse rounded"></div>
+              <div className="h-4 w-4/6 bg-muted animate-pulse rounded"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
   )
 }
 

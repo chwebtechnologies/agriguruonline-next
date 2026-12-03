@@ -7,6 +7,8 @@ import { getSafeLang, withTimeout } from '@/lib/api-utils'
 import { tradingService } from '@/lib/api/trading.service'
 import { getUserProfile } from '@/lib/user-data'
 import { getValidAuthToken } from '@/lib/auth-token'
+import { Suspense } from 'react'
+
 import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(
@@ -130,6 +132,7 @@ async function getFreightInitialData(lang: string = 'en') {
   }
 }
 
+import { FreightChartGridSkeleton } from '@/components/freight-chart/FreightChartGridSkeleton';
 
 /* ---------- Async component that fetches charts data ---------- */
 async function FreightChartContent({ lang, common }: { lang: string, common: any }) {
@@ -159,7 +162,9 @@ export default async function FreightChartsPage(props: { params: Promise<{ lang:
           <PageHeader title="Freight Charts" backText="Back" backHref={`/${lang}#market-watchlist`} />
 
           <div className="mt-1 sm:mt-1.5">
-            <FreightChartContent lang={lang} common={dict?.common} />
+            <Suspense fallback={<FreightChartGridSkeleton />}>
+              <FreightChartContent lang={lang} common={dict?.common} />
+            </Suspense>
           </div>
         </div>
       </div>

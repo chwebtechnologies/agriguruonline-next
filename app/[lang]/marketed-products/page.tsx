@@ -62,6 +62,8 @@ export async function generateMetadata(
   });
 }
 
+import { Suspense } from 'react'
+
 export default async function MarketedProductsPage(
   props: { params: Promise<{ lang: string }>, searchParams?: Promise<{ [key: string]: string | string[] | undefined }> }
 ) {
@@ -76,10 +78,35 @@ export default async function MarketedProductsPage(
     <div className="bg-background text-foreground">
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
-          <MarketedProductsContent lang={lang} page={page} />
+          <Suspense key={page} fallback={<MarketedProductsSkeleton lang={lang} />}>
+            <MarketedProductsContent lang={lang} page={page} />
+          </Suspense>
         </div>
       </div>
     </div>
+  )
+}
+
+function MarketedProductsSkeleton({ lang = 'en' }: { lang?: string }) {
+  return (
+    <>
+      <PageHeader title="Marketed Products" backText="Back" backHref={`/${lang}#marketed-products-section`} />
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4 mt-1 sm:mt-1.5">
+        {[...Array(10)].map((_, i) => (
+          <div key={i} className="flex flex-col rounded-2xl bg-card border border-border overflow-hidden shadow-xs">
+            <div className="relative w-full aspect-[16/10] bg-muted animate-pulse border-b border-border"></div>
+            <div className="p-3 flex flex-col gap-2">
+               <div className="h-4 bg-muted animate-pulse rounded w-3/4 mx-auto mb-2"></div>
+               <div className="flex gap-2">
+                 <div className="h-5 bg-muted animate-pulse rounded-full w-1/3"></div>
+                 <div className="h-5 bg-muted animate-pulse rounded-full w-1/3"></div>
+               </div>
+               <div className="mt-2 h-8 bg-muted animate-pulse rounded-lg w-full"></div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   )
 }
 

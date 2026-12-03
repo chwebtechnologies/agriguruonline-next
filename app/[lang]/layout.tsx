@@ -218,7 +218,6 @@ export default async function LocalizedRootLayout(props: {
             <AnnouncementBar />
             <Header dict={dict} activeLang={activeLang} categories={categories} />
 
-            {/* Keep public page content outside loading boundaries so HTML-only readers can see it. */}
             <main className="flex-grow w-full relative">
               {children}
             </main>

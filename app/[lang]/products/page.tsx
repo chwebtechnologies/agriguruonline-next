@@ -10,6 +10,8 @@ import { getDictionary } from '@/app/[lang]/dictionaries'
 import { getCategories } from '@/lib/category'
 import { getAssetsUrl } from '@/lib/api-utils'
 import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
+import { Suspense } from 'react'
+
 export const revalidate = 60;
 
 export async function generateMetadata(
@@ -82,15 +84,43 @@ export async function generateMetadata(
 export default async function ProductsPage(props: { params: Promise<{ lang: string }> }) {
   const params = await props.params;
   const lang = params.lang || 'en'
+  const dict = await getDictionary(lang as any).catch(() => ({}))
+  const common = (dict as any)?.common || {}
+  const navigation = (dict as any)?.navigation || {}
 
   return (
     <div className="bg-background text-foreground">
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
-          <ProductsContent lang={lang} />
+          <Suspense fallback={<ProductsSkeleton dict={common} navigationDict={navigation} lang={lang} />}>
+            <ProductsContent lang={lang} />
+          </Suspense>
         </div>
       </div>
     </div>
+  )
+}
+
+function ProductsSkeleton({ dict, navigationDict, lang = 'en' }: { dict?: any, navigationDict?: any, lang?: string }) {
+  const title = navigationDict?.products || 'Products';
+  return (
+    <>
+      <PageHeader title={title} backText={dict?.back || "Back"} backHref={`/${lang}`} />
+      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
+        {[...Array(8)].map((_, i) => (
+          <div key={i} className="flex flex-col rounded-2xl bg-card border border-border overflow-hidden shadow-xs">
+            <div className="relative w-full aspect-[16/10] bg-muted animate-pulse border-b border-border"></div>
+            <div className="px-3 py-2.5 sm:px-4 sm:py-3 flex flex-col gap-2">
+              <div className="h-4 sm:h-5 bg-muted animate-pulse rounded w-3/4"></div>
+              <div className="flex items-center justify-between mt-1">
+                <div className="h-3 sm:h-4 bg-muted animate-pulse rounded w-1/3"></div>
+                <div className="w-6 h-6 rounded-full bg-muted animate-pulse"></div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   )
 }
 

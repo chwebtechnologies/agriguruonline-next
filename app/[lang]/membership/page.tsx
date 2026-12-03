@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
+import { Suspense } from 'react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { getDictionary } from '@/app/[lang]/dictionaries';
 import { userService } from '@/lib/api/user.service';
@@ -7,6 +8,7 @@ import { withTimeout } from '@/lib/api-utils';
 import { getValidAuthToken } from '@/lib/auth-token';
 import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
 import MembershipPlansClient from '@/components/membership/MembershipPlansClient';
+import { MembershipInnerSkeleton } from './loading';
 
 export const dynamic = 'force-dynamic';
 
@@ -96,7 +98,9 @@ export default async function MembershipPage(props: { params: Promise<{ lang: st
             backText={common.back || 'Back'}
             backHref={`/${lang}`}
           />
-          <MembershipContent lang={lang} token={token || undefined} dict={dict} />
+          <Suspense fallback={<MembershipInnerSkeleton />}>
+            <MembershipContent lang={lang} token={token || undefined} dict={dict} />
+          </Suspense>
         </div>
       </div>
     </div>

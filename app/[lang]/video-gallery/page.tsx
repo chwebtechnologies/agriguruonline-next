@@ -2,6 +2,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard'
 import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient'
 import type { Metadata } from 'next'
+import { Suspense } from 'react'
 import { cmsService } from '@/lib/api/cms.service'
 import { getDictionary } from '../dictionaries'
 import { Pagination } from '@/components/ui/Pagination'
@@ -205,9 +206,34 @@ export default async function VideoGalleryPage(props: {
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <PageHeader title={dict.header?.video_gallery || "Video Gallery"} backText={dict.common?.back || "Back"} backHref={`/${lang}#video-gallery-section`} />
                     
-          <VideoGalleryGrid lang={lang} currentPage={currentPage} dict={dict} />
+          <Suspense key={`${lang}-${currentPage}`} fallback={<VideoGalleryGridSkeleton />}>
+            <VideoGalleryGrid lang={lang} currentPage={currentPage} dict={dict} />
+          </Suspense>
         </div>
       </div>
     </div>
   )
+}
+
+/* ---------- Skeleton shown during Suspense ---------- */
+function VideoGalleryGridSkeleton() {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5 mt-2">
+      {[...Array(12)].map((_, i) => (
+        <div
+          key={i}
+          className="flex flex-col rounded-2xl bg-card border border-border overflow-hidden h-full shadow-xs animate-pulse"
+        >
+          <div className="w-full aspect-video bg-muted border-b border-border"></div>
+          <div className="px-3 py-2.5 sm:px-4 sm:py-3 flex flex-col justify-between flex-1">
+            <div className="w-3/4 h-5 rounded bg-muted mb-2"></div>
+            <div className="flex items-center justify-between mt-2 pt-2 border-t border-border">
+              <div className="w-20 h-4 rounded bg-muted"></div>
+              <div className="w-6 h-6 rounded-full bg-muted"></div>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }

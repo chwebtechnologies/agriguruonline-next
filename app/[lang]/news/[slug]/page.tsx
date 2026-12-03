@@ -9,7 +9,7 @@ import { getAssetsUrl } from '@/lib/api-utils'
 import Image from 'next/image'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import type { NewsArticle, NewsResponse } from '@/types/news'
-import { cache } from 'react'
+import { cache, Suspense } from 'react'
 import ArticleAudioPlayer from '@/components/news/ArticleAudioPlayer'
 import NewsAuthorCard, { AuthorAvatar, decodeHtmlEntities } from '@/components/news/NewsAuthorCard'
 
@@ -236,6 +236,48 @@ function formatEditorialContent(htmlContent: string, dict?: any): string {
   formatted = formatted.replace(/<p>\s*Source:\s*(<a[^>]*>)?\s*Click here\s*(<\/a>)?\s*<\/p>/gi, '')
 
   return formatted.trim()
+}
+
+/* ---------- Skeleton Component ---------- */
+function NewsDetailSkeleton({ lang = 'en' }: { lang?: string }) {
+  return (
+    <>
+      <PageHeader title="Latest News" backText="Back" backHref={`/${lang}/news`} headingTag="div" />
+      <div className="mt-1 sm:mt-1.5 w-full max-w-full overflow-hidden">
+        <div className="responsive-layout-grid gap-y-0 md:gap-y-6 md:gap-x-6 lg:gap-x-8 items-start w-full max-w-full">
+          <div className="grid-area-image w-full max-w-full min-w-0">
+            <div className="w-full aspect-[3/2] bg-muted animate-pulse rounded-2xl border border-border"></div>
+          </div>
+          {/* Author Card Skeleton */}
+          <div className="grid-area-author w-full max-w-full min-w-0 mt-6 md:mt-0">
+            <div className="p-3.5 sm:p-4 rounded-2xl border border-border bg-card flex items-start gap-3 sm:gap-3.5">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-muted animate-pulse shrink-0"></div>
+              <div className="flex-1 space-y-2">
+                <div className="w-28 h-3.5 bg-muted animate-pulse rounded"></div>
+                <div className="w-full h-3 bg-muted animate-pulse rounded"></div>
+                <div className="w-3/4 h-3 bg-muted animate-pulse rounded"></div>
+              </div>
+            </div>
+          </div>
+          <div className="grid-area-other w-full max-w-full min-w-0 mt-6 md:mt-0 md:h-full md:min-h-[340px]">
+             <div className="w-full h-80 bg-muted animate-pulse rounded-2xl border border-border"></div>
+          </div>
+          <div className="grid-area-content w-full max-w-full min-w-0 mt-6 md:mt-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8">
+             <div className="w-3/4 h-8 bg-muted animate-pulse rounded mb-2"></div>
+             <div className="w-full h-16 bg-muted/60 animate-pulse rounded-xl border border-border/60 mb-4"></div>
+             <div className="space-y-4">
+               <div className="w-full h-4 bg-muted animate-pulse rounded"></div>
+               <div className="w-full h-4 bg-muted animate-pulse rounded"></div>
+               <div className="w-5/6 h-4 bg-muted animate-pulse rounded"></div>
+               <div className="w-full h-4 bg-muted animate-pulse rounded mt-4"></div>
+               <div className="w-full h-4 bg-muted animate-pulse rounded"></div>
+               <div className="w-4/6 h-4 bg-muted animate-pulse rounded"></div>
+             </div>
+          </div>
+        </div>
+      </div>
+    </>
+  )
 }
 
 async function NewsDetailContent({ lang, slug }: { lang: string, slug: string }) {
@@ -868,7 +910,9 @@ export default async function NewsDetailPage(props: { params: Promise<{ lang: st
               color: var(--foreground);
             }
           `}} />
-          <NewsDetailContent lang={lang} slug={slug} />
+          <Suspense fallback={<NewsDetailSkeleton lang={lang} />}>
+            <NewsDetailContent lang={lang} slug={slug} />
+          </Suspense>
         </div>
       </div>
     </div>

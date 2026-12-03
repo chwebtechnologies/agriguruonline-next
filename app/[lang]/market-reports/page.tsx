@@ -5,7 +5,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import ListingFilters from '@/components/shared/ListingFilters'
 import type { Metadata } from 'next'
 import type { MarketReportsResponse } from '@/types/marketReports'
-import { cache } from 'react'
+import { cache, Suspense } from 'react'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { getCategories } from '@/lib/category'
@@ -35,6 +35,35 @@ export async function generateMetadata(
 
 import { cmsService } from '@/lib/api/cms.service'
 import { getValidAuthToken } from '@/lib/auth-token'
+
+/* ---------- Skeleton shown during Suspense ---------- */
+function MarketReportsGridSkeleton() {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 lg:gap-5 mt-2">
+      {[...Array(10)].map((_, i) => (
+        <div
+          key={i}
+          className="flex flex-col rounded-2xl bg-card border border-border overflow-hidden h-full shadow-xs animate-pulse"
+        >
+          <div className="w-full aspect-[3/4] bg-muted border-b border-border"></div>
+          <div className="px-3 py-3 sm:px-4 sm:py-4 flex flex-col flex-grow">
+            <div className="flex items-center justify-between mb-2">
+              <div className="w-14 h-4 rounded bg-muted"></div>
+              <div className="w-16 h-3 rounded bg-muted"></div>
+            </div>
+            <div className="w-full h-4 rounded bg-muted mb-1.5"></div>
+            <div className="w-3/4 h-4 rounded bg-muted mb-3"></div>
+            <div className="flex-grow"></div>
+            <div className="flex items-center justify-between mt-auto border-t border-border pt-3">
+              <div className="w-20 h-4 rounded bg-muted"></div>
+              <div className="w-6 h-6 rounded-full bg-muted"></div>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 import { withTimeout } from '@/lib/api-utils'
 import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry'
@@ -225,7 +254,9 @@ export default async function MarketReportsPage(props: {
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <PageHeader title={dict.header?.market_reports || "Market Reports"} backText={dict.common?.back || "Back"} backHref={`/${lang}`} />
           <ListingFilters categories={filterCategories} />
-          <MarketReportsGrid lang={lang} page={currentPage} apiLimit={apiLimit} displayLimit={displayLimit} search={searchQuery} token={token} categoryId={categoryId} dict={dict.common} />
+          <Suspense key={`${lang}-${currentPage}-${categoryId || ''}`} fallback={<MarketReportsGridSkeleton />}>
+            <MarketReportsGrid lang={lang} page={currentPage} apiLimit={apiLimit} displayLimit={displayLimit} search={searchQuery} token={token} categoryId={categoryId} dict={dict.common} />
+          </Suspense>
         </div>
       </div>
     </div>
