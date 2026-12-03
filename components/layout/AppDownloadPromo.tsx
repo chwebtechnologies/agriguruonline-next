@@ -1,4 +1,8 @@
 import Image from 'next/image'
+import downloadAppleBadge from '@/public/download-app/download-apple.svg'
+import downloadAndroidBadge from '@/public/download-app/download-android.svg'
+import appStoreQr from '@/public/download-app/app-store-qr.png'
+import googlePlayQr from '@/public/download-app/google-play-qr.png'
 
 export const whatsappUrl = 'https://wa.me/918980131000?text=Hey%2C%20I%20want%20to%20connect!'
 
@@ -6,14 +10,14 @@ const stores = [
   {
     name: 'App Store',
     href: 'https://apps.apple.com/in/app/agriguru-online/id6472804536',
-    badge: '/download-app/download-apple.svg',
-    qr: '/download-app/app-store-qr.png',
+    badge: downloadAppleBadge,
+    qr: appStoreQr,
   },
   {
     name: 'Google Play',
     href: 'https://play.google.com/store/apps/details?id=com.app.agriguruonline&hl=en_IN',
-    badge: '/download-app/download-android.svg',
-    qr: '/download-app/google-play-qr.png',
+    badge: downloadAndroidBadge,
+    qr: googlePlayQr,
   },
 ]
 
