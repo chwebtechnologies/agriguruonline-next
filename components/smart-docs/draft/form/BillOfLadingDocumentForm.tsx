@@ -3278,27 +3278,35 @@ export default function BillOfLadingDocumentForm({
                 <span>{errors.containers}</span>
               </div>
             )}
-            <table className="w-full text-left border-collapse min-w-[700px]">
+            <table className="w-full min-w-[60rem] table-fixed border-collapse text-left">
+              <colgroup>
+                <col className="w-12" />
+                <col className="w-1/5" />
+                <col className="w-[26%]" />
+                <col className="w-28" />
+                <col />
+                <col />
+              </colgroup>
               <thead>
                 <tr className="bg-muted/20 text-muted-foreground/85 uppercase text-[14px] font-bold tracking-wider border-b border-border divide-x divide-border">
-                  <th className="py-2.5 px-3 w-12 sm:w-16 text-center">Sr</th>
-                  <th className="py-2.5 px-3">CONTAINER NO</th>
-                  <th className="py-2.5 px-3">SEAL NO</th>
-                  <th className="py-2.5 px-3">BAGS</th>
-                  <th className="py-2.5 px-3">GROSS Wt (KG)</th>
-                  <th className="py-2.5 px-3">NET Wt (KG)</th>
+                  <th className="py-2.5 px-2 text-center">Sr</th>
+                  <th className="py-2.5 px-2">CONTAINER NO</th>
+                  <th className="py-2.5 px-2">SEAL NO</th>
+                  <th className="py-2.5 px-2">BAGS</th>
+                  <th className="py-2.5 px-2">GROSS Wt (KG)</th>
+                  <th className="py-2.5 px-2">NET Wt (KG)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {containers.map((c, idx) => (
                   <tr key={c.id || `row-${idx}`} className="hover:bg-muted/15 transition-colors divide-x divide-border">
                     {/* Sr */}
-                    <td className="py-2 px-3 text-center text-xs font-bold text-muted-foreground/90">
+                    <td className="py-2 px-2 text-center text-xs font-bold text-muted-foreground/90">
                       {idx + 1}
                     </td>
 
                     {/* Container No */}
-                    <td className="py-1.5 px-3" id={`field-containers-${idx}-container_no`} data-field={`containers.${idx}.container_no`}>
+                    <td className="py-1.5 px-2" id={`field-containers-${idx}-container_no`} data-field={`containers.${idx}.container_no`}>
                       <DocUnderlineInput
                         value={c.container_no}
                         onChange={(v) => handleContainerChange(idx, 'container_no', v)}
@@ -3311,7 +3319,7 @@ export default function BillOfLadingDocumentForm({
                     </td>
 
                     {/* Seal No */}
-                    <td className="py-1.5 px-3" id={`field-containers-${idx}-seal_no`} data-field={`containers.${idx}.seal_no`}>
+                    <td className="py-1.5 px-2" id={`field-containers-${idx}-seal_no`} data-field={`containers.${idx}.seal_no`}>
                       <DocUnderlineInput
                         value={c.seal_no}
                         onChange={(v) => handleContainerChange(idx, 'seal_no', v)}
@@ -3324,7 +3332,7 @@ export default function BillOfLadingDocumentForm({
                     </td>
 
                     {/* Bags */}
-                    <td className="py-1.5 px-3" id={`field-containers-${idx}-bags`} data-field={`containers.${idx}.bags`}>
+                    <td className="py-1.5 px-2" id={`field-containers-${idx}-bags`} data-field={`containers.${idx}.bags`}>
                       <DocUnderlineInput
                         type="number"
                         value={c.bags}
@@ -3338,7 +3346,7 @@ export default function BillOfLadingDocumentForm({
                     </td>
 
                     {/* Gross Weight */}
-                    <td className="py-1.5 px-3" id={`field-containers-${idx}-gross_weight`} data-field={`containers.${idx}.gross_weight`}>
+                    <td className="py-1.5 px-2" id={`field-containers-${idx}-gross_weight`} data-field={`containers.${idx}.gross_weight`}>
                       <DocUnderlineInput
                         type="number"
                         step="any"
@@ -3353,7 +3361,7 @@ export default function BillOfLadingDocumentForm({
                     </td>
 
                     {/* Net Weight */}
-                    <td className="py-1.5 px-3" id={`field-containers-${idx}-net_weight`} data-field={`containers.${idx}.net_weight`}>
+                    <td className="py-1.5 px-2" id={`field-containers-${idx}-net_weight`} data-field={`containers.${idx}.net_weight`}>
                       <DocUnderlineInput
                         type="number"
                         step="any"
@@ -3375,13 +3383,13 @@ export default function BillOfLadingDocumentForm({
                   <td colSpan={3} className="py-2.5 px-4 text-center sm:text-right font-bold uppercase tracking-wider">
                     Total
                   </td>
-                  <td className="py-2.5 px-3 text-center sm:text-left font-bold text-foreground">
+                  <td className="py-2.5 px-2 text-center sm:text-left font-bold text-foreground">
                     {formatNumberWithCommas(tableTotals.totalBags)}
                   </td>
-                  <td className="py-2.5 px-3 text-center sm:text-left font-bold text-foreground">
+                  <td className="py-2.5 px-2 text-center sm:text-left font-bold text-foreground">
                     {formatWeightWithDecimals(tableTotals.totalGross)}
                   </td>
-                  <td className="py-2.5 px-3 text-center sm:text-left font-bold text-foreground">
+                  <td className="py-2.5 px-2 text-center sm:text-left font-bold text-foreground">
                     {formatWeightWithDecimals(tableTotals.totalNet)}
                   </td>
                 </tr>
