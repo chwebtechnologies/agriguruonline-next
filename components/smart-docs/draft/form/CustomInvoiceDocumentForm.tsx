@@ -20,6 +20,7 @@ import {
   saveCustomInvoiceDraftAction,
   submitCustomInvoiceAction,
 } from '@/app/actions/smart-docs';
+import { smartDocsImageFile } from '@/lib/smart-docs-image';
 import {
   type StepperDocumentItem,
   formatSignatureUrl,
@@ -2185,6 +2186,10 @@ export function CustomInvoiceDocumentForm({
     if (hasUserClearedSignatureRef.current) {
       payload.set('seller_signature', '');
       payload.set('remove_seller_signature', 'true');
+    } else if (stampImageUrl.startsWith('data:')) {
+      const file = smartDocsImageFile(stampImageUrl, 'seller_signature.png');
+      if (!file) throw new Error('Could not read the seller signature image.');
+      payload.set('seller_signature', file);
     } else if (stampImageUrl) {
       payload.set('seller_signature', normalizeSignaturePayload(stampImageUrl) || stampImageUrl);
     }

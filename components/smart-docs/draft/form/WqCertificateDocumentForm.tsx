@@ -844,7 +844,6 @@ export function WqCertificateDocumentForm({
       // Document Identifiers
       id: getOwnWqCertificateId() || undefined,
       wq_certificate_id: getOwnWqCertificateId() || undefined,
-      parent_id: getEffectiveWqCertificateId() || undefined,
       contract_id: contractId || initialData?.contract_id,
       confirmation_id: confirmationId || initialData?.confirmation_id,
       proforma_id: proformaId || initialData?.proforma_id,
@@ -857,29 +856,22 @@ export function WqCertificateDocumentForm({
       certificate_of_origin_id: certificateOfOriginId || initialData?.certificate_of_origin_id,
 
       // Header (Canva Image 1)
-      document_title: documentTitle.trim() || 'W & Q CERTIFICATE',
       pdf_title: documentTitle.trim() || 'W & Q CERTIFICATE',
-      title: documentTitle.trim() || 'W & Q CERTIFICATE',
-      watermark: Boolean(watermark),
       is_watermark_enabled: Boolean(watermark),
 
       // Parties (Canva Image 1)
       seller_name: sellerName,
       seller_details: sellerDetails,
-      seller_address: sellerDetails,
       consignee_name: consigneeName,
       consignee_details: consigneeDetails,
-      consignee_address: consigneeDetails,
       notify_party_1: notifyParty1,
       notify_party_2: notifyParty2,
       notify_party_3: notifyParty3,
 
       // Product & Origin (Canva Image 1)
       product_name: productName,
-      product: productName,
       hsn_code: hsnCode,
       country_of_origin: originCountry,
-      origin_country: originCountry,
 
       // Shipment & Ports (Canva Image 2)
       fcl_type: fclType,
@@ -892,9 +884,7 @@ export function WqCertificateDocumentForm({
       fcl_quantity: fclQuantity,
       fcl_capacity: fclCapacity,
       mt_qty: mtQty,
-      bag_qty: bagQty,
       bag_quantity: bagQty,
-      total_bags: bagQty,
 
       // Marks & Details (Canva Images 2 & 3)
       marking_brand: markingBrand,
@@ -905,7 +895,6 @@ export function WqCertificateDocumentForm({
       invoice_date: invoiceDate,
       bl_number: blNumber,
       shipping_bill_no: shippingBillNo,
-      shipping_bill_number: shippingBillNo,
       net_weight: netWeight,
       gross_weight: grossWeight,
       transit_clause: transitClause,
@@ -913,28 +902,15 @@ export function WqCertificateDocumentForm({
       // Containers (Canva Image 3)
       containers: containers.map((c) => ({
         container_number: c.containerNumber,
-        containerNumber: c.containerNumber,
         seal_number: c.sealNumber,
-        sealNumber: c.sealNumber,
         gross_weight: c.grossWeight,
-        grossWeight: c.grossWeight,
         net_weight: c.netWeight,
-        netWeight: c.netWeight,
         bags: c.bags,
       })),
 
       // Comments (Canva Image 3)
       comment_label: commentLabel.trim().slice(0, 20),
-      comment_title: commentLabel.trim().slice(0, 20),
-      notes_title: commentLabel.trim().slice(0, 20),
       comment_value: commentValue.trim(),
-      comment_text: commentValue.trim(),
-      notes_comment: commentValue.trim(),
-      comment: commentValue.trim(),
-      notes:
-        commentLabel.trim() || commentValue.trim()
-          ? [{ id: '1', title: commentLabel.trim().slice(0, 20), comment: commentValue.trim() }]
-          : [],
     };
 
     return payload;

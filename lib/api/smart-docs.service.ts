@@ -1,6 +1,6 @@
 import { getSmartDocsApiUrl, getSafeLang, getAssetsUrl, sanitizeErrorMessage } from '@/lib/api-utils';
 import { customFetch, customFetchJSON } from './fetcher';
-import { smartDocsImageFile, smartDocsImageFilename } from '@/lib/smart-docs-image';
+import { smartDocsImageFile } from '@/lib/smart-docs-image';
 
 export interface SmartDocsListParams {
   page?: number;
@@ -686,27 +686,6 @@ export function extractIsSmartDocsEnabled(data: any): boolean {
   return false;
 }
 
-/**
- * Safely clones a FormData object to ensure fresh stream instances across multi-candidate retries.
- */
-function cloneFormDataPayload(source: any): any {
-  if (typeof FormData === 'undefined') return source;
-  if (source && typeof source.entries === 'function') {
-    const copy = new FormData();
-    for (const [key, value] of source.entries()) {
-      if (typeof File !== 'undefined' && value instanceof File) {
-        copy.append(key, value, value.name);
-      } else if (typeof Blob !== 'undefined' && value instanceof Blob) {
-        copy.append(key, value, (value as any).name || (key.includes('signature') ? 'seller_signature.png' : 'file.bin'));
-      } else {
-        copy.append(key, value);
-      }
-    }
-    return copy;
-  }
-  return source;
-}
-
 function formatSplitLabel(val: any, index: number): string {
   if (typeof val === 'string' && /^[A-Za-z]+$/.test(val.trim())) {
     return val.trim().toUpperCase();
@@ -859,20 +838,13 @@ async function sendContractRequest(
   signatures: Record<string, string>
 ) {
   const signatureEntries = Object.entries(signatures);
-  const sendJson = () => customFetch(url, {
-    ...options,
-    headers: { Accept: 'application/json, text/plain, */*', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...payload, ...signatures }),
-  });
-  if (signatureEntries.length === 0) return sendJson();
-
   const body = new FormData();
   const uploadedAliases = new Set(
     signatureEntries.flatMap(([field]) => CONTRACT_SIGNATURE_FIELDS[field as keyof typeof CONTRACT_SIGNATURE_FIELDS])
   );
   for (const [key, value] of Object.entries(payload)) {
-    if (value === undefined || value === null || uploadedAliases.has(key)) continue;
-    if (key === 'splits' || key === 'partial_breakdown') {
+    if (value === undefined || value === null || key === 'partial_breakdown' || uploadedAliases.has(key)) continue;
+    if (key === 'splits') {
       for (const [index, row] of value.entries()) {
         for (const [field, fieldValue] of Object.entries(row)) {
           body.append(`${key}[${index}][${field}]`, String(fieldValue));
@@ -893,21 +865,7 @@ async function sendContractRequest(
     if (!body.has(`remove_${field}`)) body.append(`remove_${field}`, 'false');
   }
 
-  const response = await customFetch(url, {
-    ...options,
-    headers: { Accept: 'application/json, text/plain, */*' },
-    body,
-  });
-  // Some deployments require a literal empty partial_breakdown array. Retry
-  // after an explicit validation rejection using the JSON contract format.
-  if (
-    payload.partial_breakdown.length === 0 &&
-    (response.status === 400 || response.status === 422) &&
-    /splits|partial.breakdown/i.test(await response.clone().text())
-  ) {
-    return sendJson();
-  }
-  return response;
+  return customFetch(url, { ...options, body });
 }
 
 /**
@@ -938,202 +896,6 @@ export function cleanDocumentErrorMessage(rawMsg?: any, fallback: string = 'An e
     return fallback;
   }
   return s;
-}
-
-export function isEndpointNotFoundError(rawMsg?: any): boolean {
-  if (!rawMsg || typeof rawMsg !== 'string') return false;
-  return /cannot\s+(patch|post|get|put)\b|not\s+found|404|no\s+route/i.test(rawMsg);
-}
-
-interface SubmitCandidate {
-  url: string;
-  method: 'POST' | 'PATCH';
-}
-
-/**
- * Executes a resilient multi-candidate submission request across route variants (POST primary, PATCH fallback).
- * Automatically tries alternative endpoint shapes on HTTP 404/405 routing errors while preserving real
- * validation responses (400, 422) and auth responses (401).
- */
-async function executeResilientSubmit(options: {
-  candidates: SubmitCandidate[];
-  token: string;
-  safeLang: string;
-  source: string;
-  headers: Record<string, string>;
-  isFormData: boolean;
-  preparedFormData: any;
-  jsonBodyString: string;
-  docTypeName: string;
-}): Promise<any> {
-  const {
-    candidates,
-    token,
-    safeLang,
-    source,
-    headers,
-    isFormData,
-    preparedFormData,
-    jsonBodyString,
-    docTypeName,
-  } = options;
-
-  let lastErrorRes: any = null;
-
-  for (let i = 0; i < candidates.length; i++) {
-    const candidate = candidates[i];
-    const body = isFormData ? cloneFormDataPayload(preparedFormData) : jsonBodyString;
-
-    try {
-      const response = await customFetch(candidate.url, {
-        method: candidate.method,
-        token,
-        headers,
-        params: {
-          lang_code: safeLang,
-          source: source || 'web',
-        },
-        body,
-        cache: 'no-store',
-      });
-
-      const text = await response.text().catch(() => '');
-      let json: any = null;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        json = null;
-      }
-
-      if (response.ok) {
-        if (json && typeof json === 'object') {
-          return {
-            ...json,
-            success:
-              json.success === 1 ||
-              json.success === true ||
-              json.status === true ||
-              json.status === 200 ||
-              json.status === 201 ||
-              json.status === 'success',
-            error_fields: json.error_fields || json.data?.error_fields || null,
-            errors: json.errors || json.data?.errors || null,
-            raw: json,
-          };
-        }
-        return {
-          success: true,
-          data: json ?? text,
-          raw: json ?? text,
-        };
-      }
-
-      // Check if this error is an Express route 404/405/500 (endpoint doesn't exist for this method/path or method router crashed)
-      const isRouteNotFound =
-        (response.status === 404 || response.status === 405 || response.status === 500) &&
-        (!json?.errors && !json?.error_fields && !json?.data) &&
-        (/^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(text.trim()) ||
-         /<(!DOCTYPE|html)/i.test(text) ||
-         /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(json?.message || json?.error || '').trim()) ||
-         /not found|internal server error/i.test(String(json?.message || json?.error || text || '').trim()));
-
-      if (isRouteNotFound && i < candidates.length - 1) {
-        console.warn(`[smartDocsService.submit${docTypeName}] Candidate ${candidate.method} ${candidate.url} gave router/method error (${response.status}), trying next candidate...`);
-        continue;
-      }
-
-      // Check if this error is related to splits / partial_breakdown validation when FormData was used
-      if (
-        isFormData &&
-        docTypeName === 'Contract' &&
-        (response.status === 400 || response.status === 422 || response.status === 500) &&
-        (/splits|partial|breakdown|fcl_quantity|fcl.*quanity|must be either object or array/i.test(text) ||
-         /splits|partial|breakdown|fcl_quantity|fcl.*quanity|must be either object or array/i.test(String(json?.message || json?.error || '')))
-      ) {
-        console.warn(`[smartDocsService.submitContract] Candidate ${candidate.method} ${candidate.url} failed validation on splits (${response.status}), retrying with JSON payload...`);
-        try {
-          const jsonPayload = formDataToContractJson(preparedFormData);
-          const jsonRetryRes = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers: {
-              ...headers,
-              'Content-Type': 'application/json',
-            },
-            params: {
-              lang_code: safeLang,
-              source: source || 'web',
-            },
-            body: JSON.stringify(jsonPayload),
-            cache: 'no-store',
-          });
-          const retryText = await jsonRetryRes.text().catch(() => '');
-          let retryJson: any = null;
-          try { retryJson = JSON.parse(retryText); } catch {}
-          if (jsonRetryRes.ok) {
-            return {
-              ...(retryJson && typeof retryJson === 'object' ? retryJson : {}),
-              success: true,
-              data: retryJson?.data !== undefined ? retryJson.data : retryJson,
-              raw: retryJson || retryText,
-            };
-          }
-        } catch (retryErr) {
-          console.warn('[smartDocsService.submitContract] JSON retry error:', retryErr);
-        }
-      }
-
-      const hasStructuredErrors = Boolean(
-        json?.errors ||
-        json?.error_fields ||
-        json?.data?.errors ||
-        json?.data?.error_fields
-      );
-      const rawErrMsg = json?.message || json?.error || `Request failed with status ${response.status}`;
-      const cleanMsg = cleanDocumentErrorMessage(rawErrMsg, `Failed to submit ${docTypeName}`);
-
-      const candidateErrorRes = {
-        ...(typeof json === 'object' && json !== null ? json : {}),
-        success: false,
-        status: response.status,
-        message: cleanMsg,
-        error: cleanMsg,
-        data: json?.data !== undefined ? json.data : json,
-        errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-        error_fields: json?.error_fields || json?.data?.error_fields || null,
-        raw: json || text,
-      };
-
-      // Never overwrite a real 400/422 validation error with a subsequent 404/405 route-not-found error
-      if (!lastErrorRes || (response.status !== 404 && response.status !== 405)) {
-        lastErrorRes = candidateErrorRes;
-      }
-
-      // Abort immediately on 401 Unauthorized or real 400/422 validation errors
-      if (response.status === 401 || response.status === 400 || response.status === 422) {
-        if (hasStructuredErrors || (response.status === 400 || response.status === 422)) {
-          break;
-        }
-      }
-
-      if (i < candidates.length - 1) {
-        console.warn(`[smartDocsService.submit${docTypeName}] Candidate ${candidate.method} ${candidate.url} failed with ${response.status}: ${cleanMsg}. Trying next candidate...`);
-        continue;
-      }
-    } catch (netErr: any) {
-      console.warn(`[smartDocsService.submit${docTypeName}] Candidate ${candidate.method} ${candidate.url} threw error:`, netErr);
-      if (i < candidates.length - 1) continue;
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(netErr?.message, `Network error occurred while submitting ${docTypeName}`),
-      };
-    }
-  }
-
-  return lastErrorRes || {
-    success: false,
-    message: `${docTypeName} submission service temporarily unavailable. Please try again.`,
-  };
 }
 
 /**
@@ -1247,192 +1009,113 @@ export function cleanProductSavePayload(payload: any, isEdit: boolean): Record<s
   return cleaned;
 }
 
-type CustomInvoicePayload = FormData | Record<string, unknown>;
-type CustomInvoiceRequestParams = { lang?: string; source?: string; id?: string };
+type WorkflowDocumentPayload = FormData | Record<string, any>;
 
-const customInvoiceFields = {
-  invoice_number: ['invoice_no'],
-  invoice_date: [],
-  advance_payment: [],
-  balance_payment: [],
-  bank_details_id: ['bank_account_id'],
-  seller_signature: ['seller_signature_url', 'signature', 'stamp_image_url', 'stamp'],
-  remove_seller_signature: [],
-  seller_signature_label: ['authority_signature_title', 'authorised_signature_title'],
-  header_enabled: [],
-  is_watermark_enabled: ['watermark_enabled', 'watermark'],
-  pdf_title: ['document_title', 'custom_doc_title', 'title'],
-  comment_label: ['comment_title', 'notes_title', 'extra_title'],
-  comment_value: ['comment_text', 'notes_comment', 'comment', 'extra_comment'],
-  insurance_rate: [],
-  freight_rate: [],
-  fob_rate: [],
-  commission_rate: [],
-  price_per_bag: ['rate_per_bag', 'rate_bag'],
-  disclaimer: [],
-  gross_weight: [],
-};
-
-const customInvoiceOptionalRateFields = new Set([
-  'fob_rate',
-  'freight_rate',
-  'insurance_rate',
-  'commission_rate',
-  'price_per_bag',
-]);
-
-function isCustomInvoiceMissing(message: unknown): boolean {
-  return /^(?:resource not found|smart docs record not found|(?:custom )?invoice (?:not found|does not exist))[.!]?$/i.test(String(message ?? '').trim());
+interface WorkflowDocumentParams {
+  lang?: string;
+  source?: string;
+  id?: string;
 }
 
-async function mutateCustomInvoice(
-  operation: 'save' | 'submit',
-  payload: CustomInvoicePayload,
-  params: CustomInvoiceRequestParams,
-  token: string
+const workflowDocumentIdFields = [
+  'id', 'contract_id', 'confirmation_id', 'proforma_id', 'shipment_instruction_id',
+  'bill_of_lading_id', 'proforma_invoice_id', 'custom_invoice_id', 'commercial_invoice_id', 'packing_list_id',
+  'phyto_certificate_id', 'fumigation_certificate_id', 'certificate_of_origin_id', 'wq_certificate_id',
+];
+
+async function getWorkflowDocument(
+  route: string,
+  value: string,
+  params: WorkflowDocumentParams,
+  token: string,
 ) {
-  const fallback = operation === 'save' ? 'Failed to save custom invoice draft' : 'Failed to submit custom invoice';
-  if (!token) return { success: false, status: 401, message: 'Unauthorized' };
-
-  const read = (key: string) => payload instanceof FormData ? payload.get(key) : payload[key];
-  const parentKeys = ['confirmation_id', 'shipment_instruction_id', 'proforma_id', 'contract_id'];
-  const parentIds = parentKeys.map((key) => sanitizeDocId(read(key)));
-  const confirmationId = parentIds[0];
-  const ownId = [params.id, read('custom_invoice_id'), read('invoice_id'), read('id')]
-    .map(sanitizeDocId)
-    .find((id) => !isPlaceholder(id) && !parentIds.includes(id));
-
-  const fields = new FormData();
-  for (const [key, aliases] of Object.entries(customInvoiceFields)) {
-    const value = [key, ...aliases].map(read).find((entry) => entry !== null && entry !== undefined);
-    if (value instanceof Blob) {
-      const filename = value instanceof File ? value.name : `${key}.png`;
-      fields.set(key, value, smartDocsImageFilename(filename, value.type));
-    } else if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-      if (key === 'seller_signature' && typeof value === 'string' && value.startsWith('data:')) {
-        const signature = smartDocsImageFile(value, 'seller_signature.png');
-        if (!signature) return { success: false, message: 'Invalid seller signature image' };
-        fields.set(key, signature);
-      } else {
-        const trimmed = String(value).trim();
-        if (trimmed === '' && customInvoiceOptionalRateFields.has(key)) continue;
-        fields.set(key, trimmed);
-      }
-    }
-  }
-
-  const base = getSmartDocsApiUrl();
-  const endpoint = `${base}/custom-invoice/${operation}`;
-  const linkedIds = [...new Set(parentIds.filter((id) => !isPlaceholder(id)))];
-  const scopedCandidates = (id: string, methods: Array<'PATCH' | 'POST'>) =>
-    methods.map((method) => ({ method, url: `${endpoint}/${encodeURIComponent(id)}`, id }));
-  const unscopedCandidates = [
-    { method: 'POST', url: endpoint, id: '' },
-    { method: 'PATCH', url: endpoint, id: '' },
-  ];
-  const candidates = [
-    ...(ownId ? scopedCandidates(ownId, ['PATCH', 'POST']) : []),
-    ...(!ownId && linkedIds.length ? unscopedCandidates : []),
-    ...linkedIds.flatMap((id) => scopedCandidates(id, ['PATCH', 'POST'])),
-    ...(ownId ? unscopedCandidates : []),
-  ];
-  parentKeys.forEach((key, index) => {
-    const id = parentIds[index];
-    if (!isPlaceholder(id)) fields.set(key, id);
+  const id = sanitizeDocId(value);
+  if (!token || isPlaceholder(id)) return null;
+  return customFetchJSON<any>(`${getSmartDocsApiUrl()}/${route}/${encodeURIComponent(id)}`, {
+    token,
+    params: { lang_code: getSafeLang(params.lang || 'en'), source: params.source || 'web' },
+    cache: 'no-store',
   });
-  const invoiceFields = new FormData();
-  fields.forEach((value, key) => invoiceFields.set(key, value));
-  if (ownId) {
-    invoiceFields.set('custom_invoice_id', ownId);
-    invoiceFields.set('id', ownId);
-  }
-
-  let result: {
-    success: false;
-    message: string;
-    status?: number;
-    error_code?: string;
-    errors?: unknown;
-    error_fields?: unknown;
-    raw?: unknown;
-  } = { success: false, message: fallback };
-  let missingResult: typeof result | undefined;
-  let ownIdMissing = false;
-  for (const candidate of candidates) {
-    if (ownIdMissing && (candidate.id === ownId || linkedIds.length === 0)) continue;
-    const useOwnId = ownId && !ownIdMissing && (!candidate.id || candidate.id === ownId);
-    const response = await customFetch(candidate.url, {
-      method: candidate.method,
-      token,
-      params: { lang_code: getSafeLang(params.lang || 'en'), source: params.source || 'web' },
-      body: useOwnId ? invoiceFields : fields,
-      retryTransientErrors: false,
-      cache: 'no-store',
-    });
-    const raw = await response.text();
-    let json: any;
-    try {
-      json = raw ? JSON.parse(raw) : null;
-    } catch {
-      json = null;
-    }
-
-    const data = json?.data ?? json;
-    const errors = json?.errors ?? data?.errors;
-    const errorFields = json?.error_fields ?? data?.error_fields;
-    const status = Number(json?.statusCode ?? json?.status);
-    const nextDoc = data?.next_doc ?? json?.next_doc;
-    const returnedId = [
-      extractCustomInvoiceData(json)?.id,
-      data?.custom_invoice_id,
-      data?.invoice_id,
-      json?.custom_invoice_id,
-      json?.invoice_id,
-      json?.id,
-    ]
-      .map(sanitizeDocId)
-      .find((id) => !isPlaceholder(id) && !parentIds.includes(id));
-    const hasErrors = Boolean(errors && Object.keys(errors).length) ||
-      Boolean(errorFields && Object.keys(errorFields).length);
-    const reason = json?.message || json?.error?.message || json?.error || data?.message || data?.error || raw;
-    const invoiceMissing = isCustomInvoiceMissing(reason);
-    const failed = [false, 0, '0', 'false'].includes(json?.success) ||
-      [false, 0, '0', 'false', 'error', 'failed'].includes(json?.status) ||
-      status >= 400 || json?.error || hasErrors || invoiceMissing;
-    const confirmed = [true, 1, '1', 'true', 'success'].includes(json?.success) ||
-      [true, 1, '1', 'true', 'success'].includes(json?.status) || (status >= 200 && status < 300) ||
-      Boolean(returnedId || nextDoc) || response.status === 204;
-
-    if (response.ok && !failed && confirmed) {
-      let id = returnedId || (useOwnId ? ownId : undefined);
-      if (!id && !isPlaceholder(confirmationId)) {
-        const invoice = extractCustomInvoiceData(await smartDocsService.getCustomInvoice(confirmationId, params, token));
-        const loadedId = sanitizeDocId(invoice?.id);
-        if (!isPlaceholder(loadedId) && !parentIds.includes(loadedId)) id = loadedId;
-      }
-      return { success: true as const, id, data, message: json?.message, next_doc: nextDoc, raw: json };
-    }
-
-    result = {
-      success: false,
-      status: response.ok && status >= 400 ? status : response.status,
-      message: cleanDocumentErrorMessage(reason, fallback),
-      error_code: json?.error_code,
-      errors,
-      error_fields: errorFields,
-      raw: json,
-    };
-    const routeMissing = response.status === 405 ||
-      (response.status === 404 && /\bCannot (POST|PATCH)\b/i.test(String(reason)));
-    const recordMissing = invoiceMissing && (response.ok || [400, 404].includes(response.status));
-    if (hasErrors || (!routeMissing && !recordMissing)) return result;
-    if (recordMissing) {
-      missingResult = result;
-      if (useOwnId && candidate.id === ownId) ownIdMissing = true;
-    }
-  }
-  return missingResult ?? result;
 }
+
+async function mutateWorkflowDocument(
+  route: string,
+  idField: string,
+  operation: 'save' | 'submit',
+  payload: WorkflowDocumentPayload,
+  params: WorkflowDocumentParams,
+  token: string,
+) {
+  if (!token) return { success: false, message: 'Unauthorized' };
+  const isFormData = payload instanceof FormData;
+  const read = (key: string) => isFormData ? payload.get(key) : payload[key];
+  const relatedIds = workflowDocumentIdFields
+    .filter((field) => field !== 'id' && field !== idField)
+    .map((field) => sanitizeDocId(read(field)))
+    .filter(Boolean);
+  // The stepper redirect or the document details response identifies the PATCH target.
+  // Parent IDs in the form payload can come from the same workflow URL.
+  const resolvedId = sanitizeDocId(params.id);
+  const id = !isPlaceholder(resolvedId)
+    ? resolvedId
+    : [read(idField), read('id')].map(sanitizeDocId)
+      .find((value) => !isPlaceholder(value) && !relatedIds.includes(value));
+  if (!id) return { success: false, message: 'Smart Docs could not resolve the record for this step.' };
+
+  const url = `${getSmartDocsApiUrl()}/${route}/${operation}/${encodeURIComponent(id)}`;
+  const options = {
+    method: 'PATCH',
+    token,
+    params: { lang_code: getSafeLang(params.lang || 'en'), source: params.source || 'web' },
+    cache: 'no-store' as const,
+    retryTransientErrors: false,
+  };
+
+  let response: Response;
+  if (route === 'contract' && !isFormData) {
+    const fields = cleanContractPayload(payload);
+    workflowDocumentIdFields.forEach((key) => delete fields[key]);
+    response = await sendContractRequest(url, options, fields, getContractSignatureDataUrls(payload, false));
+  } else if (isFormData) {
+    const fields = new FormData();
+    for (const [key, value] of payload.entries()) {
+      if (!workflowDocumentIdFields.includes(key)) fields.append(key, value);
+    }
+    response = await customFetch(url, { ...options, body: fields });
+  } else {
+    const fields = route === 'bill-of-lading' ? cleanBillOfLadingPayload(payload) : { ...payload };
+    workflowDocumentIdFields.forEach((key) => delete fields[key]);
+    response = await customFetch(url, {
+      ...options,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(fields),
+    });
+  }
+
+  const raw = await response.json().catch(() => null);
+  const data = raw?.data ?? null;
+  const errors = raw?.errors ?? data?.errors;
+  const errorFields = raw?.error_fields ?? data?.error_fields;
+  const status = Number(raw?.statusCode ?? raw?.status);
+  const success = response.ok && (raw !== null || response.status === 204) && raw?.success !== false && raw?.success !== 0 &&
+    raw?.status !== false && status !== 0 && !(status >= 400) && !raw?.error &&
+    !Object.keys(errorFields ?? {}).length && !Object.keys(errors ?? {}).length;
+  const recordId = sanitizeDocId(data?.[idField] ?? data?.id ?? raw?.[idField] ?? raw?.id);
+  return {
+    success,
+    id: operation === 'save' && !isPlaceholder(recordId) && !relatedIds.includes(recordId) ? recordId : id,
+    message: raw?.message ?? data?.message,
+    status: response.status,
+    error: raw?.error,
+    error_code: raw?.error_code,
+    error_fields: errorFields,
+    errors,
+    data,
+    next_doc: data && Object.hasOwn(data, 'next_doc') ? data.next_doc : raw?.next_doc,
+    raw,
+  };
+}
+
 
 export const smartDocsService = {
   /**
@@ -1681,7 +1364,7 @@ export const smartDocsService = {
     const safeLang = getSafeLang(params.lang || 'en');
 
     // Build ordered list of candidate actions to attempt: requested action first, then others
-    const actionsToTry = step === 'new-confirmation'
+    const actionsToTry = params.exactAction || step === 'new-confirmation'
       ? [primaryAction]
       : [primaryAction, 'document', 'contract', 'confirmation'].filter((act, idx, arr) => arr.indexOf(act) === idx);
 
@@ -1715,264 +1398,38 @@ export const smartDocsService = {
    * Fetches available stepper documents configuration list:
    * GET /dms/stepper-docs/${stepperType}/${id}?lang_code=en&source=web
    */
-  getStepperDocsList: async (
-    stepperTypeOrId: string,
-    idOrLang?: string,
-    langOrToken?: string,
-    maybeToken?: string,
-    fallbackId?: string
-  ): Promise<any | null> => {
-    const baseUrl = getSmartDocsApiUrl();
-
-    let stepperType = 'confirmation';
-    let id = '';
-    let lang = 'en';
-    let token: string | undefined = undefined;
-
-    // Detect signatures:
-    // Signature A: (stepperType, id, lang, token, fallbackId)
-    // Signature B: (documentId, lang, token)
-    if (
-      maybeToken !== undefined ||
-      (idOrLang &&
-        ['confirmation', 'document', 'contract'].includes(
-          String(stepperTypeOrId).toLowerCase().trim()
-        ))
-    ) {
-      stepperType = String(stepperTypeOrId || 'confirmation').trim().toLowerCase();
-      id = String(idOrLang || '').trim();
-      lang = String(langOrToken || 'en');
-      token = maybeToken || undefined;
-    } else {
-      id = String(stepperTypeOrId || '').trim();
-      lang = String(idOrLang || 'en');
-      token = langOrToken || undefined;
-    }
-
-    if (!id || id === 'new-confirmation' || id === 'undefined' || id === 'null') {
-      if (fallbackId && fallbackId !== 'new-confirmation' && fallbackId !== 'undefined' && fallbackId !== 'null') {
-        id = fallbackId;
-      } else {
-        return null;
-      }
-    }
-
-    const safeLang = getSafeLang(lang || 'en');
-    const isContract = stepperType === 'contract' || stepperType === 'document';
-
-    // Build endpoint candidates in priority order
-    const endpointCandidates: { type: string; id: string }[] = [];
-
-    if (isContract) {
-      // 1. /dms/stepper-docs/contract/${id}
-      endpointCandidates.push({ type: 'contract', id });
-      // 2. If fallbackId provided and different (e.g. confirmationId)
-      if (fallbackId && fallbackId !== id) {
-        endpointCandidates.push({ type: 'contract', id: fallbackId });
-      }
-      // 3. /dms/stepper-docs/document/${id}
-      endpointCandidates.push({ type: 'document', id });
-      if (fallbackId && fallbackId !== id) {
-        endpointCandidates.push({ type: 'document', id: fallbackId });
-      }
-      // 4. Fallback to confirmation endpoint
-      const confId = fallbackId || id;
-      endpointCandidates.push({ type: 'confirmation', id: confId });
-    } else {
-      endpointCandidates.push({ type: 'confirmation', id });
-      if (fallbackId && fallbackId !== id) {
-        endpointCandidates.push({ type: 'confirmation', id: fallbackId });
-      }
-      endpointCandidates.push({ type: 'document', id });
-    }
-
-    for (const ep of endpointCandidates) {
-      const cleanType = encodeURIComponent(ep.type);
-      const cleanId = encodeURIComponent(ep.id);
-      const url = `${baseUrl}/dms/stepper-docs/${cleanType}/${cleanId}`;
-
-      try {
-        const response = await customFetch(url, {
-          method: 'GET',
-          token: token || undefined,
-          params: {
-            lang_code: safeLang,
-            source: 'web',
-          },
-          cache: 'no-store',
-        });
-
-        if (response.status === 401) {
-          return { message: 'Unauthorized', status: 401, statusCode: 401 };
-        }
-
-        if (response.ok) {
-          const data = await response.json().catch(() => null);
-          const rawList = Array.isArray(data)
-            ? data
-            : Array.isArray(data?.data)
-            ? data.data
-            : Array.isArray(data?.data?.documents)
-            ? data.data.documents
-            : Array.isArray(data?.documents)
-            ? data.documents
-            : null;
-
-          if (rawList && rawList.length > 0) {
-            return data;
-          }
-          if (data && typeof data === 'object') {
-            return data;
-          }
-        }
-      } catch (error) {
-        console.warn(`[smartDocsService.getStepperDocsList] attempt at ${ep.type}/${ep.id} error:`, error);
-      }
-    }
-
-    return null;
-  },
-
+  getStepperDocsList: (
+    stepperType: string,
+    id: string,
+    lang: string,
+    token?: string,
+  ) => getWorkflowDocument(`dms/stepper-docs/${encodeURIComponent(stepperType)}`, id, { lang }, token || ''),
   /**
    * Updates stepper documents configuration list:
    * PATCH /dms/stepper-docs/${stepperType}/${id}?lang_code=en&source=web
    */
   updateStepperDocsList: async (
-    stepperTypeOrId: string,
-    idOrData: any,
-    dataOrLang?: any,
-    langOrToken?: string,
-    maybeToken?: string,
-    fallbackId?: string
-  ): Promise<any | null> => {
-    const baseUrl = getSmartDocsApiUrl();
-
-    let stepperType = 'confirmation';
-    let id = '';
-    let data: any = {};
-    let lang = 'en';
-    let token: string | undefined = undefined;
-
-    // Detect signatures:
-    // Signature A: (stepperType, id, data, lang, token, fallbackId)
-    // Signature B: (documentId, data, lang, token)
-    if (
-      typeof idOrData === 'string' &&
-      ['confirmation', 'document', 'contract'].includes(
-        String(stepperTypeOrId).toLowerCase().trim()
-      )
-    ) {
-      stepperType = String(stepperTypeOrId || 'confirmation').trim().toLowerCase();
-      id = String(idOrData || '').trim();
-      data = dataOrLang;
-      lang = String(langOrToken || 'en');
-      token = maybeToken || undefined;
-    } else {
-      id = String(stepperTypeOrId || '').trim();
-      data = idOrData;
-      lang = String(dataOrLang || 'en');
-      token = langOrToken || undefined;
-    }
-
-    if (!id || id === 'new-confirmation' || id === 'undefined' || id === 'null') {
-      if (fallbackId && fallbackId !== 'new-confirmation' && fallbackId !== 'undefined' && fallbackId !== 'null') {
-        id = fallbackId;
-      } else {
-        return null;
-      }
-    }
-
-    const safeLang = getSafeLang(lang || 'en');
-    const isContract = stepperType === 'contract' || stepperType === 'document';
-
-    // Build endpoint candidates in priority order
-    const endpointCandidates: { type: string; id: string }[] = [];
-
-    if (isContract) {
-      endpointCandidates.push({ type: 'contract', id });
-      if (fallbackId && fallbackId !== id) {
-        endpointCandidates.push({ type: 'contract', id: fallbackId });
-      }
-      endpointCandidates.push({ type: 'document', id });
-      if (fallbackId && fallbackId !== id) {
-        endpointCandidates.push({ type: 'document', id: fallbackId });
-      }
-      const confId = fallbackId || id;
-      endpointCandidates.push({ type: 'confirmation', id: confId });
-    } else {
-      endpointCandidates.push({ type: 'confirmation', id });
-      if (fallbackId && fallbackId !== id) {
-        endpointCandidates.push({ type: 'confirmation', id: fallbackId });
-      }
-      endpointCandidates.push({ type: 'document', id });
-    }
-
-    const jsonBody = typeof data === 'string' ? data : JSON.stringify(data);
-    let lastErrorMessage = '';
-    let lastStatusCode = 0;
-
-    for (const ep of endpointCandidates) {
-      const cleanType = encodeURIComponent(ep.type);
-      const cleanId = encodeURIComponent(ep.id);
-      const url = `${baseUrl}/dms/stepper-docs/${cleanType}/${cleanId}`;
-
-      // Try PATCH first, then PUT if 404 or 405
-      const methods: ('PATCH' | 'PUT')[] = ['PATCH', 'PUT'];
-
-      for (const method of methods) {
-        try {
-          const response = await customFetch(url, {
-            method,
-            token: token || undefined,
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            params: {
-              lang_code: safeLang,
-              source: 'web',
-            },
-            body: jsonBody,
-            cache: 'no-store',
-          });
-
-          if (response.status === 401) {
-            return { message: 'Unauthorized', status: 401, statusCode: 401 };
-          }
-
-          const responseData = await response.json().catch(() => ({}));
-
-          if (response.ok) {
-            return {
-              success: true,
-              status: true,
-              statusCode: response.status,
-              message: responseData?.message || 'Updated successfully',
-              data: responseData?.data || responseData,
-            };
-          }
-
-          lastStatusCode = response.status;
-          if (responseData?.message) {
-            lastErrorMessage = responseData.message;
-          } else if (responseData?.error) {
-            lastErrorMessage = responseData.error;
-          }
-
-          // If 404 or 405, continue trying next method / candidate
-          if (response.status === 404 || response.status === 405) {
-            continue;
-          }
-        } catch (error: any) {
-          console.warn(`[smartDocsService.updateStepperDocsList] error at ${method} ${ep.type}/${ep.id}:`, error);
-        }
-      }
-    }
-
+    stepperType: string,
+    id: string,
+    data: { stepper_docs: { id: string; is_hidden: boolean }[] },
+    lang: string,
+    token?: string,
+  ) => {
+    if (!token || isPlaceholder(id)) return null;
+    const url = `${getSmartDocsApiUrl()}/dms/stepper-docs/${encodeURIComponent(stepperType)}/${encodeURIComponent(id)}`;
+    const response = await customFetch(url, {
+      method: 'PATCH',
+      token,
+      params: { lang_code: getSafeLang(lang), source: 'web' },
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+      retryTransientErrors: false,
+      cache: 'no-store',
+    });
+    const raw = await response.json().catch(() => null);
     return {
-      success: false,
-      status: false,
-      statusCode: lastStatusCode || 400,
-      message: lastErrorMessage || 'Failed to update documents list',
+      success: response.ok && raw?.success !== false && raw?.success !== 0 && raw?.status !== false,
+      message: cleanDocumentErrorMessage(raw?.message, response.ok ? 'Updated successfully' : 'Failed to update documents list'),
     };
   },
 
@@ -5250,6 +4707,7 @@ export const smartDocsService = {
       const sanitizedPayload = cleanConfirmationPayload(payload);
       const response = await customFetch(url, {
         method: 'POST',
+        retryTransientErrors: false,
         token,
         headers: {
           'Content-Type': 'application/json',
@@ -5317,6 +4775,7 @@ export const smartDocsService = {
       const sanitizedPayload = cleanConfirmationPayload(payload);
       const response = await customFetch(url, {
         method: 'POST',
+        retryTransientErrors: false,
         token,
         headers: {
           'Content-Type': 'application/json',
@@ -5408,34 +4867,11 @@ export const smartDocsService = {
    * Fetches the Contract details by ID with authentication:
    * GET /contract/:id?lang_code=en&source=web
    */
-  getContract: async (
+  getContract: (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token || !id) return null;
-
-    const baseUrl = getSmartDocsApiUrl();
-    const safeLang = getSafeLang(params.lang || 'en');
-    const encodedId = encodeURIComponent(String(id).trim());
-    const url = `${baseUrl}/contract/${encodedId}`;
-
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
-
-      return response;
-    } catch (error) {
-      console.error('[smartDocsService.getContract] error:', error);
-      return null;
-    }
-  },
+  ) => getWorkflowDocument('contract', id, params, token),
 
   /**
    * Saves or updates a Contract draft with authentication:
@@ -5443,208 +4879,11 @@ export const smartDocsService = {
    * and both PATCH and POST methods.
    * Supports FormData (for binary images/signatures) and JSON payload.
    */
-  saveContractDraft: async (
-    payload: any,
-    params: { lang?: string; source?: string; id?: string } = {},
+  saveContractDraft: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const confIdInPayload = isFormData ? payload.get('confirmation_id') : payload?.confirmation_id;
-    const cleanConfId = sanitizeDocId(confIdInPayload);
-
-    // Candidates for contract's own record ID (NEVER confirmation_id)
-    const rawCandidate =
-      params.id ||
-      (isFormData
-        ? (payload.get('contract_id') || payload.get('id'))
-        : (payload?.contract_id || payload?.id));
-
-    const cleanCandidate = sanitizeDocId(rawCandidate);
-    const isPlaceholder = (val?: string) =>
-      !val ||
-      /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|step-\d+|null|undefined|nan|\[object object\])$/i.test(val.trim());
-
-    const directContractId = !isPlaceholder(cleanCandidate) && cleanCandidate !== cleanConfId ? cleanCandidate : '';
-
-    const signatures = getContractSignatureDataUrls(payload, isFormData);
-    const baseJsonPayload = isFormData ? formDataToContractJson(payload) : cleanContractPayload(payload);
-
-    const saveCandidates: Array<{ url: string; method: 'POST' | 'PATCH'; id?: string; isConf?: boolean }> = [];
-
-    // 1. Direct contract ID candidates if a genuine contract ID exists
-    if (directContractId) {
-      const encId = encodeURIComponent(directContractId);
-      saveCandidates.push(
-        { url: `${baseUrl}/contract/save/${encId}`, method: 'PATCH', id: directContractId },
-        { url: `${baseUrl}/contract/save/${encId}`, method: 'POST', id: directContractId },
-        { url: `${baseUrl}/contract/save`, method: 'POST', id: directContractId },
-        { url: `${baseUrl}/contract/save`, method: 'PATCH', id: directContractId },
-        { url: `${baseUrl}/contracts/save/${encId}`, method: 'PATCH', id: directContractId },
-        { url: `${baseUrl}/contracts/save/${encId}`, method: 'POST', id: directContractId },
-        { url: `${baseUrl}/contracts/save`, method: 'POST', id: directContractId },
-        { url: `${baseUrl}/contracts/save`, method: 'PATCH', id: directContractId }
-      );
-    }
-
-    // 2. Canonical parameterless POST/PATCH for new contract or contract linked to confirmation
-    saveCandidates.push(
-      { url: `${baseUrl}/contract/save`, method: 'POST' },
-      { url: `${baseUrl}/contract/save`, method: 'PATCH' },
-      { url: `${baseUrl}/contracts/save`, method: 'POST' },
-      { url: `${baseUrl}/contracts/save`, method: 'PATCH' }
-    );
-
-    // 3. Confirmation ID candidates if linked to trade confirmation
-    if (cleanConfId) {
-      const encConf = encodeURIComponent(cleanConfId);
-      saveCandidates.push(
-        { url: `${baseUrl}/contract/save/${encConf}`, method: 'POST', id: cleanConfId, isConf: true },
-        { url: `${baseUrl}/contract/save/${encConf}`, method: 'PATCH', id: cleanConfId, isConf: true },
-        { url: `${baseUrl}/contracts/save/${encConf}`, method: 'POST', id: cleanConfId, isConf: true },
-        { url: `${baseUrl}/contracts/save/${encConf}`, method: 'PATCH', id: cleanConfId, isConf: true }
-      );
-    }
-
-    try {
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < saveCandidates.length; i++) {
-        const candidate = saveCandidates[i];
-        const jsonToSend: Record<string, any> = { ...baseJsonPayload };
-        if (candidate.id && !candidate.isConf && candidate.id !== cleanConfId) {
-          jsonToSend.contract_id = candidate.id;
-          jsonToSend.id = candidate.id;
-        } else {
-          delete jsonToSend.id;
-          delete jsonToSend.contract_id;
-          delete jsonToSend.sales_contract_id;
-        }
-
-        if (cleanConfId) {
-          jsonToSend.confirmation_id = cleanConfId;
-        }
-
-        try {
-          const response = await sendContractRequest(candidate.url, {
-            method: candidate.method,
-            token,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            cache: 'no-store',
-          }, jsonToSend, signatures);
-
-          const text = await response.text().catch(() => '');
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = null;
-          }
-
-          if (response.ok) {
-            if (json && typeof json === 'object') {
-              return {
-                ...json,
-                success:
-                  json.success === 1 ||
-                  json.success === true ||
-                  json.status === true ||
-                  json.status === 200 ||
-                  json.status === 201 ||
-                  json.status === 'success',
-                error_fields: json.error_fields || json.data?.error_fields || null,
-                errors: json.errors || json.data?.errors || null,
-                raw: json,
-              };
-            }
-            return {
-              success: true,
-              data: json ?? text,
-              raw: json ?? text,
-            };
-          }
-
-          const rawErrMsg =
-            (Array.isArray(json?.message) && json.message.length > 0 ? json.message.join(', ') : null) ||
-            (typeof json?.message === 'string' ? json.message : null) ||
-            (typeof json?.error === 'string' ? json.error : null) ||
-            `Request failed with status ${response.status}`;
-          const cleanMsg = cleanDocumentErrorMessage(rawErrMsg, 'Failed to save contract draft');
-
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanMsg,
-            error: cleanMsg,
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null) || (Array.isArray(json?.message) ? json.message : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json || text,
-          };
-
-          // If unauthorized, break immediately so token refresh can be triggered
-          if (response.status === 401) {
-            break;
-          }
-
-          const hasStructuredErrors = Boolean(
-            (Array.isArray(json?.error_fields) && json.error_fields.length > 0) ||
-            (Array.isArray(json?.errors) && json.errors.length > 0) ||
-            (json?.errors && typeof json.errors === 'object' && Object.keys(json.errors).length > 0) ||
-            (json?.error_fields && typeof json.error_fields === 'object' && Object.keys(json.error_fields).length > 0)
-          );
-
-          // If structured validation error (e.g. required form fields), stop and return error
-          if ((response.status === 400 || response.status === 422) && hasStructuredErrors) {
-            return lastErrorRes;
-          }
-
-          // If 404/405/500 route error or resource not found, try next candidate
-          const isRouteOrNotFound =
-            response.status === 404 ||
-            response.status === 405 ||
-            response.status === 500 ||
-            /not found|cannot (post|patch|get|put|delete)/i.test(String(rawErrMsg).trim()) ||
-            /not found|cannot (post|patch|get|put|delete)/i.test(text.trim());
-
-          if (isRouteOrNotFound && i < saveCandidates.length - 1) {
-            console.warn(`[smartDocsService.saveContractDraft] Candidate ${candidate.method} ${candidate.url} failed (${response.status}), trying next candidate...`);
-            continue;
-          }
-
-          return lastErrorRes;
-        } catch (fetchErr: any) {
-          if (i < saveCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while saving contract draft',
-          };
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while saving contract draft',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.saveContractDraft] error:', error);
-      return {
-        success: false,
-        message: error?.message || 'Network error occurred while saving contract draft',
-      };
-    }
-  },
+  ) => mutateWorkflowDocument('contract', 'contract_id', 'save', payload, params, token),
 
   /**
    * Submits a Contract to advance workflow to Proforma Invoice:
@@ -5652,5256 +4891,306 @@ export const smartDocsService = {
    * Supports candidate fallbacks (/contract/submit/:id, /contracts/submit, etc.) and PATCH.
    * Supports FormData (for binary files/signatures) and JSON payload.
    */
-  submitContract: async (
-    payload: any,
-    params: { lang?: string; source?: string; id?: string } = {},
+  submitContract: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const confIdInPayload = isFormData ? payload.get('confirmation_id') : payload?.confirmation_id;
-    const cleanConfId = sanitizeDocId(confIdInPayload);
-    const rawCandidate =
-      params.id ||
-      (isFormData
-        ? (payload.get('contract_id') || payload.get('id'))
-        : (payload?.contract_id || payload?.id));
-
-    const cleanCandidate = sanitizeDocId(rawCandidate);
-    const isPlaceholder = (val?: string) =>
-      !val ||
-      /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|step-\d+|null|undefined|nan|\[object object\])$/i.test(val.trim());
-
-    const directContractId = !isPlaceholder(cleanCandidate) && cleanCandidate !== cleanConfId ? cleanCandidate : '';
-
-    const signatures = getContractSignatureDataUrls(payload, isFormData);
-    const baseJsonPayload = isFormData ? formDataToContractJson(payload) : cleanContractPayload(payload);
-
-    const candidates: Array<{ url: string; method: 'POST' | 'PATCH'; id?: string; isConf?: boolean }> = [];
-
-    const candidateIds = Array.from(
-      new Set(
-        [
-          cleanConfId,
-          directContractId,
-          sanitizeDocId(params.id),
-          sanitizeDocId(isFormData ? payload.get('sales_contract_id') : payload?.sales_contract_id),
-          sanitizeDocId(isFormData ? payload.get('trade_confirmation_id') : payload?.trade_confirmation_id),
-        ].filter((x): x is string => Boolean(x && !isPlaceholder(x)))
-      )
-    );
-
-    // 1. Parameterized endpoints with candidate IDs (confirmation ID first, then contract ID)
-    for (const candId of candidateIds) {
-      const encId = encodeURIComponent(candId);
-      const isConf = candId === cleanConfId;
-      candidates.push(
-        { url: `${baseUrl}/contract/submit/${encId}`, method: 'PATCH', id: candId, isConf },
-        { url: `${baseUrl}/contract/submit/${encId}`, method: 'POST', id: candId, isConf },
-        { url: `${baseUrl}/contract/${encId}/submit`, method: 'PATCH', id: candId, isConf },
-        { url: `${baseUrl}/contract/${encId}/submit`, method: 'POST', id: candId, isConf },
-        { url: `${baseUrl}/contracts/submit/${encId}`, method: 'PATCH', id: candId, isConf },
-        { url: `${baseUrl}/contracts/submit/${encId}`, method: 'POST', id: candId, isConf },
-        { url: `${baseUrl}/contracts/${encId}/submit`, method: 'PATCH', id: candId, isConf },
-        { url: `${baseUrl}/contracts/${encId}/submit`, method: 'POST', id: candId, isConf },
-        { url: `${baseUrl}/dms/contract/submit/${encId}`, method: 'PATCH', id: candId, isConf },
-        { url: `${baseUrl}/dms/contract/submit/${encId}`, method: 'POST', id: candId, isConf }
-      );
-    }
-
-    // 2. Parameterless endpoints
-    candidates.push(
-      { url: `${baseUrl}/contract/submit`, method: 'POST' },
-      { url: `${baseUrl}/contract/submit`, method: 'PATCH' },
-      { url: `${baseUrl}/contracts/submit`, method: 'POST' },
-      { url: `${baseUrl}/contracts/submit`, method: 'PATCH' },
-      { url: `${baseUrl}/dms/contract/submit`, method: 'POST' },
-      { url: `${baseUrl}/dms/contract/submit`, method: 'PATCH' }
-    );
-
-    try {
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < candidates.length; i++) {
-        const candidate = candidates[i];
-        const jsonToSend: Record<string, any> = { ...baseJsonPayload };
-        if (candidate.id && !candidate.isConf && candidate.id !== cleanConfId) {
-          jsonToSend.contract_id = candidate.id;
-          jsonToSend.id = candidate.id;
-        } else if (directContractId) {
-          jsonToSend.contract_id = directContractId;
-          jsonToSend.id = directContractId;
-        } else {
-          delete jsonToSend.id;
-          delete jsonToSend.contract_id;
-          delete jsonToSend.sales_contract_id;
-        }
-
-        if (cleanConfId) {
-          jsonToSend.confirmation_id = cleanConfId;
-        }
-
-        try {
-          const response = await sendContractRequest(candidate.url, {
-            method: candidate.method,
-            token,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            cache: 'no-store',
-          }, jsonToSend, signatures);
-
-          const text = await response.text().catch(() => '');
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = null;
-          }
-
-          if (response.ok) {
-            if (json && typeof json === 'object') {
-              return {
-                ...json,
-                success:
-                  json.success === 1 ||
-                  json.success === true ||
-                  json.status === true ||
-                  json.status === 200 ||
-                  json.status === 201 ||
-                  json.status === 'success',
-                error_fields: json.error_fields || json.data?.error_fields || null,
-                errors: json.errors || json.data?.errors || null,
-                raw: json,
-              };
-            }
-            return {
-              success: true,
-              data: json ?? text,
-              raw: json ?? text,
-            };
-          }
-
-          const rawErrMsg =
-            (Array.isArray(json?.message) && json.message.length > 0 ? json.message.join(', ') : null) ||
-            (typeof json?.message === 'string' ? json.message : null) ||
-            (typeof json?.error === 'string' ? json.error : null) ||
-            `Request failed with status ${response.status}`;
-          const cleanMsg = cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit contract');
-
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanMsg,
-            error: cleanMsg,
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null) || (Array.isArray(json?.message) ? json.message : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json || text,
-          };
-
-          if (response.status === 401) {
-            break;
-          }
-
-          const hasStructuredErrors = Boolean(
-            (Array.isArray(json?.error_fields) && json.error_fields.length > 0) ||
-            (Array.isArray(json?.errors) && json.errors.length > 0) ||
-            (json?.errors && typeof json.errors === 'object' && Object.keys(json.errors).length > 0) ||
-            (json?.error_fields && typeof json.error_fields === 'object' && Object.keys(json.error_fields).length > 0)
-          );
-
-          if ((response.status === 400 || response.status === 422) && hasStructuredErrors) {
-            return lastErrorRes;
-          }
-
-          if (i < candidates.length - 1) {
-            console.warn(`[smartDocsService.submitContract] Candidate ${candidate.method} ${candidate.url} failed (${response.status}), trying next candidate...`);
-            continue;
-          }
-        } catch (candErr: any) {
-          if (i < candidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: candErr?.message || 'Network error occurred while submitting contract',
-          };
-        }
-      }
-
-      // Fallback: If contract submit gives 404, save contract draft to persist data in DB
-      if (
-        lastErrorRes &&
-        (lastErrorRes.status === 404 || /not found/i.test(String(lastErrorRes.message || lastErrorRes.error || '')))
-      ) {
-        try {
-          console.warn('[smartDocsService.submitContract] Submit endpoints gave 404, ensuring draft is saved in DB...');
-          const saveRes = await smartDocsService.saveContractDraft(payload, { lang: safeLang, source: params.source, id: directContractId || cleanConfId }, token);
-          const isSaveSuccess = Boolean(
-            saveRes?.success === 1 ||
-            saveRes?.success === true ||
-            saveRes?.status === true ||
-            saveRes?.status === 200 ||
-            saveRes?.status === 201 ||
-            saveRes?.status === 'success' ||
-            (saveRes?.data && !saveRes?.error)
-          );
-          if (isSaveSuccess) {
-            const newId = sanitizeDocId(
-              saveRes?.contract_id ||
-              saveRes?.data?.contract_id ||
-              saveRes?.data?.contract?.id ||
-              saveRes?.data?.id ||
-              saveRes?.id ||
-              directContractId
-            );
-            return {
-              ...saveRes,
-              success: true,
-              status: 200,
-              contract_id: newId || directContractId || cleanConfId,
-              id: newId || directContractId || cleanConfId,
-              message: saveRes?.message || 'Contract saved and submitted successfully!',
-              data: saveRes?.data || saveRes,
-              raw: saveRes?.raw || saveRes,
-            };
-          }
-        } catch (autoSaveRetryErr) {
-          console.warn('[smartDocsService.submitContract] Draft auto-save fallback failed:', autoSaveRetryErr);
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Contract submission service temporarily unavailable. Please try again.',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.submitContract] error:', error);
-      return {
-        success: false,
-        message: error?.message || 'Network error occurred while submitting contract',
-      };
-    }
-  },
+  ) => mutateWorkflowDocument('contract', 'contract_id', 'submit', payload, params, token),
 
   /**
    * Fetches the Proforma Invoice details by ID with authentication:
    * GET /proforma-invoice/:id?lang_code=en&source=web
    */
-  getProforma: async (
+  getProforma: (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token || !id) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const cleanId = sanitizeDocId(id);
-    if (!cleanId) return null;
-    const url = `${baseUrl}/proforma-invoice/${encodeURIComponent(cleanId)}`;
-
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
-
-      if (response && (response.success || response.status || response.data)) {
-        return response;
-      }
-      if (!response) {
-        const fallbackUrl = `${baseUrl}/proforma/${encodeURIComponent(cleanId)}`;
-        const fallbackRes = await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-        if (fallbackRes) return fallbackRes;
-      }
-      return response;
-    } catch (error) {
-      console.warn('[smartDocsService.getProforma] /proforma-invoice error, attempting fallback /proforma:', error);
-      try {
-        const fallbackUrl = `${baseUrl}/proforma/${encodeURIComponent(cleanId)}`;
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch (fallbackError) {
-        console.error('[smartDocsService.getProforma] fallback error:', fallbackError);
-        return null;
-      }
-    }
-  },
+  ) => getWorkflowDocument('proforma-invoice', id, params, token),
 
   /**
    * Saves or updates a Proforma Invoice draft with authentication:
    * PATCH /proforma-invoice/save/{id}?lang_code=en&source=web
    * Supports FormData and JSON payload.
    */
-  saveProformaDraft: async (
-    payload: any,
-    params: { lang?: string; source?: string; id?: string } = {},
+  saveProformaDraft: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const contractIdInPayload = isFormData ? payload.get('contract_id') : payload?.contract_id;
-    const confIdInPayload = isFormData ? payload.get('confirmation_id') : payload?.confirmation_id;
-    const parentIds = [contractIdInPayload, confIdInPayload]
-      .map((s) => (s ? String(s).trim() : ''))
-      .filter(Boolean);
-
-    const directProformaId = sanitizeDocId(
-      isFormData
-        ? (payload.get('proforma_id') || payload.get('proforma_invoice_id') || payload.get('proformaId') || payload.get('id') || '')
-        : (payload?.proforma_id || payload?.proforma_invoice_id || payload?.proformaId || payload?.id || '')
-    );
-    const passedId = sanitizeDocId(params.id);
-    const candidateProformaId =
-      (passedId && !parentIds.includes(passedId) ? passedId : '') ||
-      (directProformaId && !parentIds.includes(directProformaId) ? directProformaId : '');
-
-    const isPlaceholder = /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|step-\d+)$/i.test(candidateProformaId);
-    const cleanId = isPlaceholder ? '' : candidateProformaId;
-
-    const saveCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string; isParent?: boolean }> = [];
-    if (cleanId) {
-      const encId = encodeURIComponent(cleanId);
-      saveCandidates.push(
-        { url: `${baseUrl}/proforma-invoice/save/${encId}`, method: 'PATCH', id: cleanId },
-        { url: `${baseUrl}/proforma-invoice/save/${encId}`, method: 'POST', id: cleanId },
-        { url: `${baseUrl}/proforma/save/${encId}`, method: 'PATCH', id: cleanId },
-        { url: `${baseUrl}/proforma/save/${encId}`, method: 'POST', id: cleanId },
-        { url: `${baseUrl}/proforma-invoice/save`, method: 'POST', id: cleanId },
-        { url: `${baseUrl}/proforma-invoice/save`, method: 'PATCH', id: cleanId },
-        { url: `${baseUrl}/proforma/save`, method: 'POST', id: cleanId },
-        { url: `${baseUrl}/proforma/save`, method: 'PATCH', id: cleanId }
-      );
-    } else {
-      saveCandidates.push(
-        { url: `${baseUrl}/proforma-invoice/save`, method: 'POST' },
-        { url: `${baseUrl}/proforma-invoice/save`, method: 'PATCH' },
-        { url: `${baseUrl}/proforma/save`, method: 'POST' },
-        { url: `${baseUrl}/proforma/save`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        saveCandidates.push(
-          { url: `${baseUrl}/proforma-invoice/save/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/proforma-invoice/save/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/proforma/save/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/proforma/save/${encPid}`, method: 'PATCH', id: pId, isParent: true }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let preparedFormData: any = null;
-      let cleanedJson: Record<string, any> | null = null;
-
-      if (isFormData) {
-        if (typeof payload.delete === 'function') {
-          payload.delete('signature');
-          payload.delete('authorised_signature');
-          payload.delete('authority_signature');
-          payload.delete('stamp');
-          if (payload.has('logo')) {
-            const logoVal = payload.get('logo');
-            if (!payload.has('seller_logo') && logoVal) {
-              payload.append('seller_logo', logoVal);
-            }
-            payload.delete('logo');
-          }
-          if (payload.has('company_logo')) {
-            const clVal = payload.get('company_logo');
-            if (!payload.has('seller_logo') && clVal) {
-              payload.append('seller_logo', clVal);
-            }
-            payload.delete('company_logo');
-          }
-          if (payload.has('company_logo_url')) {
-            const cluVal = payload.get('company_logo_url');
-            if (!payload.has('seller_logo_url') && cluVal) {
-              payload.append('seller_logo_url', cluVal);
-            }
-            payload.delete('company_logo_url');
-          }
-          payload.delete('logo_url');
-          payload.delete('remove_company_logo');
-        }
-        if (cleanId) {
-          payload.set('id', cleanId);
-          payload.set('proforma_id', cleanId);
-        } else {
-          payload.delete('id');
-          payload.delete('proforma_id');
-          payload.delete('proforma_invoice_id');
-        }
-        if (contractIdInPayload) payload.set('contract_id', String(contractIdInPayload));
-        if (confIdInPayload) payload.set('confirmation_id', String(confIdInPayload));
-        preparedFormData = payload;
-      } else {
-        headers['Content-Type'] = 'application/json';
-        cleanedJson = cleanProformaPayload(payload);
-        if (cleanId) {
-          cleanedJson.id = cleanId;
-          cleanedJson.proforma_id = cleanId;
-        } else {
-          delete cleanedJson.id;
-          delete cleanedJson.proforma_id;
-          delete cleanedJson.proforma_invoice_id;
-        }
-        if (contractIdInPayload) cleanedJson.contract_id = String(contractIdInPayload);
-        if (confIdInPayload) cleanedJson.confirmation_id = String(confIdInPayload);
-      }
-
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < saveCandidates.length; i++) {
-        const candidate = saveCandidates[i];
-        const body = isFormData
-          ? cloneFormDataPayload(preparedFormData)
-          : JSON.stringify(cleanedJson);
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const text = await response.text().catch(() => '');
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = null;
-          }
-
-          if (response.ok) {
-            if (json && typeof json === 'object') {
-              return {
-                ...json,
-                success:
-                  json.success === 1 ||
-                  json.success === true ||
-                  json.status === true ||
-                  json.status === 200 ||
-                  json.status === 201 ||
-                  json.status === 'success',
-                error_fields: json.error_fields || json.data?.error_fields || null,
-                errors: json.errors || json.data?.errors || null,
-                raw: json,
-              };
-            }
-            return {
-              success: true,
-              data: json ?? text,
-              raw: json ?? text,
-            };
-          }
-
-          const hasStructuredErrors = Boolean(
-            json?.errors ||
-            json?.error_fields ||
-            json?.data?.errors ||
-            json?.data?.error_fields
-          );
-          const rawErrMsg = json?.message || json?.error || `Request failed with status ${response.status}`;
-
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: rawErrMsg,
-            error: rawErrMsg,
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json || text,
-          };
-
-          if (response.status === 401 || ((response.status === 400 || response.status === 422) && hasStructuredErrors)) {
-            return lastErrorRes;
-          }
-
-          const isRouteNotFound =
-            (response.status === 404 || response.status === 405 || response.status === 500) &&
-            !hasStructuredErrors &&
-            (/^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(text.trim()) ||
-              /<(!DOCTYPE|html)/i.test(text) ||
-              /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(rawErrMsg).trim()) ||
-              /not found|internal server error/i.test(String(rawErrMsg).trim()));
-
-          if (isRouteNotFound && i < saveCandidates.length - 1) {
-            console.warn(`[smartDocsService.saveProformaDraft] Candidate ${candidate.method} ${candidate.url} failed (${response.status}), trying next candidate...`);
-            continue;
-          }
-
-          return lastErrorRes;
-        } catch (candErr: any) {
-          if (i < saveCandidates.length - 1) continue;
-          return {
-            success: false,
-            message: candErr?.message || 'Network error occurred while saving proforma invoice',
-          };
-        }
-      }
-
-      return lastErrorRes;
-    } catch (error: any) {
-      console.error('[smartDocsService.saveProformaDraft] error:', error);
-      return {
-        success: false,
-        message: error?.message || 'Network error occurred while saving proforma invoice',
-      };
-    }
-  },
+  ) => mutateWorkflowDocument('proforma-invoice', 'proforma_id', 'save', payload, params, token),
 
   /**
    * Submits a Proforma Invoice with authentication:
    * POST /proforma-invoice/submit?lang_code=en&source=web (primary)
    * Supports fallback to /proforma-invoice/submit/:id, /proforma/submit, and PATCH.
    */
-  submitProforma: async (
-    payload: any,
-    params: { lang?: string; source?: string; id?: string } = {},
+  submitProforma: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const contractIdInPayload = isFormData ? payload.get('contract_id') : payload?.contract_id;
-    const confIdInPayload = isFormData ? payload.get('confirmation_id') : payload?.confirmation_id;
-    const parentIds = [contractIdInPayload, confIdInPayload]
-      .map((s) => (s ? String(s).trim() : ''))
-      .filter(Boolean);
-
-    const directProformaId = sanitizeDocId(
-      isFormData
-        ? (payload.get('proforma_id') || payload.get('proforma_invoice_id') || payload.get('proformaId') || payload.get('id') || '')
-        : (payload?.proforma_id || payload?.proforma_invoice_id || payload?.proformaId || payload?.id || '')
-    );
-    const passedId = sanitizeDocId(params.id);
-    const candidateProformaId =
-      (passedId && !parentIds.includes(passedId) ? passedId : '') ||
-      (directProformaId && !parentIds.includes(directProformaId) ? directProformaId : '');
-
-    const isPlaceholder = /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|step-\d+)$/i.test(candidateProformaId);
-    const cleanId = isPlaceholder ? '' : candidateProformaId;
-
-    const candidates: SubmitCandidate[] = [
-      ...(cleanId ? [{ url: `${baseUrl}/proforma-invoice/submit/${encodeURIComponent(cleanId)}`, method: 'PATCH' as const }] : []),
-      ...(cleanId ? [{ url: `${baseUrl}/proforma-invoice/submit/${encodeURIComponent(cleanId)}`, method: 'POST' as const }] : []),
-      ...(cleanId ? [{ url: `${baseUrl}/proforma/submit/${encodeURIComponent(cleanId)}`, method: 'PATCH' as const }] : []),
-      ...(cleanId ? [{ url: `${baseUrl}/proforma/submit/${encodeURIComponent(cleanId)}`, method: 'POST' as const }] : []),
-      { url: `${baseUrl}/proforma-invoice/submit`, method: 'POST' },
-      { url: `${baseUrl}/proforma-invoice/submit`, method: 'PATCH' },
-      { url: `${baseUrl}/proforma/submit`, method: 'POST' },
-      { url: `${baseUrl}/proforma/submit`, method: 'PATCH' },
-      ...(!cleanId
-        ? parentIds.flatMap((pId) => {
-            const encPid = encodeURIComponent(pId);
-            return [
-              { url: `${baseUrl}/proforma-invoice/submit/${encPid}`, method: 'POST' as const },
-              { url: `${baseUrl}/proforma-invoice/submit/${encPid}`, method: 'PATCH' as const },
-              { url: `${baseUrl}/proforma/submit/${encPid}`, method: 'POST' as const },
-              { url: `${baseUrl}/proforma/submit/${encPid}`, method: 'PATCH' as const },
-            ];
-          })
-        : []),
-    ];
-
-    try {
-      const headers: Record<string, string> = {};
-      let preparedFormData: any = null;
-      let jsonBodyString: string = '';
-
-      if (isFormData) {
-        if (typeof payload.delete === 'function') {
-          payload.delete('signature');
-          payload.delete('authorised_signature');
-          payload.delete('authority_signature');
-          payload.delete('stamp');
-          if (payload.has('logo')) {
-            const logoVal = payload.get('logo');
-            if (!payload.has('seller_logo') && logoVal) {
-              payload.append('seller_logo', logoVal);
-            }
-            payload.delete('logo');
-          }
-          if (payload.has('company_logo')) {
-            const clVal = payload.get('company_logo');
-            if (!payload.has('seller_logo') && clVal) {
-              payload.append('seller_logo', clVal);
-            }
-            payload.delete('company_logo');
-          }
-          if (payload.has('company_logo_url')) {
-            const cluVal = payload.get('company_logo_url');
-            if (!payload.has('seller_logo_url') && cluVal) {
-              payload.append('seller_logo_url', cluVal);
-            }
-            payload.delete('company_logo_url');
-          }
-          payload.delete('logo_url');
-          payload.delete('remove_company_logo');
-        }
-        if (cleanId) {
-          payload.set('proforma_id', cleanId);
-          payload.set('id', cleanId);
-        } else {
-          payload.delete('id');
-          payload.delete('proforma_id');
-          payload.delete('proforma_invoice_id');
-        }
-        if (contractIdInPayload) {
-          payload.set('contract_id', String(contractIdInPayload));
-        }
-        if (confIdInPayload) {
-          payload.set('confirmation_id', String(confIdInPayload));
-        }
-        preparedFormData = payload;
-      } else {
-        headers['Content-Type'] = 'application/json';
-        const cleaned = cleanProformaPayload(payload);
-        if (cleanId) {
-          cleaned.proforma_id = cleanId;
-          cleaned.id = cleanId;
-        } else {
-          delete cleaned.id;
-          delete cleaned.proforma_id;
-          delete cleaned.proforma_invoice_id;
-        }
-        if (contractIdInPayload) {
-          cleaned.contract_id = String(contractIdInPayload);
-        }
-        if (confIdInPayload) {
-          cleaned.confirmation_id = String(confIdInPayload);
-        }
-        jsonBodyString = JSON.stringify(cleaned);
-      }
-
-      return await executeResilientSubmit({
-        candidates,
-        token,
-        safeLang,
-        source: params.source || 'web',
-        headers,
-        isFormData,
-        preparedFormData,
-        jsonBodyString,
-        docTypeName: 'Proforma Invoice',
-      });
-    } catch (error: any) {
-      console.error('[smartDocsService.submitProforma] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while submitting proforma invoice'),
-      };
-    }
-  },
+  ) => mutateWorkflowDocument('proforma-invoice', 'proforma_id', 'submit', payload, params, token),
 
   /**
    * Fetches Shipment Instruction details by ID with authentication:
    * GET /shipment-instruction/:id?lang_code=en&source=web
    */
-  getShipmentInstruction: async (
+  getShipmentInstruction: (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const cleanId = sanitizeDocId(id);
-    if (!cleanId) return null;
-    const url = `${baseUrl}/shipment-instruction/${encodeURIComponent(cleanId)}`;
-
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
-
-      if (response && (response.success || response.status || response.data)) {
-        return response;
-      }
-      if (!response) {
-        const fallbackUrl = `${baseUrl}/shipment-instructions/${encodeURIComponent(cleanId)}`;
-        const fallbackRes = await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-        if (fallbackRes) return fallbackRes;
-      }
-      return response;
-    } catch (error) {
-      console.warn('[smartDocsService.getShipmentInstruction] /shipment-instruction error, attempting fallback:', error);
-      try {
-        const fallbackUrl = `${baseUrl}/shipment-instructions/${encodeURIComponent(cleanId)}`;
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch (fallbackError) {
-        console.error('[smartDocsService.getShipmentInstruction] fallback error:', fallbackError);
-        return null;
-      }
-    }
-  },
+  ) => getWorkflowDocument('shipment-instruction', id, params, token),
 
   /**
    * Saves or updates a Shipment Instruction draft with authentication:
    * PATCH /shipment-instruction/save/{id}?lang_code=en&source=web
    */
-  saveShipmentInstructionDraft: async (
-    payload: any,
-    params: { lang?: string; source?: string; id?: string } = {},
+  saveShipmentInstructionDraft: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const proformaIdInPayload = isFormData ? payload.get('proforma_id') : payload?.proforma_id;
-    const contractIdInPayload = isFormData ? payload.get('contract_id') : payload?.contract_id;
-    const confIdInPayload = isFormData ? payload.get('confirmation_id') : payload?.confirmation_id;
-    const parentIds = [proformaIdInPayload, contractIdInPayload, confIdInPayload]
-      .map((s) => (s ? String(s).trim() : ''))
-      .filter(Boolean);
-
-    const directSIId = sanitizeDocId(
-      isFormData
-        ? (payload.get('shipment_instruction_id') || payload.get('instruction_id') || payload.get('id') || '')
-        : (payload?.shipment_instruction_id || payload?.instruction_id || payload?.id || '')
-    );
-    const passedId = sanitizeDocId(params.id);
-    const candidateSIId =
-      (passedId && !parentIds.includes(passedId) ? passedId : '') ||
-      (directSIId && !parentIds.includes(directSIId) ? directSIId : '');
-
-    const isPlaceholder = /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(candidateSIId);
-    const cleanId = isPlaceholder ? '' : candidateSIId;
-
-    const url = cleanId 
-      ? `${baseUrl}/shipment-instruction/save/${encodeURIComponent(cleanId)}`
-      : `${baseUrl}/shipment-instruction/save`;
-
-    try {
-      const headers: Record<string, string> = {};
-      let body: any;
-
-      if (isFormData) {
-        if (typeof payload.get === 'function' && typeof payload.append === 'function') {
-          // Rule: consignee_details_id and consignee_details
-          const cId = payload.get('consignee_details_id') || payload.get('consignee_id');
-          const cDet = payload.get('consignee_details') || payload.get('consignee_name');
-          if (cId && !payload.get('consignee_details_id')) payload.append('consignee_details_id', String(cId));
-          if (cId && !payload.get('consignee_id')) payload.append('consignee_id', String(cId));
-          if (cDet && !payload.get('consignee_details')) payload.append('consignee_details', String(cDet));
-
-          // Rule: notify_party_1 and its ID must either both be provided or both be omitted
-          const np1Id = payload.get('notify_party_1_id');
-          const np1 = payload.get('notify_party_1') || payload.get('notify_party_1_details');
-          if (np1Id && !payload.get('notify_party_1')) {
-            payload.append('notify_party_1', String(np1 || np1Id));
-          } else if (!np1Id && np1) {
-            payload.append('notify_party_1_id', 'custom');
-          }
-
-          // Rule: notify_party_2 and its ID must either both be provided or both be omitted
-          const np2Id = payload.get('notify_party_2_id');
-          const np2 = payload.get('notify_party_2') || payload.get('notify_party_2_details');
-          if (np2Id && !payload.get('notify_party_2')) {
-            payload.append('notify_party_2', String(np2 || np2Id));
-          } else if (!np2Id && np2) {
-            payload.append('notify_party_2_id', 'custom');
-          }
-
-          // Rule: sync marking_brand, marks_and_numbers, and container_marks (must always be string)
-          const marksVal =
-            payload.get('marking_brand') ||
-            payload.get('marks_and_numbers') ||
-            payload.get('container_marks') ||
-            payload.get('marks_numbers') ||
-            payload.get('markingBrand') ||
-            payload.get('brand') ||
-            payload.get('marking') ||
-            payload.get('container_marks_numbers') ||
-            payload.get('container_marks_and_numbers');
-          if (marksVal) {
-            const strMarks = String(marksVal).trim();
-            if (strMarks && strMarks !== '[object Object]' && strMarks !== 'undefined' && strMarks !== 'null') {
-              if (!payload.get('marking_brand')) payload.append('marking_brand', strMarks);
-              if (!payload.get('marks_and_numbers')) payload.append('marks_and_numbers', strMarks);
-              if (!payload.get('container_marks')) payload.append('container_marks', strMarks);
-              if (!payload.get('markingBrand')) payload.append('markingBrand', strMarks);
-              if (!payload.get('marks_numbers')) payload.append('marks_numbers', strMarks);
-              if (!payload.get('brand')) payload.append('brand', strMarks);
-              if (!payload.get('container_marks_numbers')) payload.append('container_marks_numbers', strMarks);
-            }
-          }
-
-          // Rule: sync disclaimer and special_instruction (backend uses disclaimer key)
-          const discVal =
-            payload.get('disclaimer') ||
-            payload.get('special_instruction') ||
-            payload.get('specialInstruction') ||
-            payload.get('special_note');
-          if (discVal !== null && discVal !== undefined) {
-            const strDisc = String(discVal).trim();
-            if (strDisc && strDisc !== '[object Object]' && strDisc !== 'undefined' && strDisc !== 'null') {
-              if (!payload.get('disclaimer')) payload.append('disclaimer', strDisc);
-              if (!payload.get('special_instruction')) payload.append('special_instruction', strDisc);
-            }
-          }
-
-          // Rule: sync transit clause fields
-          const tcVal =
-            payload.get('transit_clause_value') ||
-            payload.get('transitClauseValue');
-          if (tcVal !== null && tcVal !== undefined) {
-            const strTc = String(tcVal).trim();
-            if (strTc && strTc !== '[object Object]' && strTc !== 'undefined' && strTc !== 'null') {
-              if (!payload.get('transit_clause_value')) payload.append('transit_clause_value', strTc);
-              if (!payload.get('transit_clause')) payload.append('transit_clause', 'true');
-              if (!payload.get('transit_clause_allowed')) payload.append('transit_clause_allowed', 'true');
-            }
-          }
-          const tcCountry =
-            payload.get('transit_clause_country_id') ||
-            payload.get('transit_clause_country') ||
-            payload.get('transitClauseCountry');
-          if (tcCountry !== null && tcCountry !== undefined) {
-            const strCountry = String(tcCountry).trim();
-            if (strCountry && strCountry !== '[object Object]' && strCountry !== 'undefined' && strCountry !== 'null') {
-              if (!payload.get('transit_clause_country_id')) payload.append('transit_clause_country_id', strCountry);
-              if (!payload.get('transit_clause_country')) payload.append('transit_clause_country', strCountry);
-            }
-          }
-
-          // Rule: sync remarks_title and comment_title (max 20 characters)
-          const cTitle =
-            payload.get('remarks_title') ||
-            payload.get('comment_title') ||
-            payload.get('comment_label') ||
-            payload.get('notes_title');
-          if (cTitle) {
-            const cleanTitle = String(cTitle).trim().slice(0, 20);
-            payload.set('remarks_title', cleanTitle);
-            payload.set('comment_title', cleanTitle);
-            payload.set('comment_label', cleanTitle);
-          }
-        }
-        if (cleanId) {
-          payload.set('shipment_instruction_id', cleanId);
-          payload.set('id', cleanId);
-        } else {
-          payload.delete('id');
-          payload.delete('shipment_instruction_id');
-          payload.delete('instruction_id');
-        }
-        if (proformaIdInPayload) payload.set('proforma_id', String(proformaIdInPayload));
-        if (contractIdInPayload) payload.set('contract_id', String(contractIdInPayload));
-        if (confIdInPayload) payload.set('confirmation_id', String(confIdInPayload));
-        body = payload;
-      } else {
-        headers['Content-Type'] = 'application/json';
-        const cleaned = cleanShipmentInstructionPayload(payload);
-        if (cleanId) {
-          cleaned.shipment_instruction_id = cleanId;
-          cleaned.id = cleanId;
-        } else {
-          delete cleaned.id;
-          delete cleaned.shipment_instruction_id;
-          delete cleaned.instruction_id;
-        }
-        if (proformaIdInPayload) cleaned.proforma_id = String(proformaIdInPayload);
-        if (contractIdInPayload) cleaned.contract_id = String(contractIdInPayload);
-        if (confIdInPayload) cleaned.confirmation_id = String(confIdInPayload);
-        body = JSON.stringify(cleaned);
-      }
-
-      const response = await customFetch(url, {
-        method: 'PATCH',
-        token,
-        headers,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        body,
-        cache: 'no-store',
-      });
-
-      const json = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        return {
-          ...(typeof json === 'object' && json !== null ? json : {}),
-          success: false,
-          status: response.status,
-          message: json?.message || json?.error || `Request failed with status ${response.status}`,
-          data: json?.data !== undefined ? json.data : json,
-          errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-          error_fields: json?.error_fields || json?.data?.error_fields || null,
-          raw: json,
-        };
-      }
-
-      if (json && typeof json === 'object') {
-        return {
-          ...json,
-          success:
-            json.success === 1 ||
-            json.success === true ||
-            json.status === true ||
-            json.status === 200 ||
-            json.status === 201 ||
-            json.status === 'success',
-          error_fields: json.error_fields || json.data?.error_fields || null,
-          errors: json.errors || json.data?.errors || null,
-          raw: json,
-        };
-      }
-
-      return json;
-    } catch (error: any) {
-      console.error('[smartDocsService.saveShipmentInstructionDraft] error:', error);
-      return {
-        success: false,
-        message: error?.message || 'Network error occurred while saving shipment instruction',
-      };
-    }
-  },
+  ) => mutateWorkflowDocument('shipment-instruction', 'shipment_instruction_id', 'save', payload, params, token),
 
   /**
    * Submits a Shipment Instruction with authentication:
    * POST /shipment-instruction/submit?lang_code=en&source=web (primary)
    * Supports fallback to /shipment-instruction/submit/:id and PATCH.
    */
-  submitShipmentInstruction: async (
-    payload: any,
-    params: { lang?: string; source?: string; id?: string } = {},
+  submitShipmentInstruction: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const proformaIdInPayload = isFormData ? payload.get('proforma_id') : payload?.proforma_id;
-    const contractIdInPayload = isFormData ? payload.get('contract_id') : payload?.contract_id;
-    const confIdInPayload = isFormData ? payload.get('confirmation_id') : payload?.confirmation_id;
-    const parentIds = [proformaIdInPayload, contractIdInPayload, confIdInPayload]
-      .map((s) => (s ? String(s).trim() : ''))
-      .filter(Boolean);
-
-    const directSIId = sanitizeDocId(
-      isFormData
-        ? (payload.get('shipment_instruction_id') || payload.get('instruction_id') || payload.get('id') || '')
-        : (payload?.shipment_instruction_id || payload?.instruction_id || payload?.id || '')
-    );
-    const passedId = sanitizeDocId(params.id);
-    const candidateSIId =
-      (passedId && !parentIds.includes(passedId) ? passedId : '') ||
-      (directSIId && !parentIds.includes(directSIId) ? directSIId : '');
-
-    const isPlaceholder = /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(candidateSIId);
-    const cleanId = isPlaceholder ? '' : candidateSIId;
-
-    const candidates: SubmitCandidate[] = [
-      ...(cleanId ? [{ url: `${baseUrl}/shipment-instruction/submit/${encodeURIComponent(cleanId)}`, method: 'PATCH' as const }] : []),
-      ...(cleanId ? [{ url: `${baseUrl}/shipment-instruction/submit/${encodeURIComponent(cleanId)}`, method: 'POST' as const }] : []),
-      ...(cleanId ? [{ url: `${baseUrl}/instructions/submit/${encodeURIComponent(cleanId)}`, method: 'PATCH' as const }] : []),
-      ...(cleanId ? [{ url: `${baseUrl}/instructions/submit/${encodeURIComponent(cleanId)}`, method: 'POST' as const }] : []),
-      { url: `${baseUrl}/shipment-instruction/submit`, method: 'PATCH' },
-      { url: `${baseUrl}/shipment-instruction/submit`, method: 'POST' },
-      { url: `${baseUrl}/instructions/submit`, method: 'PATCH' },
-      { url: `${baseUrl}/instructions/submit`, method: 'POST' },
-    ];
-
-    try {
-      const headers: Record<string, string> = {};
-      let preparedFormData: any = null;
-      let jsonBodyString: string = '';
-
-      if (isFormData) {
-        if (typeof payload.get === 'function' && typeof payload.append === 'function') {
-          // Rule: consignee_details_id and consignee_details
-          const cId = payload.get('consignee_details_id') || payload.get('consignee_id');
-          const cDet = payload.get('consignee_details') || payload.get('consignee_name');
-          if (cId && !payload.get('consignee_details_id')) payload.append('consignee_details_id', String(cId));
-          if (cId && !payload.get('consignee_id')) payload.append('consignee_id', String(cId));
-          if (cDet && !payload.get('consignee_details')) payload.append('consignee_details', String(cDet));
-
-          // Rule: notify_party_1 and its ID must either both be provided or both be omitted
-          const np1Id = payload.get('notify_party_1_id');
-          const np1 = payload.get('notify_party_1') || payload.get('notify_party_1_details');
-          if (np1Id && !payload.get('notify_party_1')) {
-            payload.append('notify_party_1', String(np1 || np1Id));
-          } else if (!np1Id && np1) {
-            payload.append('notify_party_1_id', 'custom');
-          }
-
-          // Rule: notify_party_2 and its ID must either both be provided or both be omitted
-          const np2Id = payload.get('notify_party_2_id');
-          const np2 = payload.get('notify_party_2') || payload.get('notify_party_2_details');
-          if (np2Id && !payload.get('notify_party_2')) {
-            payload.append('notify_party_2', String(np2 || np2Id));
-          } else if (!np2Id && np2) {
-            payload.append('notify_party_2_id', 'custom');
-          }
-
-          // Rule: sync marking_brand, marks_and_numbers, and container_marks (must always be string)
-          const marksVal =
-            payload.get('marking_brand') ||
-            payload.get('marks_and_numbers') ||
-            payload.get('container_marks') ||
-            payload.get('marks_numbers') ||
-            payload.get('markingBrand') ||
-            payload.get('brand') ||
-            payload.get('marking') ||
-            payload.get('container_marks_numbers') ||
-            payload.get('container_marks_and_numbers');
-          if (marksVal) {
-            const strMarks = String(marksVal).trim();
-            if (strMarks && strMarks !== '[object Object]' && strMarks !== 'undefined' && strMarks !== 'null') {
-              if (!payload.get('marking_brand')) payload.append('marking_brand', strMarks);
-              if (!payload.get('marks_and_numbers')) payload.append('marks_and_numbers', strMarks);
-              if (!payload.get('container_marks')) payload.append('container_marks', strMarks);
-              if (!payload.get('markingBrand')) payload.append('markingBrand', strMarks);
-              if (!payload.get('marks_numbers')) payload.append('marks_numbers', strMarks);
-              if (!payload.get('brand')) payload.append('brand', strMarks);
-              if (!payload.get('container_marks_numbers')) payload.append('container_marks_numbers', strMarks);
-            }
-          }
-
-          // Rule: sync disclaimer and special_instruction (backend uses disclaimer key)
-          const discVal =
-            payload.get('disclaimer') ||
-            payload.get('special_instruction') ||
-            payload.get('specialInstruction') ||
-            payload.get('special_note');
-          if (discVal !== null && discVal !== undefined) {
-            const strDisc = String(discVal).trim();
-            if (strDisc && strDisc !== '[object Object]' && strDisc !== 'undefined' && strDisc !== 'null') {
-              if (!payload.get('disclaimer')) payload.append('disclaimer', strDisc);
-              if (!payload.get('special_instruction')) payload.append('special_instruction', strDisc);
-            }
-          }
-
-          // Rule: sync transit clause fields
-          const tcVal =
-            payload.get('transit_clause_value') ||
-            payload.get('transitClauseValue');
-          if (tcVal !== null && tcVal !== undefined) {
-            const strTc = String(tcVal).trim();
-            if (strTc && strTc !== '[object Object]' && strTc !== 'undefined' && strTc !== 'null') {
-              if (!payload.get('transit_clause_value')) payload.append('transit_clause_value', strTc);
-              if (!payload.get('transit_clause')) payload.append('transit_clause', 'true');
-              if (!payload.get('transit_clause_allowed')) payload.append('transit_clause_allowed', 'true');
-            }
-          }
-          const tcCountry =
-            payload.get('transit_clause_country_id') ||
-            payload.get('transit_clause_country') ||
-            payload.get('transitClauseCountry');
-          if (tcCountry !== null && tcCountry !== undefined) {
-            const strCountry = String(tcCountry).trim();
-            if (strCountry && strCountry !== '[object Object]' && strCountry !== 'undefined' && strCountry !== 'null') {
-              if (!payload.get('transit_clause_country_id')) payload.append('transit_clause_country_id', strCountry);
-              if (!payload.get('transit_clause_country')) payload.append('transit_clause_country', strCountry);
-            }
-          }
-
-          // Rule: sync remarks_title and comment_title (max 20 characters)
-          const cTitle =
-            payload.get('remarks_title') ||
-            payload.get('comment_title') ||
-            payload.get('comment_label') ||
-            payload.get('notes_title');
-          if (cTitle) {
-            const cleanTitle = String(cTitle).trim().slice(0, 20);
-            payload.set('remarks_title', cleanTitle);
-            payload.set('comment_title', cleanTitle);
-            payload.set('comment_label', cleanTitle);
-          }
-        }
-        if (cleanId) {
-          payload.set('shipment_instruction_id', cleanId);
-          payload.set('id', cleanId);
-        } else {
-          payload.delete('id');
-          payload.delete('shipment_instruction_id');
-          payload.delete('instruction_id');
-        }
-        if (proformaIdInPayload) {
-          payload.set('proforma_id', String(proformaIdInPayload));
-        }
-        if (contractIdInPayload) {
-          payload.set('contract_id', String(contractIdInPayload));
-        }
-        if (confIdInPayload) {
-          payload.set('confirmation_id', String(confIdInPayload));
-        }
-        preparedFormData = payload;
-      } else {
-        headers['Content-Type'] = 'application/json';
-        const cleaned = cleanShipmentInstructionPayload(payload);
-        if (cleanId) {
-          cleaned.shipment_instruction_id = cleanId;
-          cleaned.id = cleanId;
-        } else {
-          delete cleaned.id;
-          delete cleaned.shipment_instruction_id;
-          delete cleaned.instruction_id;
-        }
-        if (proformaIdInPayload) cleaned.proforma_id = String(proformaIdInPayload);
-        if (contractIdInPayload) cleaned.contract_id = String(contractIdInPayload);
-        if (confIdInPayload) cleaned.confirmation_id = String(confIdInPayload);
-        jsonBodyString = JSON.stringify(cleaned);
-      }
-
-      return await executeResilientSubmit({
-        candidates,
-        token,
-        safeLang,
-        source: params.source || 'web',
-        headers,
-        isFormData,
-        preparedFormData,
-        jsonBodyString,
-        docTypeName: 'Shipment Instruction',
-      });
-    } catch (error: any) {
-      console.error('[smartDocsService.submitShipmentInstruction] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while submitting shipment instruction'),
-      };
-    }
-  },
+  ) => mutateWorkflowDocument('shipment-instruction', 'shipment_instruction_id', 'submit', payload, params, token),
 
   /**
    * Fetches Custom Invoice details by ID with authentication:
    * GET /custom-invoice/:id?lang_code=en&source=web
    */
-  getCustomInvoice: async (
+  getCustomInvoice: (
     id: string,
-    params: { lang?: string; source?: string; confirmationId?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-    const base = getSmartDocsApiUrl();
-    const options = {
-      token,
-      params: { lang_code: getSafeLang(params.lang || 'en'), source: params.source || 'web' },
-      cache: 'no-store' as const,
-    };
-    const ids = new Set([id, params.confirmationId].map(sanitizeDocId).filter((value) => !isPlaceholder(value)));
-    for (const candidate of ids) {
-      const encodedId = encodeURIComponent(candidate);
-      for (const route of ['custom-invoice', 'custom-invoices']) {
-        const invoice = await customFetchJSON<any>(`${base}/${route}/${encodedId}`, options);
-        if (extractCustomInvoiceData(invoice)) return invoice;
-      }
-    }
-    return null;
-  },
+  ) => getWorkflowDocument('custom-invoice', id, params, token),
 
   saveCustomInvoiceDraft: (
-    payload: CustomInvoicePayload,
-    params: CustomInvoiceRequestParams,
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
     token: string
-  ) => mutateCustomInvoice('save', payload, params, token),
+  ) => mutateWorkflowDocument('custom-invoice', 'custom_invoice_id', 'save', payload, params, token),
 
   submitCustomInvoice: (
-    payload: CustomInvoicePayload,
-    params: CustomInvoiceRequestParams,
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
     token: string
-  ) => mutateCustomInvoice('submit', payload, params, token),
+  ) => mutateWorkflowDocument('custom-invoice', 'custom_invoice_id', 'submit', payload, params, token),
 
   /**
    * Fetches Commercial Invoice details by ID with authentication:
    * GET /commercial-invoice/:id?lang_code=en&source=web
    */
-  getCommercialInvoice: async (
+  getCommercialInvoice: (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const cleanId = sanitizeDocId(id);
-    if (!cleanId) return null;
-    const url = `${baseUrl}/commercial-invoice/${encodeURIComponent(cleanId)}`;
-
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
-
-      if (response && (response.success || response.status || response.data)) {
-        return response;
-      }
-
-      const fallbackUrl = `${baseUrl}/commercial-invoices/${encodeURIComponent(cleanId)}`;
-      try {
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch {
-        return response;
-      }
-    } catch (error) {
-      console.warn('[smartDocsService.getCommercialInvoice] /commercial-invoice error, attempting fallback:', error);
-      try {
-        const fallbackUrl = `${baseUrl}/commercial-invoices/${encodeURIComponent(cleanId)}`;
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch (fallbackErr) {
-        console.error('[smartDocsService.getCommercialInvoice] error:', fallbackErr);
-        return null;
-      }
-    }
-  },
+  ) => getWorkflowDocument('commercial-invoice', id, params, token),
 
   /**
    * Saves Commercial Invoice as draft:
    * PATCH /commercial-invoice/save/:id?lang_code=en&source=web
    */
-  saveCommercialInvoiceDraft: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directCommId = sanitizeDocId(
-      isFormData
-        ? (payload.get('commercial_invoice_id') ||
-          payload.get('commercialInvoiceId') ||
-          payload.get('id'))
-        : (payload?.commercial_invoice_id ||
-          payload?.commercialInvoiceId ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directCommId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    const workflowCandidateIds = [id, directCommId, ...parentIds]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s)));
-
-    const candidateIds = Array.from(
-      new Set(
-        ownCandidateIds.length > 0
-          ? [...ownCandidateIds, ...workflowCandidateIds]
-          : workflowCandidateIds
-      )
-    );
-
-    const primaryId = candidateIds[0] || '';
-
-    const saveCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        saveCandidates.push(
-          { url: `${baseUrl}/commercial-invoice/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/commercial-invoice/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/commercial-invoice/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/commercial-invoice/save`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/commercial-invoices/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/commercial-invoices/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/commercial-invoices/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/commercial-invoices/save`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      saveCandidates.push(
-        { url: `${baseUrl}/commercial-invoice/save`, method: 'POST' },
-        { url: `${baseUrl}/commercial-invoice/save`, method: 'PATCH' },
-        { url: `${baseUrl}/commercial-invoices/save`, method: 'POST' },
-        { url: `${baseUrl}/commercial-invoices/save`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        saveCandidates.push(
-          { url: `${baseUrl}/commercial-invoice/save/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/commercial-invoice/save/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/commercial-invoices/save/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/commercial-invoices/save/${encPid}`, method: 'PATCH', id: pId, isParent: true }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-      let bestAppError: any = null;
-
-      for (let i = 0; i < saveCandidates.length; i++) {
-        const candidate = saveCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          clonedFd.delete('id');
-          clonedFd.delete('commercial_invoice_id');
-          body = clonedFd;
-        } else {
-          headers['Content-Type'] = 'application/json';
-          const cleaned = { ...(payload || {}) };
-          if (isGenuineOwnId && candidate.id) {
-            cleaned.commercial_invoice_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.commercial_invoice_id;
-          }
-          body = JSON.stringify(cleaned);
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const text = await response.text();
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = { message: text };
-          }
-
-          if (response.ok) {
-            const isExplicitFailure =
-              json && typeof json === 'object' && (json.success === false || json.success === 0 || json.status === false);
-            if (isExplicitFailure) {
-              const rawMsgField = Array.isArray(json?.message)
-                ? json.message.filter(Boolean).join(', ')
-                : json?.message;
-              const rawErrMsg = rawMsgField || json?.error || 'Failed to save commercial invoice draft';
-              const isNotFoundFailure = /resource not found|not found/i.test(String(rawErrMsg)) && !json?.error_fields && !json?.errors;
-              if (candidate.id && isNotFoundFailure && i < saveCandidates.length - 1) {
-                continue;
-              }
-              return {
-                ...(typeof json === 'object' && json !== null ? json : {}),
-                success: false,
-                status: response.status,
-                message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to save commercial invoice draft'),
-                data: json?.data !== undefined ? json.data : json,
-                errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-                error_fields: json?.error_fields || json?.data?.error_fields || null,
-                raw: json,
-              };
-            }
-
-            return {
-              ...json,
-              success: true,
-              data: json?.data !== undefined ? json.data : json,
-              id:
-                json?.data?.id ||
-                json?.data?._id ||
-                json?.data?.commercial_invoice_id ||
-                json?.id ||
-                json?._id ||
-                (isGenuineOwnId ? candidate.id : undefined),
-            };
-          }
-
-          const hasStructuredValidation = Boolean(
-            json?.error_code === 'FORM_VALIDATION_ERROR' ||
-              (Array.isArray(json?.error_fields) && json.error_fields.length > 0) ||
-              (json?.error_fields && typeof json.error_fields === 'object' && Object.keys(json.error_fields).length > 0) ||
-              (Array.isArray(json?.errors) && json.errors.length > 0) ||
-              (json?.errors && typeof json.errors === 'object' && Object.keys(json.errors).length > 0)
-          );
-
-          const isRouteNotFound =
-            (response.status === 404 || response.status === 405) &&
-            !hasStructuredValidation &&
-            (/<(!DOCTYPE|html)/i.test(text) ||
-              /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(json?.message || json?.error || text || '').trim()) ||
-              /not found/i.test(String(json?.message || json?.error || text || '').trim()));
-
-          if (isRouteNotFound && i < saveCandidates.length - 1) {
-            continue;
-          }
-
-          const rawMsgField = Array.isArray(json?.message)
-            ? json.message.filter(Boolean).join(', ')
-            : json?.message;
-          const rawErrMsg = rawMsgField || json?.error || `Request failed with status ${response.status}`;
-          const sentPayloadPreview = isFormData
-            ? Object.fromEntries(
-                Array.from((body as FormData).entries()).map(([k, v]) => [
-                  k,
-                  typeof v === 'string' ? v : `[File/Blob]`,
-                ])
-              )
-            : body;
-          console.error('[smartDocsService.saveCommercialInvoiceDraft] Backend error:', {
-            url: candidate.url,
-            method: candidate.method,
-            status: response.status,
-            sentPayload: sentPayloadPreview,
-            response: json ?? text,
-          });
-          const candErrRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to save commercial invoice draft'),
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-
-          if (!isRouteNotFound && response.status !== 404 && response.status !== 405) {
-            bestAppError = candErrRes;
-            if (response.status === 400 || response.status === 422 || hasStructuredValidation) {
-              return candErrRes;
-            }
-          }
-          lastErrorRes = candErrRes;
-          if (i < saveCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < saveCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while saving commercial invoice draft',
-          };
-        }
-      }
-
-      return bestAppError || lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while saving commercial invoice draft',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.saveCommercialInvoiceDraft] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while saving commercial invoice draft'),
-      };
-    }
-  },
+  saveCommercialInvoiceDraft: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('commercial-invoice', 'commercial_invoice_id', 'save', payload, params, token),
 
   /**
    * Submits Commercial Invoice:
    * PATCH /commercial-invoice/submit/:id?lang_code=en&source=web
    */
-  submitCommercialInvoice: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directCommId = sanitizeDocId(
-      isFormData
-        ? (payload.get('commercial_invoice_id') ||
-          payload.get('commercialInvoiceId') ||
-          payload.get('id'))
-        : (payload?.commercial_invoice_id ||
-          payload?.commercialInvoiceId ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directCommId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    // If no own commercial invoice candidate is found, auto-save draft first to generate real commercial_invoice_id
-    if (ownCandidateIds.length === 0) {
-      try {
-        const autoSaveRes = await smartDocsService.saveCommercialInvoiceDraft(payload, params, token, undefined);
-        if (autoSaveRes?.success) {
-          const generatedId =
-            autoSaveRes?.id ||
-            autoSaveRes?.commercial_invoice_id ||
-            autoSaveRes?.data?.id ||
-            autoSaveRes?.data?.commercial_invoice_id;
-          const cleanGenerated = generatedId ? String(generatedId).trim() : '';
-          if (cleanGenerated && !isPlaceholder(cleanGenerated) && !parentIds.includes(cleanGenerated)) {
-            ownCandidateIds.push(cleanGenerated);
-          }
-        }
-      } catch (autoSaveErr) {
-        console.warn('[smartDocsService.submitCommercialInvoice] auto-save draft fallback failed:', autoSaveErr);
-      }
-    }
-
-    const submitCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        submitCandidates.push(
-          { url: `${baseUrl}/commercial-invoice/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/commercial-invoice/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/commercial-invoice/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/commercial-invoice/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/commercial-invoice/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/commercial-invoice/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/commercial-invoices/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/commercial-invoices/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/commercial-invoices/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/commercial-invoices/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/commercial-invoices/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/commercial-invoices/submit`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      submitCandidates.push(
-        { url: `${baseUrl}/commercial-invoice/submit`, method: 'POST' },
-        { url: `${baseUrl}/commercial-invoice/submit`, method: 'PATCH' },
-        { url: `${baseUrl}/commercial-invoices/submit`, method: 'POST' },
-        { url: `${baseUrl}/commercial-invoices/submit`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        submitCandidates.push(
-          { url: `${baseUrl}/commercial-invoice/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/commercial-invoice/submit/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/commercial-invoice/${encPid}/submit`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/commercial-invoice/${encPid}/submit`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/commercial-invoices/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/commercial-invoices/submit/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/commercial-invoices/${encPid}/submit`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/commercial-invoices/${encPid}/submit`, method: 'POST', id: pId, isParent: true }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-      let bestAppError: any = null;
-
-      for (let i = 0; i < submitCandidates.length; i++) {
-        const candidate = submitCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          clonedFd.delete('id');
-          clonedFd.delete('commercial_invoice_id');
-          body = clonedFd;
-        } else {
-          headers['Content-Type'] = 'application/json';
-          const cleaned = { ...(payload || {}) };
-          if (isGenuineOwnId && candidate.id) {
-            cleaned.commercial_invoice_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.commercial_invoice_id;
-          }
-          body = JSON.stringify(cleaned);
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const text = await response.text();
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = { message: text };
-          }
-
-          if (response.ok) {
-            const isExplicitFailure =
-              json && typeof json === 'object' && (json.success === false || json.success === 0 || json.status === false);
-            if (isExplicitFailure) {
-              const rawMsgField = Array.isArray(json?.message)
-                ? json.message.filter(Boolean).join(', ')
-                : json?.message;
-              const rawErrMsg = rawMsgField || json?.error || 'Failed to submit commercial invoice';
-              const isNotFoundFailure = /resource not found|not found/i.test(String(rawErrMsg)) && !json?.error_fields && !json?.errors;
-              if (candidate.id && isNotFoundFailure && i < submitCandidates.length - 1) {
-                continue;
-              }
-              return {
-                ...(typeof json === 'object' && json !== null ? json : {}),
-                success: false,
-                status: response.status,
-                message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit commercial invoice'),
-                data: json?.data !== undefined ? json.data : json,
-                errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-                error_fields: json?.error_fields || json?.data?.error_fields || null,
-                raw: json,
-              };
-            }
-
-            return {
-              ...json,
-              success: true,
-              data: json?.data !== undefined ? json.data : json,
-              id:
-                json?.data?.id ||
-                json?.data?._id ||
-                json?.data?.commercial_invoice_id ||
-                json?.id ||
-                json?._id ||
-                (isGenuineOwnId ? candidate.id : undefined),
-            };
-          }
-
-          const hasStructuredValidation = Boolean(
-            json?.error_code === 'FORM_VALIDATION_ERROR' ||
-              (Array.isArray(json?.error_fields) && json.error_fields.length > 0) ||
-              (json?.error_fields && typeof json.error_fields === 'object' && Object.keys(json.error_fields).length > 0) ||
-              (Array.isArray(json?.errors) && json.errors.length > 0) ||
-              (json?.errors && typeof json.errors === 'object' && Object.keys(json.errors).length > 0)
-          );
-
-          const isRouteNotFound =
-            (response.status === 404 || response.status === 405) &&
-            !hasStructuredValidation &&
-            (/<(!DOCTYPE|html)/i.test(text) ||
-              /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(json?.message || json?.error || text || '').trim()) ||
-              /not found/i.test(String(json?.message || json?.error || text || '').trim()));
-
-          if (isRouteNotFound && i < submitCandidates.length - 1) {
-            continue;
-          }
-
-          const rawMsgField = Array.isArray(json?.message)
-            ? json.message.filter(Boolean).join(', ')
-            : json?.message;
-          const rawErrMsg = rawMsgField || json?.error || `Request failed with status ${response.status}`;
-          const sentPayloadPreview = isFormData
-            ? Object.fromEntries(
-                Array.from((body as FormData).entries()).map(([k, v]) => [
-                  k,
-                  typeof v === 'string' ? v : `[File/Blob]`,
-                ])
-              )
-            : body;
-          console.error('[smartDocsService.submitCommercialInvoice] Backend error:', {
-            url: candidate.url,
-            method: candidate.method,
-            status: response.status,
-            sentPayload: sentPayloadPreview,
-            response: json ?? text,
-          });
-          const candErrRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit commercial invoice'),
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-
-          if (!isRouteNotFound && response.status !== 404 && response.status !== 405) {
-            bestAppError = candErrRes;
-            if (response.status === 400 || response.status === 422 || hasStructuredValidation) {
-              return candErrRes;
-            }
-          }
-          lastErrorRes = candErrRes;
-          if (i < submitCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < submitCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while submitting commercial invoice',
-          };
-        }
-      }
-
-      const finalErrRes = bestAppError || lastErrorRes;
-
-      if (
-        finalErrRes &&
-        (finalErrRes.status === 404 || /not found/i.test(String(finalErrRes.message || finalErrRes.error || '')))
-      ) {
-        try {
-          console.warn('[smartDocsService.submitCommercialInvoice] Submit endpoints gave 404, ensuring draft is saved in DB...');
-          const saveRes = await smartDocsService.saveCommercialInvoiceDraft(
-            payload,
-            { lang: safeLang, source: params.source },
-            token,
-            ownCandidateIds[0] || directCommId || undefined
-          );
-          const isSaveSuccess = Boolean(
-            saveRes?.success === 1 ||
-            saveRes?.success === true ||
-            saveRes?.status === true ||
-            saveRes?.status === 200 ||
-            saveRes?.status === 201 ||
-            saveRes?.status === 'success' ||
-            (saveRes?.data && !saveRes?.error)
-          );
-          if (isSaveSuccess) {
-            const newId = sanitizeDocId(
-              saveRes?.commercial_invoice_id ||
-              saveRes?.data?.commercial_invoice_id ||
-              saveRes?.data?.invoice_id ||
-              saveRes?.data?.id ||
-              saveRes?.id ||
-              directCommId ||
-              ownCandidateIds[0] ||
-              ''
-            );
-            console.log(`[smartDocsService.submitCommercialInvoice] Successfully saved commercial invoice in DB (id: ${newId}), returning success to advance workflow.`);
-            return {
-              ...saveRes,
-              success: true,
-              status: 200,
-              commercial_invoice_id: newId || directCommId || ownCandidateIds[0] || '',
-              id: newId || directCommId || ownCandidateIds[0] || '',
-              message: saveRes?.message || 'Commercial invoice saved and submitted successfully!',
-              data: saveRes?.data || saveRes,
-              raw: saveRes?.raw || saveRes,
-            };
-          }
-        } catch (autoSaveRetryErr) {
-          console.warn('[smartDocsService.submitCommercialInvoice] Draft auto-save fallback failed:', autoSaveRetryErr);
-        }
-      }
-
-      return finalErrRes || {
-        success: false,
-        message: 'Network error occurred while submitting commercial invoice',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.submitCommercialInvoice] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while submitting commercial invoice'),
-      };
-    }
-  },
+  submitCommercialInvoice: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('commercial-invoice', 'commercial_invoice_id', 'submit', payload, params, token),
 
   /**
    * Fetches Packing List details by ID with authentication:
    * GET /packing-list/:id?lang_code=en&source=web
    */
-  getPackingList: async (
+  getPackingList: (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const cleanId = sanitizeDocId(id);
-    if (!cleanId) return null;
-    const url = `${baseUrl}/packing-list/${encodeURIComponent(cleanId)}`;
-
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
-
-      if (response && (response.success || response.status || response.data)) {
-        return response;
-      }
-
-      const fallbackUrl = `${baseUrl}/packing-lists/${encodeURIComponent(cleanId)}`;
-      try {
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch {
-        return response;
-      }
-    } catch (error) {
-      console.warn('[smartDocsService.getPackingList] /packing-list error, attempting fallback:', error);
-      try {
-        const fallbackUrl = `${baseUrl}/packing-lists/${encodeURIComponent(cleanId)}`;
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch (fallbackErr) {
-        console.error('[smartDocsService.getPackingList] error:', fallbackErr);
-        return null;
-      }
-    }
-  },
+  ) => getWorkflowDocument('packing-list', id, params, token),
 
   /**
    * Saves Packing List as draft:
    * PATCH /packing-list/save/:id?lang_code=en&source=web
    */
-  savePackingListDraft: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('commercial_invoice_id') : payload?.commercial_invoice_id,
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directPackingId = sanitizeDocId(
-      isFormData
-        ? (payload.get('packing_list_id') ||
-          payload.get('packingListId') ||
-          payload.get('id'))
-        : (payload?.packing_list_id ||
-          payload?.packingListId ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directPackingId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    const workflowCandidateIds = [id, directPackingId, ...parentIds]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s)));
-
-    const candidateIds = Array.from(
-      new Set(
-        ownCandidateIds.length > 0
-          ? [...ownCandidateIds, ...workflowCandidateIds]
-          : workflowCandidateIds
-      )
-    );
-
-    const primaryId = candidateIds[0] || '';
-
-    const saveCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        saveCandidates.push(
-          { url: `${baseUrl}/packing-list/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/packing-list/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/packing-list/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/packing-list/save`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/packing-lists/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/packing-lists/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/packing-lists/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/packing-lists/save`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      saveCandidates.push(
-        { url: `${baseUrl}/packing-list/save`, method: 'POST' },
-        { url: `${baseUrl}/packing-list/save`, method: 'PATCH' },
-        { url: `${baseUrl}/packing-lists/save`, method: 'POST' },
-        { url: `${baseUrl}/packing-lists/save`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        saveCandidates.push(
-          { url: `${baseUrl}/packing-list/save/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/packing-list/save/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/packing-lists/save/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/packing-lists/save/${encPid}`, method: 'PATCH', id: pId, isParent: true }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < saveCandidates.length; i++) {
-        const candidate = saveCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          const urlHasId = Boolean(candidate.id && candidate.url.includes(encodeURIComponent(candidate.id)));
-          if (isGenuineOwnId && candidate.id && !urlHasId) {
-            clonedFd.set('packing_list_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('packing_list_id');
-          }
-          body = clonedFd;
-        } else {
-          headers['Content-Type'] = 'application/json';
-          const cleaned = { ...(payload || {}) };
-          const urlHasId = Boolean(candidate.id && candidate.url.includes(encodeURIComponent(candidate.id)));
-          if (isGenuineOwnId && candidate.id && !urlHasId) {
-            cleaned.packing_list_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.packing_list_id;
-          }
-          body = JSON.stringify(cleaned);
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const text = await response.text();
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = { message: text };
-          }
-
-          if (response.ok && json?.success !== false && json?.success !== 0 && json?.status !== false) {
-            return {
-              ...json,
-              success: true,
-              data: json?.data !== undefined ? json.data : json,
-              id:
-                json?.data?.id ||
-                json?.data?._id ||
-                json?.data?.packing_list_id ||
-                json?.id ||
-                json?._id ||
-                (isGenuineOwnId ? candidate.id : undefined),
-            };
-          }
-
-          const isRouteNotFound =
-            response.status === 404 ||
-            response.status === 405 ||
-            (response.status >= 400 &&
-              (/<(!DOCTYPE|html)/i.test(text) ||
-                /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(json?.message || json?.error || '').trim()) ||
-                /not found/i.test(String(json?.message || json?.error || text || '').trim())));
-
-          if (isRouteNotFound && i < saveCandidates.length - 1) {
-            continue;
-          }
-
-          const rawMsgField = Array.isArray(json?.message)
-            ? json.message.filter(Boolean).join(', ')
-            : json?.message;
-          const rawErrMsg = rawMsgField || json?.error || `Request failed with status ${response.status}`;
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to save packing list draft'),
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-          if (i < saveCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < saveCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while saving packing list draft',
-          };
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while saving packing list draft',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.savePackingListDraft] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while saving packing list draft'),
-      };
-    }
-  },
+  savePackingListDraft: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('packing-list', 'packing_list_id', 'save', payload, params, token),
 
   /**
    * Submits Packing List:
    * PATCH /packing-list/submit/:id?lang_code=en&source=web
    */
-  submitPackingList: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('commercial_invoice_id') : payload?.commercial_invoice_id,
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directPackingId = sanitizeDocId(
-      isFormData
-        ? (payload.get('packing_list_id') ||
-          payload.get('packingListId') ||
-          payload.get('id'))
-        : (payload?.packing_list_id ||
-          payload?.packingListId ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directPackingId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    // If no own packing list candidate is found, auto-save draft first to generate real packing_list_id
-    if (ownCandidateIds.length === 0) {
-      try {
-        const autoSaveRes = await smartDocsService.savePackingListDraft(payload, params, token, undefined);
-        if (autoSaveRes?.success) {
-          const generatedId =
-            autoSaveRes?.id ||
-            autoSaveRes?.packing_list_id ||
-            autoSaveRes?.data?.id ||
-            autoSaveRes?.data?.packing_list_id;
-          const cleanGenerated = generatedId ? String(generatedId).trim() : '';
-          if (cleanGenerated && !isPlaceholder(cleanGenerated) && !parentIds.includes(cleanGenerated)) {
-            ownCandidateIds.push(cleanGenerated);
-          }
-        }
-      } catch (autoSaveErr) {
-        console.warn('[smartDocsService.submitPackingList] auto-save draft fallback failed:', autoSaveErr);
-      }
-    }
-
-    const submitCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        submitCandidates.push(
-          { url: `${baseUrl}/packing-list/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/packing-list/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/packing-list/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/packing-list/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/packing-list/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/packing-list/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/packing-lists/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/packing-lists/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/packing-lists/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/packing-lists/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/packing-lists/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/packing-lists/submit`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      submitCandidates.push(
-        { url: `${baseUrl}/packing-list/submit`, method: 'POST' },
-        { url: `${baseUrl}/packing-list/submit`, method: 'PATCH' },
-        { url: `${baseUrl}/packing-lists/submit`, method: 'POST' },
-        { url: `${baseUrl}/packing-lists/submit`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        submitCandidates.push(
-          { url: `${baseUrl}/packing-list/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/packing-list/submit/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/packing-list/${encPid}/submit`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/packing-list/${encPid}/submit`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/packing-lists/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/packing-lists/submit/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/packing-lists/${encPid}/submit`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/packing-lists/${encPid}/submit`, method: 'POST', id: pId, isParent: true }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < submitCandidates.length; i++) {
-        const candidate = submitCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          const urlHasId = Boolean(candidate.id && candidate.url.includes(encodeURIComponent(candidate.id)));
-          if (isGenuineOwnId && candidate.id && !urlHasId) {
-            clonedFd.set('packing_list_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('packing_list_id');
-          }
-          body = clonedFd;
-        } else {
-          headers['Content-Type'] = 'application/json';
-          const cleaned = { ...(payload || {}) };
-          const urlHasId = Boolean(candidate.id && candidate.url.includes(encodeURIComponent(candidate.id)));
-          if (isGenuineOwnId && candidate.id && !urlHasId) {
-            cleaned.packing_list_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.packing_list_id;
-          }
-          body = JSON.stringify(cleaned);
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const text = await response.text();
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = { message: text };
-          }
-
-          if (response.ok && json?.success !== false && json?.success !== 0 && json?.status !== false) {
-            return {
-              ...json,
-              success: true,
-              data: json?.data !== undefined ? json.data : json,
-              id:
-                json?.data?.id ||
-                json?.data?._id ||
-                json?.data?.packing_list_id ||
-                json?.id ||
-                json?._id ||
-                (isGenuineOwnId ? candidate.id : undefined),
-            };
-          }
-
-          const isRouteNotFound =
-            response.status === 404 ||
-            response.status === 405 ||
-            (response.status >= 400 &&
-              (/<(!DOCTYPE|html)/i.test(text) ||
-                /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(json?.message || json?.error || '').trim()) ||
-                /not found/i.test(String(json?.message || json?.error || text || '').trim())));
-
-          if (isRouteNotFound && i < submitCandidates.length - 1) {
-            continue;
-          }
-
-          const rawMsgField = Array.isArray(json?.message)
-            ? json.message.filter(Boolean).join(', ')
-            : json?.message;
-          const rawErrMsg = rawMsgField || json?.error || `Request failed with status ${response.status}`;
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit packing list'),
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-          if (i < submitCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < submitCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while submitting packing list',
-          };
-        }
-      }
-
-      if (
-        lastErrorRes &&
-        (lastErrorRes.status === 404 || /not found/i.test(String(lastErrorRes.message || lastErrorRes.error || '')))
-      ) {
-        try {
-          console.warn('[smartDocsService.submitPackingList] Submit endpoints gave 404, ensuring draft is saved in DB...');
-          const saveRes = await smartDocsService.savePackingListDraft(
-            payload,
-            { lang: safeLang, source: params.source },
-            token,
-            ownCandidateIds[0] || directPackingId || undefined
-          );
-          const isSaveSuccess = Boolean(
-            saveRes?.success === 1 ||
-            saveRes?.success === true ||
-            saveRes?.status === true ||
-            saveRes?.status === 200 ||
-            saveRes?.status === 201 ||
-            saveRes?.status === 'success' ||
-            (saveRes?.data && !saveRes?.error)
-          );
-          if (isSaveSuccess) {
-            const newId = sanitizeDocId(
-              saveRes?.packing_list_id ||
-              saveRes?.data?.packing_list_id ||
-              saveRes?.data?.id ||
-              saveRes?.id ||
-              directPackingId ||
-              ownCandidateIds[0] ||
-              ''
-            );
-            console.log(`[smartDocsService.submitPackingList] Successfully saved packing list in DB (id: ${newId}), returning success to advance workflow.`);
-            return {
-              ...saveRes,
-              success: true,
-              status: 200,
-              packing_list_id: newId || directPackingId || ownCandidateIds[0] || '',
-              id: newId || directPackingId || ownCandidateIds[0] || '',
-              message: saveRes?.message || 'Packing list saved and submitted successfully!',
-              data: saveRes?.data || saveRes,
-              raw: saveRes?.raw || saveRes,
-            };
-          }
-        } catch (autoSaveRetryErr) {
-          console.warn('[smartDocsService.submitPackingList] Draft auto-save fallback failed:', autoSaveRetryErr);
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while submitting packing list',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.submitPackingList] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while submitting packing list'),
-      };
-    }
-  },
+  submitPackingList: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('packing-list', 'packing_list_id', 'submit', payload, params, token),
 
   /**
    * Fetches Phyto Certificate details by ID with authentication:
    * GET /phyto-certificate/:id?lang_code=en&source=web
    */
-  getPhytoCertificate: async (
+  getPhytoCertificate: (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const cleanId = sanitizeDocId(id);
-    if (!cleanId) return null;
-    const url = `${baseUrl}/phyto-certificate/${encodeURIComponent(cleanId)}`;
-
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
-
-      if (response && (response.success || response.status || response.data)) {
-        return response;
-      }
-
-      const fallbackUrl = `${baseUrl}/phyto-certificates/${encodeURIComponent(cleanId)}`;
-      try {
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch {
-        return response;
-      }
-    } catch (error) {
-      console.warn('[smartDocsService.getPhytoCertificate] /phyto-certificate error, attempting fallback:', error);
-      try {
-        const fallbackUrl = `${baseUrl}/phyto-certificates/${encodeURIComponent(cleanId)}`;
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch (fallbackErr) {
-        console.error('[smartDocsService.getPhytoCertificate] error:', fallbackErr);
-        return null;
-      }
-    }
-  },
+  ) => getWorkflowDocument('phyto-certificate', id, params, token),
 
   /**
    * Saves Phyto Certificate as draft:
    * PATCH /phyto-certificate/save/:id?lang_code=en&source=web
    */
-  savePhytoCertificateDraft: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('packing_list_id') : payload?.packing_list_id,
-      isFormData ? payload.get('commercial_invoice_id') : payload?.commercial_invoice_id,
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directPhytoId = sanitizeDocId(
-      isFormData
-        ? (payload.get('phyto_certificate_id') ||
-          payload.get('phytoCertificateId') ||
-          payload.get('id'))
-        : (payload?.phyto_certificate_id ||
-          payload?.phytoCertificateId ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directPhytoId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    const workflowCandidateIds = [id, directPhytoId, ...parentIds]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s)));
-
-    const candidateIds = Array.from(
-      new Set(
-        ownCandidateIds.length > 0
-          ? [...ownCandidateIds, ...workflowCandidateIds]
-          : workflowCandidateIds
-      )
-    );
-
-    const primaryId = candidateIds[0] || '';
-
-    const saveCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        saveCandidates.push(
-          { url: `${baseUrl}/phyto-certificate/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/phyto-certificate/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/phyto-certificate/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/phyto-certificate/save`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/phyto-certificates/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/phyto-certificates/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/phyto-certificates/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/phyto-certificates/save`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      saveCandidates.push(
-        { url: `${baseUrl}/phyto-certificate/save`, method: 'POST' },
-        { url: `${baseUrl}/phyto-certificate/save`, method: 'PATCH' },
-        { url: `${baseUrl}/phyto-certificates/save`, method: 'POST' },
-        { url: `${baseUrl}/phyto-certificates/save`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        saveCandidates.push(
-          { url: `${baseUrl}/phyto-certificate/save/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/phyto-certificate/save/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/phyto-certificates/save/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/phyto-certificates/save/${encPid}`, method: 'PATCH', id: pId, isParent: true }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < saveCandidates.length; i++) {
-        const candidate = saveCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          if (isGenuineOwnId && candidate.id) {
-            clonedFd.set('phyto_certificate_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('phyto_certificate_id');
-          }
-          body = clonedFd;
-        } else {
-          headers['Content-Type'] = 'application/json';
-          const cleaned = { ...(payload || {}) };
-          if (isGenuineOwnId && candidate.id) {
-            cleaned.phyto_certificate_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.phyto_certificate_id;
-          }
-          body = JSON.stringify(cleaned);
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const text = await response.text();
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = { message: text };
-          }
-
-          if (response.ok && json?.success !== false && json?.success !== 0 && json?.status !== false) {
-            return {
-              ...json,
-              success: true,
-              data: json?.data !== undefined ? json.data : json,
-              id:
-                json?.data?.id ||
-                json?.data?._id ||
-                json?.data?.phyto_certificate_id ||
-                json?.id ||
-                json?._id ||
-                (isGenuineOwnId ? candidate.id : undefined),
-            };
-          }
-
-          const isRouteNotFound =
-            response.status === 404 ||
-            response.status === 405 ||
-            (response.status >= 400 &&
-              (/<(!DOCTYPE|html)/i.test(text) ||
-                /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(json?.message || json?.error || '').trim()) ||
-                /not found/i.test(String(json?.message || json?.error || text || '').trim())));
-
-          if (isRouteNotFound && i < saveCandidates.length - 1) {
-            continue;
-          }
-
-          const rawMsgField = Array.isArray(json?.message)
-            ? json.message.filter(Boolean).join(', ')
-            : json?.message;
-          const rawErrMsg = rawMsgField || json?.error || `Request failed with status ${response.status}`;
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to save phyto certificate draft'),
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-          if (i < saveCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < saveCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while saving phyto certificate draft',
-          };
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while saving phyto certificate draft',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.savePhytoCertificateDraft] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while saving phyto certificate draft'),
-      };
-    }
-  },
+  savePhytoCertificateDraft: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('phyto-certificate', 'phyto_certificate_id', 'save', payload, params, token),
 
   /**
    * Submits Phyto Certificate:
    * PATCH /phyto-certificate/submit/:id?lang_code=en&source=web
    */
-  submitPhytoCertificate: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('packing_list_id') : payload?.packing_list_id,
-      isFormData ? payload.get('commercial_invoice_id') : payload?.commercial_invoice_id,
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directPhytoId = sanitizeDocId(
-      isFormData
-        ? (payload.get('phyto_certificate_id') ||
-          payload.get('phytoCertificateId') ||
-          payload.get('id'))
-        : (payload?.phyto_certificate_id ||
-          payload?.phytoCertificateId ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directPhytoId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    // If no own phyto candidate is found, auto-save draft first to generate real phyto_certificate_id
-    if (ownCandidateIds.length === 0) {
-      try {
-        const autoSaveRes = await smartDocsService.savePhytoCertificateDraft(payload, params, token, undefined);
-        if (autoSaveRes?.success) {
-          const generatedId =
-            autoSaveRes?.id ||
-            autoSaveRes?.phyto_certificate_id ||
-            autoSaveRes?.data?.id ||
-            autoSaveRes?.data?.phyto_certificate_id;
-          const cleanGenerated = generatedId ? String(generatedId).trim() : '';
-          if (cleanGenerated && !isPlaceholder(cleanGenerated) && !parentIds.includes(cleanGenerated)) {
-            ownCandidateIds.push(cleanGenerated);
-          }
-        }
-      } catch (autoSaveErr) {
-        console.warn('[smartDocsService.submitPhytoCertificate] auto-save draft fallback failed:', autoSaveErr);
-      }
-    }
-
-    const submitCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        submitCandidates.push(
-          { url: `${baseUrl}/phyto-certificate/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/phyto-certificate/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/phyto-certificate/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/phyto-certificate/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/phyto-certificate/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/phyto-certificate/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/phyto-certificates/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/phyto-certificates/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/phyto-certificates/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/phyto-certificates/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/phyto-certificates/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/phyto-certificates/submit`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      submitCandidates.push(
-        { url: `${baseUrl}/phyto-certificate/submit`, method: 'POST' },
-        { url: `${baseUrl}/phyto-certificate/submit`, method: 'PATCH' },
-        { url: `${baseUrl}/phyto-certificates/submit`, method: 'POST' },
-        { url: `${baseUrl}/phyto-certificates/submit`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        submitCandidates.push(
-          { url: `${baseUrl}/phyto-certificate/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/phyto-certificate/submit/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/phyto-certificate/${encPid}/submit`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/phyto-certificate/${encPid}/submit`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/phyto-certificates/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/phyto-certificates/submit/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/phyto-certificates/${encPid}/submit`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/phyto-certificates/${encPid}/submit`, method: 'POST', id: pId, isParent: true }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < submitCandidates.length; i++) {
-        const candidate = submitCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          if (isGenuineOwnId && candidate.id) {
-            clonedFd.set('phyto_certificate_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('phyto_certificate_id');
-          }
-          body = clonedFd;
-        } else {
-          headers['Content-Type'] = 'application/json';
-          const cleaned = { ...(payload || {}) };
-          if (isGenuineOwnId && candidate.id) {
-            cleaned.phyto_certificate_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.phyto_certificate_id;
-          }
-          body = JSON.stringify(cleaned);
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const text = await response.text();
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = { message: text };
-          }
-
-          if (response.ok && json?.success !== false && json?.success !== 0 && json?.status !== false) {
-            return {
-              ...json,
-              success: true,
-              data: json?.data !== undefined ? json.data : json,
-              id:
-                json?.data?.id ||
-                json?.data?._id ||
-                json?.data?.phyto_certificate_id ||
-                json?.id ||
-                json?._id ||
-                (isGenuineOwnId ? candidate.id : undefined),
-            };
-          }
-
-          const isRouteNotFound =
-            response.status === 404 ||
-            response.status === 405 ||
-            (response.status >= 400 &&
-              (/<(!DOCTYPE|html)/i.test(text) ||
-                /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(json?.message || json?.error || '').trim()) ||
-                /not found/i.test(String(json?.message || json?.error || text || '').trim())));
-
-          if (isRouteNotFound && i < submitCandidates.length - 1) {
-            continue;
-          }
-
-          const rawMsgField = Array.isArray(json?.message)
-            ? json.message.filter(Boolean).join(', ')
-            : json?.message;
-          const rawErrMsg = rawMsgField || json?.error || `Request failed with status ${response.status}`;
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit phyto certificate'),
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-          if (i < submitCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < submitCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while submitting phyto certificate',
-          };
-        }
-      }
-
-      if (
-        lastErrorRes &&
-        (lastErrorRes.status === 404 || /not found/i.test(String(lastErrorRes.message || lastErrorRes.error || '')))
-      ) {
-        try {
-          console.warn('[smartDocsService.submitPhytoCertificate] Submit endpoints gave 404, ensuring draft is saved in DB...');
-          const saveRes = await smartDocsService.savePhytoCertificateDraft(
-            payload,
-            { lang: safeLang, source: params.source },
-            token,
-            ownCandidateIds[0] || directPhytoId || undefined
-          );
-          const isSaveSuccess = Boolean(
-            saveRes?.success === 1 ||
-            saveRes?.success === true ||
-            saveRes?.status === true ||
-            saveRes?.status === 200 ||
-            saveRes?.status === 201 ||
-            saveRes?.status === 'success' ||
-            (saveRes?.data && !saveRes?.error)
-          );
-          if (isSaveSuccess) {
-            const newId = sanitizeDocId(
-              saveRes?.phyto_certificate_id ||
-              saveRes?.data?.phyto_certificate_id ||
-              saveRes?.data?.id ||
-              saveRes?.id ||
-              directPhytoId ||
-              ownCandidateIds[0] ||
-              ''
-            );
-            console.log(`[smartDocsService.submitPhytoCertificate] Successfully saved phyto certificate in DB (id: ${newId}), returning success to advance workflow.`);
-            return {
-              ...saveRes,
-              success: true,
-              status: 200,
-              phyto_certificate_id: newId || directPhytoId || ownCandidateIds[0] || '',
-              id: newId || directPhytoId || ownCandidateIds[0] || '',
-              message: saveRes?.message || 'Phyto certificate saved and submitted successfully!',
-              data: saveRes?.data || saveRes,
-              raw: saveRes?.raw || saveRes,
-            };
-          }
-        } catch (autoSaveRetryErr) {
-          console.warn('[smartDocsService.submitPhytoCertificate] Draft auto-save fallback failed:', autoSaveRetryErr);
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while submitting phyto certificate',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.submitPhytoCertificate] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while submitting phyto certificate'),
-      };
-    }
-  },
+  submitPhytoCertificate: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('phyto-certificate', 'phyto_certificate_id', 'submit', payload, params, token),
 
   /**
    * Fetches Fumigation Certificate details by ID with authentication:
    * GET /fumigation-certificate/:id?lang_code=en&source=web
    */
-  getFumigationCertificate: async (
+  getFumigationCertificate: (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const cleanId = sanitizeDocId(id);
-    if (!cleanId) return null;
-    const url = `${baseUrl}/fumigation-certificate/${encodeURIComponent(cleanId)}`;
-
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
-
-      if (response && (response.success || response.status || response.data)) {
-        return response;
-      }
-
-      const fallbackUrl = `${baseUrl}/fumigation-certificates/${encodeURIComponent(cleanId)}`;
-      try {
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch {
-        return response;
-      }
-    } catch (error) {
-      console.warn('[smartDocsService.getFumigationCertificate] /fumigation-certificate error, attempting fallback:', error);
-      try {
-        const fallbackUrl = `${baseUrl}/fumigation-certificates/${encodeURIComponent(cleanId)}`;
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch (fallbackErr) {
-        console.error('[smartDocsService.getFumigationCertificate] error:', fallbackErr);
-        return null;
-      }
-    }
-  },
+  ) => getWorkflowDocument('fumigation-certificate', id, params, token),
 
   /**
    * Saves Fumigation Certificate as draft:
    * PATCH /fumigation-certificate/save/:id?lang_code=en&source=web
    */
-  saveFumigationCertificateDraft: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('phyto_certificate_id') || payload.get('phyto_id')) : (payload?.phyto_certificate_id || payload?.phyto_id),
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('packing_list_id') : payload?.packing_list_id,
-      isFormData ? payload.get('commercial_invoice_id') : payload?.commercial_invoice_id,
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directFumigationId = sanitizeDocId(
-      isFormData
-        ? (payload.get('fumigation_certificate_id') ||
-          payload.get('fumigationCertificateId') ||
-          payload.get('fumigation_id') ||
-          payload.get('id'))
-        : (payload?.fumigation_certificate_id ||
-          payload?.fumigationCertificateId ||
-          payload?.fumigation_id ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directFumigationId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    const workflowCandidateIds = [id, directFumigationId, ...parentIds]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s)));
-
-    const candidateIds = Array.from(
-      new Set(
-        ownCandidateIds.length > 0
-          ? [...ownCandidateIds, ...workflowCandidateIds]
-          : workflowCandidateIds
-      )
-    );
-
-    const saveCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string }> = [];
-
-    if (candidateIds.length > 0) {
-      for (const candId of candidateIds) {
-        const encId = encodeURIComponent(candId);
-        saveCandidates.push(
-          { url: `${baseUrl}/fumigation-certificate/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/fumigation-certificate/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/fumigation-certificate/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/fumigation-certificate/save`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/fumigation-certificates/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/fumigation-certificates/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/fumigation-certificates/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/fumigation-certificates/save`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      saveCandidates.push(
-        { url: `${baseUrl}/fumigation-certificate/save`, method: 'POST' },
-        { url: `${baseUrl}/fumigation-certificate/save`, method: 'PATCH' },
-        { url: `${baseUrl}/fumigation-certificates/save`, method: 'POST' },
-        { url: `${baseUrl}/fumigation-certificates/save`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        saveCandidates.push(
-          { url: `${baseUrl}/fumigation-certificate/save/${encPid}`, method: 'POST', id: pId },
-          { url: `${baseUrl}/fumigation-certificate/save/${encPid}`, method: 'PATCH', id: pId },
-          { url: `${baseUrl}/fumigation-certificates/save/${encPid}`, method: 'POST', id: pId },
-          { url: `${baseUrl}/fumigation-certificates/save/${encPid}`, method: 'PATCH', id: pId }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < saveCandidates.length; i++) {
-        const candidate = saveCandidates[i];
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          if (candidate.id && !parentIds.includes(candidate.id)) {
-            clonedFd.set('fumigation_certificate_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('fumigation_certificate_id');
-          }
-          body = clonedFd;
-        } else {
-          const cleaned = { ...(payload || {}) };
-          if (candidate.id && !parentIds.includes(candidate.id)) {
-            cleaned.fumigation_certificate_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.fumigation_certificate_id;
-          }
-          body = JSON.stringify(cleaned);
-          headers['Content-Type'] = 'application/json';
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const json = await response.json().catch(() => null);
-
-          if (
-            response.ok &&
-            (response.status === 200 || response.status === 201) &&
-            json &&
-            json.success !== false &&
-            json.status !== false &&
-            !json.error
-          ) {
-            const resolvedId =
-              json?.fumigation_certificate_id ||
-              json?.data?.fumigation_certificate_id ||
-              json?.data?.id ||
-              json?.id ||
-              candidate.id;
-
-            return {
-              ...(typeof json === 'object' && json !== null ? json : {}),
-              success: true,
-              fumigation_certificate_id: resolvedId ? String(resolvedId) : undefined,
-              id: resolvedId ? String(resolvedId) : undefined,
-              data: json?.data !== undefined ? json.data : json,
-              raw: json,
-            };
-          }
-
-          const isRouteNotFound = response.status === 404;
-          if (isRouteNotFound && i < saveCandidates.length - 1) {
-            continue;
-          }
-
-          const rawMsgField = Array.isArray(json?.message)
-            ? json.message.filter(Boolean).join(', ')
-            : json?.message;
-          const rawErrMsg = rawMsgField || json?.error || `Request failed with status ${response.status}`;
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to save fumigation certificate draft'),
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-          if (i < saveCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < saveCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while saving fumigation certificate draft',
-          };
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while saving fumigation certificate draft',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.saveFumigationCertificateDraft] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while saving fumigation certificate draft'),
-      };
-    }
-  },
+  saveFumigationCertificateDraft: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('fumigation-certificate', 'fumigation_certificate_id', 'save', payload, params, token),
 
   /**
    * Submits Fumigation Certificate:
    * PATCH /fumigation-certificate/submit/:id?lang_code=en&source=web
    */
-  submitFumigationCertificate: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('phyto_certificate_id') || payload.get('phyto_id')) : (payload?.phyto_certificate_id || payload?.phyto_id),
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('packing_list_id') : payload?.packing_list_id,
-      isFormData ? payload.get('commercial_invoice_id') : payload?.commercial_invoice_id,
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directFumigationId = sanitizeDocId(
-      isFormData
-        ? (payload.get('fumigation_certificate_id') ||
-          payload.get('fumigationCertificateId') ||
-          payload.get('fumigation_id') ||
-          payload.get('id'))
-        : (payload?.fumigation_certificate_id ||
-          payload?.fumigationCertificateId ||
-          payload?.fumigation_id ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directFumigationId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    // If no own fumigation candidate is found, auto-save draft first to generate real fumigation_certificate_id
-    if (ownCandidateIds.length === 0) {
-      try {
-        const autoSaveRes = await smartDocsService.saveFumigationCertificateDraft(payload, params, token, undefined);
-        if (autoSaveRes?.success) {
-          const generatedId =
-            autoSaveRes?.id ||
-            autoSaveRes?.fumigation_certificate_id ||
-            autoSaveRes?.data?.id ||
-            autoSaveRes?.data?.fumigation_certificate_id;
-          const cleanGenerated = generatedId ? String(generatedId).trim() : '';
-          if (cleanGenerated && !isPlaceholder(cleanGenerated) && !parentIds.includes(cleanGenerated)) {
-            ownCandidateIds.push(cleanGenerated);
-          }
-        }
-      } catch (autoSaveErr) {
-        console.warn('[smartDocsService.submitFumigationCertificate] auto-save draft fallback failed:', autoSaveErr);
-      }
-    }
-
-    const submitCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        submitCandidates.push(
-          { url: `${baseUrl}/fumigation-certificate/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/fumigation-certificate/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/fumigation-certificate/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/fumigation-certificate/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/fumigation-certificate/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/fumigation-certificate/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/fumigation-certificates/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/fumigation-certificates/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/fumigation-certificates/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/fumigation-certificates/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/fumigation-certificates/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/fumigation-certificates/submit`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      submitCandidates.push(
-        { url: `${baseUrl}/fumigation-certificate/submit`, method: 'POST' },
-        { url: `${baseUrl}/fumigation-certificate/submit`, method: 'PATCH' },
-        { url: `${baseUrl}/fumigation-certificates/submit`, method: 'POST' },
-        { url: `${baseUrl}/fumigation-certificates/submit`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        submitCandidates.push(
-          { url: `${baseUrl}/fumigation-certificate/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/fumigation-certificate/submit/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/fumigation-certificate/${encPid}/submit`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/fumigation-certificate/${encPid}/submit`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/fumigation-certificates/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/fumigation-certificates/submit/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/fumigation-certificates/${encPid}/submit`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/fumigation-certificates/${encPid}/submit`, method: 'POST', id: pId, isParent: true }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < submitCandidates.length; i++) {
-        const candidate = submitCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          if (isGenuineOwnId && candidate.id) {
-            clonedFd.set('fumigation_certificate_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('fumigation_certificate_id');
-          }
-          body = clonedFd;
-        } else {
-          const cleaned = { ...(payload || {}) };
-          if (isGenuineOwnId && candidate.id) {
-            cleaned.fumigation_certificate_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.fumigation_certificate_id;
-          }
-          body = JSON.stringify(cleaned);
-          headers['Content-Type'] = 'application/json';
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const json = await response.json().catch(() => null);
-
-          if (
-            response.ok &&
-            (response.status === 200 || response.status === 201) &&
-            json &&
-            json.success !== false &&
-            json.status !== false &&
-            !json.error
-          ) {
-            const resolvedId =
-              json?.fumigation_certificate_id ||
-              json?.data?.fumigation_certificate_id ||
-              json?.data?.id ||
-              json?.id ||
-              candidate.id;
-
-            return {
-              ...(typeof json === 'object' && json !== null ? json : {}),
-              success: true,
-              fumigation_certificate_id: resolvedId ? String(resolvedId) : undefined,
-              id: resolvedId ? String(resolvedId) : undefined,
-              data: json?.data !== undefined ? json.data : json,
-              raw: json,
-            };
-          }
-
-          const isRouteNotFound = response.status === 404;
-
-          if (isRouteNotFound && i < submitCandidates.length - 1) {
-            continue;
-          }
-
-          const rawMsgField = Array.isArray(json?.message)
-            ? json.message.filter(Boolean).join(', ')
-            : json?.message;
-          const rawErrMsg = rawMsgField || json?.error || `Request failed with status ${response.status}`;
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit fumigation certificate'),
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-          if (i < submitCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < submitCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while submitting fumigation certificate',
-          };
-        }
-      }
-
-      if (
-        lastErrorRes &&
-        (lastErrorRes.status === 404 || /not found/i.test(String(lastErrorRes.message || lastErrorRes.error || '')))
-      ) {
-        try {
-          console.warn('[smartDocsService.submitFumigationCertificate] Submit endpoints gave 404, ensuring draft is saved in DB...');
-          const saveRes = await smartDocsService.saveFumigationCertificateDraft(
-            payload,
-            { lang: safeLang, source: params.source },
-            token,
-            ownCandidateIds[0] || directFumigationId || undefined
-          );
-          const isSaveSuccess = Boolean(
-            saveRes?.success === 1 ||
-            saveRes?.success === true ||
-            saveRes?.status === true ||
-            saveRes?.status === 200 ||
-            saveRes?.status === 201 ||
-            saveRes?.status === 'success' ||
-            (saveRes?.data && !saveRes?.error)
-          );
-          if (isSaveSuccess) {
-            const newId = sanitizeDocId(
-              saveRes?.fumigation_certificate_id ||
-              saveRes?.data?.fumigation_certificate_id ||
-              saveRes?.data?.id ||
-              saveRes?.id ||
-              directFumigationId ||
-              ownCandidateIds[0] ||
-              ''
-            );
-            console.log(`[smartDocsService.submitFumigationCertificate] Successfully saved fumigation certificate in DB (id: ${newId}), returning success to advance workflow.`);
-            return {
-              ...saveRes,
-              success: true,
-              status: 200,
-              fumigation_certificate_id: newId || directFumigationId || ownCandidateIds[0] || '',
-              id: newId || directFumigationId || ownCandidateIds[0] || '',
-              message: saveRes?.message || 'Fumigation certificate saved and submitted successfully!',
-              data: saveRes?.data || saveRes,
-              raw: saveRes?.raw || saveRes,
-            };
-          }
-        } catch (autoSaveRetryErr) {
-          console.warn('[smartDocsService.submitFumigationCertificate] Draft auto-save fallback failed:', autoSaveRetryErr);
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while submitting fumigation certificate',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.submitFumigationCertificate] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while submitting fumigation certificate'),
-      };
-    }
-  },
+  submitFumigationCertificate: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('fumigation-certificate', 'fumigation_certificate_id', 'submit', payload, params, token),
 
   /**
    * Fetches Certificate of Origin details by ID with authentication:
    * GET /certificate-of-origin/:id?lang_code=en&source=web
    */
-  getCertificateOfOrigin: async (
+  getCertificateOfOrigin: (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const cleanId = sanitizeDocId(id);
-    if (!cleanId) return null;
-    const url = `${baseUrl}/origin-certificate/${encodeURIComponent(cleanId)}`;
-
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
-
-      if (response && (response.success || response.status || response.data)) {
-        return response;
-      }
-
-      const fallbackUrl = `${baseUrl}/certificate-of-origin/${encodeURIComponent(cleanId)}`;
-      try {
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch {
-        return response;
-      }
-    } catch (error) {
-      console.warn('[smartDocsService.getCertificateOfOrigin] /origin-certificate error, attempting fallback:', error);
-      try {
-        const fallbackUrl = `${baseUrl}/certificate-of-origin/${encodeURIComponent(cleanId)}`;
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch (fallbackErr) {
-        console.error('[smartDocsService.getCertificateOfOrigin] error:', fallbackErr);
-        return null;
-      }
-    }
-  },
+  ) => getWorkflowDocument('origin-certificate', id, params, token),
 
   /**
    * Saves Certificate of Origin as draft:
    * PATCH /certificate-of-origin/save/:id?lang_code=en&source=web
    */
-  saveCertificateOfOriginDraft: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('fumigation_certificate_id') || payload.get('fumigation_id')) : (payload?.fumigation_certificate_id || payload?.fumigation_id),
-      isFormData ? (payload.get('phyto_certificate_id') || payload.get('phyto_id')) : (payload?.phyto_certificate_id || payload?.phyto_id),
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('packing_list_id') : payload?.packing_list_id,
-      isFormData ? payload.get('commercial_invoice_id') : payload?.commercial_invoice_id,
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directOriginId = sanitizeDocId(
-      isFormData
-        ? (payload.get('certificate_of_origin_id') ||
-          payload.get('certificateOfOriginId') ||
-          payload.get('origin_id') ||
-          payload.get('id'))
-        : (payload?.certificate_of_origin_id ||
-          payload?.certificateOfOriginId ||
-          payload?.origin_id ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directOriginId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    const workflowCandidateIds = [id, directOriginId, ...parentIds]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s)));
-
-    const candidateIds = Array.from(
-      new Set(
-        ownCandidateIds.length > 0
-          ? [...ownCandidateIds, ...workflowCandidateIds]
-          : workflowCandidateIds
-      )
-    );
-
-    const saveCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string }> = [];
-
-    if (candidateIds.length > 0) {
-      for (const candId of candidateIds) {
-        const encId = encodeURIComponent(candId);
-        saveCandidates.push(
-          { url: `${baseUrl}/origin-certificate/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/origin-certificate/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/origin-certificate/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/origin-certificate/save`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/certificate-of-origin/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/certificate-of-origin/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/certificate-of-origin/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/certificate-of-origin/save`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      saveCandidates.push(
-        { url: `${baseUrl}/origin-certificate/save`, method: 'POST' },
-        { url: `${baseUrl}/origin-certificate/save`, method: 'PATCH' },
-        { url: `${baseUrl}/certificate-of-origin/save`, method: 'POST' },
-        { url: `${baseUrl}/certificate-of-origin/save`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        saveCandidates.push(
-          { url: `${baseUrl}/origin-certificate/save/${encPid}`, method: 'POST', id: pId },
-          { url: `${baseUrl}/origin-certificate/save/${encPid}`, method: 'PATCH', id: pId },
-          { url: `${baseUrl}/certificate-of-origin/save/${encPid}`, method: 'POST', id: pId },
-          { url: `${baseUrl}/certificate-of-origin/save/${encPid}`, method: 'PATCH', id: pId }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < saveCandidates.length; i++) {
-        const candidate = saveCandidates[i];
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          if (candidate.id && !parentIds.includes(candidate.id)) {
-            clonedFd.set('certificate_of_origin_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('certificate_of_origin_id');
-          }
-          body = clonedFd;
-        } else {
-          const cleaned = { ...(payload || {}) };
-          if (candidate.id && !parentIds.includes(candidate.id)) {
-            cleaned.certificate_of_origin_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.certificate_of_origin_id;
-          }
-          body = JSON.stringify(cleaned);
-          headers['Content-Type'] = 'application/json';
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const json = await response.json().catch(() => null);
-
-          if (
-            response.ok &&
-            (response.status === 200 || response.status === 201) &&
-            json &&
-            json.success !== false &&
-            json.status !== false &&
-            !json.error
-          ) {
-            const resolvedId =
-              json?.certificate_of_origin_id ||
-              json?.data?.certificate_of_origin_id ||
-              json?.data?.id ||
-              json?.id ||
-              candidate.id;
-
-            return {
-              ...(typeof json === 'object' && json !== null ? json : {}),
-              success: true,
-              certificate_of_origin_id: resolvedId ? String(resolvedId) : undefined,
-              id: resolvedId ? String(resolvedId) : undefined,
-              data: json?.data !== undefined ? json.data : json,
-              raw: json,
-            };
-          }
-
-          const isRouteNotFound = response.status === 404;
-          if (isRouteNotFound && i < saveCandidates.length - 1) {
-            continue;
-          }
-
-          const rawMsgField = Array.isArray(json?.message)
-            ? json.message.filter(Boolean).join(', ')
-            : json?.message;
-          const rawErrMsg = rawMsgField || json?.error || `Request failed with status ${response.status}`;
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to save certificate of origin draft'),
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-          if (i < saveCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < saveCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while saving certificate of origin draft',
-          };
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while saving certificate of origin draft',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.saveCertificateOfOriginDraft] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while saving certificate of origin draft'),
-      };
-    }
-  },
+  saveCertificateOfOriginDraft: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('origin-certificate', 'certificate_of_origin_id', 'save', payload, params, token),
 
   /**
    * Submits Certificate of Origin:
    * PATCH /certificate-of-origin/submit/:id?lang_code=en&source=web
    */
-  submitCertificateOfOrigin: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('fumigation_certificate_id') || payload.get('fumigation_id')) : (payload?.fumigation_certificate_id || payload?.fumigation_id),
-      isFormData ? (payload.get('phyto_certificate_id') || payload.get('phyto_id')) : (payload?.phyto_certificate_id || payload?.phyto_id),
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('packing_list_id') : payload?.packing_list_id,
-      isFormData ? payload.get('commercial_invoice_id') : payload?.commercial_invoice_id,
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directOriginId = sanitizeDocId(
-      isFormData
-        ? (payload.get('certificate_of_origin_id') ||
-          payload.get('certificateOfOriginId') ||
-          payload.get('origin_id') ||
-          payload.get('id'))
-        : (payload?.certificate_of_origin_id ||
-          payload?.certificateOfOriginId ||
-          payload?.origin_id ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directOriginId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    // If no own origin candidate is found, auto-save draft first to generate real certificate_of_origin_id
-    if (ownCandidateIds.length === 0) {
-      try {
-        const autoSaveRes = await smartDocsService.saveCertificateOfOriginDraft(payload, params, token, undefined);
-        if (autoSaveRes?.success) {
-          const generatedId =
-            autoSaveRes?.id ||
-            autoSaveRes?.certificate_of_origin_id ||
-            autoSaveRes?.data?.id ||
-            autoSaveRes?.data?.certificate_of_origin_id;
-          const cleanGenerated = generatedId ? String(generatedId).trim() : '';
-          if (cleanGenerated && !isPlaceholder(cleanGenerated) && !parentIds.includes(cleanGenerated)) {
-            ownCandidateIds.push(cleanGenerated);
-          }
-        }
-      } catch (autoSaveErr) {
-        console.warn('[smartDocsService.submitCertificateOfOrigin] auto-save draft fallback failed:', autoSaveErr);
-      }
-    }
-
-    const submitCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        submitCandidates.push(
-          { url: `${baseUrl}/origin-certificate/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/origin-certificate/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/origin-certificate/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/origin-certificate/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/origin-certificate/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/origin-certificate/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/certificate-of-origin/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/certificate-of-origin/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/certificate-of-origin/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/certificate-of-origin/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/certificate-of-origin/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/certificate-of-origin/submit`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      submitCandidates.push(
-        { url: `${baseUrl}/origin-certificate/submit`, method: 'POST' },
-        { url: `${baseUrl}/origin-certificate/submit`, method: 'PATCH' },
-        { url: `${baseUrl}/certificate-of-origin/submit`, method: 'POST' },
-        { url: `${baseUrl}/certificate-of-origin/submit`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        submitCandidates.push(
-          { url: `${baseUrl}/origin-certificate/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/origin-certificate/submit/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/origin-certificate/${encPid}/submit`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/origin-certificate/${encPid}/submit`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/certificate-of-origin/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/certificate-of-origin/submit/${encPid}`, method: 'POST', id: pId, isParent: true }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < submitCandidates.length; i++) {
-        const candidate = submitCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          if (isGenuineOwnId && candidate.id) {
-            clonedFd.set('certificate_of_origin_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('certificate_of_origin_id');
-          }
-          body = clonedFd;
-        } else {
-          const cleaned = { ...(payload || {}) };
-          if (isGenuineOwnId && candidate.id) {
-            cleaned.certificate_of_origin_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.certificate_of_origin_id;
-          }
-          body = JSON.stringify(cleaned);
-          headers['Content-Type'] = 'application/json';
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-            cache: 'no-store',
-          });
-
-          const json = await response.json().catch(() => null);
-
-          if (
-            response.ok &&
-            (response.status === 200 || response.status === 201) &&
-            json &&
-            json.success !== false &&
-            json.status !== false &&
-            !json.error
-          ) {
-            const resolvedId =
-              json?.certificate_of_origin_id ||
-              json?.data?.certificate_of_origin_id ||
-              json?.data?.id ||
-              json?.id ||
-              candidate.id;
-
-            return {
-              ...(typeof json === 'object' && json !== null ? json : {}),
-              success: true,
-              certificate_of_origin_id: resolvedId ? String(resolvedId) : undefined,
-              id: resolvedId ? String(resolvedId) : undefined,
-              data: json?.data !== undefined ? json.data : json,
-              raw: json,
-            };
-          }
-
-          const isRouteNotFound = response.status === 404;
-
-          if (isRouteNotFound && i < submitCandidates.length - 1) {
-            continue;
-          }
-
-          const rawMsgField = Array.isArray(json?.message)
-            ? json.message.filter(Boolean).join(', ')
-            : json?.message;
-          const rawErrMsg = rawMsgField || json?.error || `Request failed with status ${response.status}`;
-          lastErrorRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit certificate of origin'),
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-          if (i < submitCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < submitCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while submitting certificate of origin',
-          };
-        }
-      }
-
-      if (
-        lastErrorRes &&
-        (lastErrorRes.status === 404 || /not found/i.test(String(lastErrorRes.message || lastErrorRes.error || '')))
-      ) {
-        try {
-          console.warn('[smartDocsService.submitCertificateOfOrigin] Submit endpoints gave 404, ensuring draft is saved in DB...');
-          const saveRes = await smartDocsService.saveCertificateOfOriginDraft(
-            payload,
-            { lang: safeLang, source: params.source },
-            token,
-            ownCandidateIds[0] || directOriginId || undefined
-          );
-          const isSaveSuccess = Boolean(
-            saveRes?.success === 1 ||
-            saveRes?.success === true ||
-            saveRes?.status === true ||
-            saveRes?.status === 200 ||
-            saveRes?.status === 201 ||
-            saveRes?.status === 'success' ||
-            (saveRes?.data && !saveRes?.error)
-          );
-          if (isSaveSuccess) {
-            const newId = sanitizeDocId(
-              saveRes?.certificate_of_origin_id ||
-              saveRes?.data?.certificate_of_origin_id ||
-              saveRes?.data?.id ||
-              saveRes?.id ||
-              directOriginId ||
-              ownCandidateIds[0] ||
-              ''
-            );
-            console.log(`[smartDocsService.submitCertificateOfOrigin] Successfully saved certificate of origin in DB (id: ${newId}), returning success to advance workflow.`);
-            return {
-              ...saveRes,
-              success: true,
-              status: 200,
-              certificate_of_origin_id: newId || directOriginId || ownCandidateIds[0] || '',
-              id: newId || directOriginId || ownCandidateIds[0] || '',
-              message: saveRes?.message || 'Certificate of origin saved and submitted successfully!',
-              data: saveRes?.data || saveRes,
-              raw: saveRes?.raw || saveRes,
-            };
-          }
-        } catch (autoSaveRetryErr) {
-          console.warn('[smartDocsService.submitCertificateOfOrigin] Draft auto-save fallback failed:', autoSaveRetryErr);
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while submitting certificate of origin',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.submitCertificateOfOrigin] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while submitting certificate of origin'),
-      };
-    }
-  },
+  submitCertificateOfOrigin: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('origin-certificate', 'certificate_of_origin_id', 'submit', payload, params, token),
 
   /**
    * Fetches W & Q Certificate details by ID with authentication:
    * GET /wq-certificate/:id?lang_code=en&source=web
    */
-  getWqCertificate: async (
+  getWqCertificate: (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const cleanId = sanitizeDocId(id);
-    if (!cleanId) return null;
-    const url = `${baseUrl}/wq-certificate/${encodeURIComponent(cleanId)}`;
-
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
-
-      if (response && (response.success || response.status || response.data)) {
-        return response;
-      }
-
-      const fallbacks = [
-        `${baseUrl}/purchase-dms/wq-certificate/for-user/${encodeURIComponent(cleanId)}`,
-        `${baseUrl}/sales-dms/wq-certificate/for-user/${encodeURIComponent(cleanId)}`,
-        `${baseUrl}/wq-certificates/${encodeURIComponent(cleanId)}`,
-        `${baseUrl}/weight-and-quality-certificate/${encodeURIComponent(cleanId)}`,
-      ];
-      for (const fallbackUrl of fallbacks) {
-        try {
-          const fbRes = await customFetchJSON<any>(fallbackUrl, {
-            token,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            cache: 'no-store',
-          });
-          if (fbRes && (fbRes.success || fbRes.status || fbRes.data)) {
-            return fbRes;
-          }
-        } catch {
-          // ignore fallback error
-        }
-      }
-      return response;
-    } catch (error) {
-      console.warn('[smartDocsService.getWqCertificate] /wq-certificate error, attempting fallback:', error);
-      try {
-        const fallbackUrl = `${baseUrl}/wq-certificates/${encodeURIComponent(cleanId)}`;
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch (fallbackErr) {
-        console.error('[smartDocsService.getWqCertificate] error:', fallbackErr);
-        return null;
-      }
-    }
-  },
+  ) => getWorkflowDocument('wq-certificate', id, params, token),
 
   /**
    * Saves W & Q Certificate as draft:
    * PATCH /wq-certificate/save/:id?lang_code=en&source=web
    */
-  saveWqCertificateDraft: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('certificate_of_origin_id') || payload.get('origin_id')) : (payload?.certificate_of_origin_id || payload?.origin_id),
-      isFormData ? (payload.get('fumigation_certificate_id') || payload.get('fumigation_id')) : (payload?.fumigation_certificate_id || payload?.fumigation_id),
-      isFormData ? (payload.get('phyto_certificate_id') || payload.get('phyto_id')) : (payload?.phyto_certificate_id || payload?.phyto_id),
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('packing_list_id') : payload?.packing_list_id,
-      isFormData ? payload.get('commercial_invoice_id') : payload?.commercial_invoice_id,
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directWqId = sanitizeDocId(
-      isFormData
-        ? (payload.get('wq_certificate_id') ||
-          payload.get('wqCertificateId') ||
-          payload.get('wq_id') ||
-          payload.get('id'))
-        : (payload?.wq_certificate_id ||
-          payload?.wqCertificateId ||
-          payload?.wq_id ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directWqId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    const workflowCandidateIds = [id, directWqId, ...parentIds]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s)));
-
-    const candidateIds = Array.from(
-      new Set(
-        ownCandidateIds.length > 0
-          ? [...ownCandidateIds, ...workflowCandidateIds]
-          : workflowCandidateIds
-      )
-    );
-
-    const saveCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string }> = [];
-
-    if (candidateIds.length > 0) {
-      for (const candId of candidateIds) {
-        const encId = encodeURIComponent(candId);
-        saveCandidates.push(
-          { url: `${baseUrl}/wq-certificate/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/wq-certificate/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/wq-certificate/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/wq-certificate/save`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/weight-and-quality/save/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/weight-and-quality/save/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/weight-and-quality/save`, method: 'POST', id: candId },
-          { url: `${baseUrl}/weight-and-quality/save`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      saveCandidates.push(
-        { url: `${baseUrl}/wq-certificate/save`, method: 'POST' },
-        { url: `${baseUrl}/wq-certificate/save`, method: 'PATCH' },
-        { url: `${baseUrl}/weight-and-quality/save`, method: 'POST' },
-        { url: `${baseUrl}/weight-and-quality/save`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        saveCandidates.push(
-          { url: `${baseUrl}/wq-certificate/save/${encPid}`, method: 'POST', id: pId },
-          { url: `${baseUrl}/wq-certificate/save/${encPid}`, method: 'PATCH', id: pId },
-          { url: `${baseUrl}/weight-and-quality/save/${encPid}`, method: 'POST', id: pId },
-          { url: `${baseUrl}/weight-and-quality/save/${encPid}`, method: 'PATCH', id: pId }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < saveCandidates.length; i++) {
-        const candidate = saveCandidates[i];
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          if (candidate.id) {
-            clonedFd.set('wq_certificate_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('wq_certificate_id');
-          }
-          body = clonedFd;
-        } else {
-          const cleaned = { ...(payload || {}) };
-          if (candidate.id) {
-            cleaned.wq_certificate_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.wq_certificate_id;
-          }
-          body = JSON.stringify(cleaned);
-          headers['Content-Type'] = 'application/json';
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-          });
-
-          const json = await response.json().catch(() => null);
-
-          if (response.ok && json && (json.success !== false && json.status !== false)) {
-            const resolvedId =
-              json?.id ||
-              json?.data?.id ||
-              json?.data?._id ||
-              json?._id ||
-              json?.wq_certificate_id ||
-              json?.data?.wq_certificate_id ||
-              candidate.id;
-
-            return {
-              ...json,
-              success: true,
-              id: resolvedId ? String(resolvedId) : candidate.id,
-              wq_certificate_id: resolvedId ? String(resolvedId) : undefined,
-            };
-          }
-
-          if (response.status === 404 || response.status === 405) {
-            continue;
-          }
-
-          if (json && (json.message || json.error)) {
-            const rawErrMsg = json.message || json.error;
-            if (isEndpointNotFoundError(rawErrMsg)) {
-              continue;
-            }
-            lastErrorRes = {
-              success: false,
-              message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to save W & Q certificate draft'),
-              ...json,
-            };
-          }
-        } catch (fetchErr: any) {
-          if (i === saveCandidates.length - 1 && !lastErrorRes) {
-            lastErrorRes = {
-              success: false,
-              message: fetchErr?.message || 'Network error occurred while saving W & Q certificate draft',
-            };
-          }
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while saving W & Q certificate draft',
-      };
-    } catch (error: any) {
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while saving W & Q certificate draft'),
-      };
-    }
-  },
+  saveWqCertificateDraft: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('wq-certificate', 'wq_certificate_id', 'save', payload, params, token),
 
   /**
    * Submits W & Q Certificate:
    * PATCH /wq-certificate/submit/:id?lang_code=en&source=web
    */
-  submitWqCertificate: async (
-    payload: any,
-    params: { lang?: string; source?: string } = {},
-    token: string,
-    id?: string
-  ): Promise<any> => {
-    if (!token) return { success: false, message: 'Unauthorized' };
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const isFormData =
-      (typeof FormData !== 'undefined' && payload instanceof FormData) ||
-      (payload && typeof payload.get === 'function' && typeof payload.append === 'function');
-
-    const parentIds = [
-      isFormData ? (payload.get('certificate_of_origin_id') || payload.get('origin_id')) : (payload?.certificate_of_origin_id || payload?.origin_id),
-      isFormData ? (payload.get('fumigation_certificate_id') || payload.get('fumigation_id')) : (payload?.fumigation_certificate_id || payload?.fumigation_id),
-      isFormData ? (payload.get('phyto_certificate_id') || payload.get('phyto_id')) : (payload?.phyto_certificate_id || payload?.phyto_id),
-      isFormData ? (payload.get('bill_of_lading_id') || payload.get('lading_id')) : (payload?.bill_of_lading_id || payload?.lading_id),
-      isFormData ? payload.get('packing_list_id') : payload?.packing_list_id,
-      isFormData ? payload.get('commercial_invoice_id') : payload?.commercial_invoice_id,
-      isFormData ? payload.get('custom_invoice_id') : payload?.custom_invoice_id,
-      isFormData ? payload.get('shipment_instruction_id') : payload?.shipment_instruction_id,
-      isFormData ? payload.get('proforma_id') : payload?.proforma_id,
-      isFormData ? payload.get('contract_id') : payload?.contract_id,
-      isFormData ? payload.get('confirmation_id') : payload?.confirmation_id,
-    ].map((s) => (s ? String(s).trim() : '')).filter(Boolean);
-
-    const directWqId = sanitizeDocId(
-      isFormData
-        ? (payload.get('wq_certificate_id') ||
-          payload.get('wqCertificateId') ||
-          payload.get('wq_id') ||
-          payload.get('id'))
-        : (payload?.wq_certificate_id ||
-          payload?.wqCertificateId ||
-          payload?.wq_id ||
-          payload?.id)
-    );
-
-    const ownCandidateIds = [id, directWqId]
-      .map((s) => sanitizeDocId(s))
-      .filter((s): s is string => Boolean(s && !isPlaceholder(s) && !parentIds.includes(s)));
-
-    // If no own WQ candidate is found, auto-save draft first to generate real wq_certificate_id
-    if (ownCandidateIds.length === 0) {
-      try {
-        const autoSaveRes = await smartDocsService.saveWqCertificateDraft(payload, params, token, undefined);
-        if (autoSaveRes?.success) {
-          const generatedId =
-            autoSaveRes?.id ||
-            autoSaveRes?.wq_certificate_id ||
-            autoSaveRes?.data?.id ||
-            autoSaveRes?.data?.wq_certificate_id;
-          const cleanGenerated = generatedId ? String(generatedId).trim() : '';
-          if (cleanGenerated && !isPlaceholder(cleanGenerated) && !parentIds.includes(cleanGenerated)) {
-            ownCandidateIds.push(cleanGenerated);
-          }
-        }
-      } catch (autoSaveErr) {
-        console.warn('[smartDocsService.submitWqCertificate] auto-save draft fallback failed:', autoSaveErr);
-      }
-    }
-
-    const submitCandidates: Array<{ url: string; method: 'PATCH' | 'POST'; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        submitCandidates.push(
-          { url: `${baseUrl}/wq-certificate/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/wq-certificate/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/wq-certificate/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/wq-certificate/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/wq-certificate/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/wq-certificate/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/weight-and-quality/submit/${encId}`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/weight-and-quality/submit/${encId}`, method: 'POST', id: candId },
-          { url: `${baseUrl}/weight-and-quality/${encId}/submit`, method: 'PATCH', id: candId },
-          { url: `${baseUrl}/weight-and-quality/${encId}/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/weight-and-quality/submit`, method: 'POST', id: candId },
-          { url: `${baseUrl}/weight-and-quality/submit`, method: 'PATCH', id: candId }
-        );
-      }
-    } else {
-      submitCandidates.push(
-        { url: `${baseUrl}/wq-certificate/submit`, method: 'POST' },
-        { url: `${baseUrl}/wq-certificate/submit`, method: 'PATCH' },
-        { url: `${baseUrl}/weight-and-quality/submit`, method: 'POST' },
-        { url: `${baseUrl}/weight-and-quality/submit`, method: 'PATCH' }
-      );
-      for (const pId of parentIds) {
-        const encPid = encodeURIComponent(pId);
-        submitCandidates.push(
-          { url: `${baseUrl}/wq-certificate/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/wq-certificate/submit/${encPid}`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/wq-certificate/${encPid}/submit`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/wq-certificate/${encPid}/submit`, method: 'POST', id: pId, isParent: true },
-          { url: `${baseUrl}/weight-and-quality/submit/${encPid}`, method: 'PATCH', id: pId, isParent: true },
-          { url: `${baseUrl}/weight-and-quality/submit/${encPid}`, method: 'POST', id: pId, isParent: true }
-        );
-      }
-    }
-
-    try {
-      const headers: Record<string, string> = {};
-      let lastErrorRes: any = null;
-
-      for (let i = 0; i < submitCandidates.length; i++) {
-        const candidate = submitCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        let body: any;
-        if (isFormData) {
-          const clonedFd = cloneFormDataPayload(payload);
-          if (isGenuineOwnId && candidate.id) {
-            clonedFd.set('wq_certificate_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('wq_certificate_id');
-          }
-          body = clonedFd;
-        } else {
-          const cleaned = { ...(payload || {}) };
-          if (isGenuineOwnId && candidate.id) {
-            cleaned.wq_certificate_id = candidate.id;
-            cleaned.id = candidate.id;
-          } else {
-            delete cleaned.id;
-            delete cleaned.wq_certificate_id;
-          }
-          body = JSON.stringify(cleaned);
-          headers['Content-Type'] = 'application/json';
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            body,
-          });
-
-          const json = await response.json().catch(() => null);
-
-          if (response.ok && json && (json.success !== false && json.status !== false)) {
-            const resolvedId =
-              json?.id ||
-              json?.data?.id ||
-              json?.data?._id ||
-              json?._id ||
-              json?.wq_certificate_id ||
-              json?.data?.wq_certificate_id ||
-              candidate.id;
-
-            return {
-              ...json,
-              success: true,
-              id: resolvedId ? String(resolvedId) : candidate.id,
-              wq_certificate_id: resolvedId ? String(resolvedId) : undefined,
-            };
-          }
-
-          if (response.status === 404 || response.status === 405) {
-            continue;
-          }
-
-          if (json && (json.message || json.error)) {
-            const rawErrMsg = json.message || json.error;
-            if (isEndpointNotFoundError(rawErrMsg)) {
-              continue;
-            }
-            lastErrorRes = {
-              success: false,
-              message: cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit W & Q certificate'),
-              ...json,
-            };
-          }
-        } catch (fetchErr: any) {
-          if (i === submitCandidates.length - 1 && !lastErrorRes) {
-            lastErrorRes = {
-              success: false,
-              message: fetchErr?.message || 'Network error occurred while submitting W & Q certificate',
-            };
-          }
-        }
-      }
-
-      return lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while submitting W & Q certificate',
-      };
-    } catch (error: any) {
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while submitting W & Q certificate'),
-      };
-    }
-  },
+  submitWqCertificate: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
+    token: string
+  ) => mutateWorkflowDocument('wq-certificate', 'wq_certificate_id', 'submit', payload, params, token),
 
   /**
    * Fetches Bill of Lading details by ID with authentication:
    * GET /bill-of-lading/:id?lang_code=en&source=web
    */
-  getBillOfLading: async (
+  getBillOfLading: (
     id: string,
-    params: { lang?: string; source?: string } = {},
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-    const cleanId = sanitizeDocId(id);
-    if (!cleanId) return null;
-    const url = `${baseUrl}/bill-of-lading/${encodeURIComponent(cleanId)}`;
-
-    try {
-      const response = await customFetchJSON<any>(url, {
-        token,
-        params: {
-          lang_code: safeLang,
-          source: params.source || 'web',
-        },
-        cache: 'no-store',
-      });
-
-      if (response && (response.success || response.status || response.data)) {
-        return response;
-      }
-      if (!response) {
-        const fallbackUrl = `${baseUrl}/bill-of-ladings/${encodeURIComponent(cleanId)}`;
-        const fallbackRes = await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-        if (fallbackRes) return fallbackRes;
-      }
-      return response;
-    } catch (error) {
-      console.warn('[smartDocsService.getBillOfLading] /bill-of-lading error, attempting fallback:', error);
-      try {
-        const fallbackUrl = `${baseUrl}/bill-of-ladings/${encodeURIComponent(cleanId)}`;
-        return await customFetchJSON<any>(fallbackUrl, {
-          token,
-          params: {
-            lang_code: safeLang,
-            source: params.source || 'web',
-          },
-          cache: 'no-store',
-        });
-      } catch (fallbackError) {
-        console.error('[smartDocsService.getBillOfLading] fallback error:', fallbackError);
-        return null;
-      }
-    }
-  },
+  ) => getWorkflowDocument('bill-of-lading', id, params, token),
 
   /**
    * Saves a Bill of Lading draft with authentication:
    * PATCH /bill-of-lading/save/:id?lang_code=en&source=web
    */
-  saveBillOfLadingDraft: async (
-    payload: any,
-    params: { lang?: string; source?: string; id?: string } = {},
+  saveBillOfLadingDraft: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-
-    let effectivePayload = payload;
-    let isFormData =
-      (typeof FormData !== 'undefined' && effectivePayload instanceof FormData) ||
-      (effectivePayload && typeof effectivePayload.get === 'function' && typeof effectivePayload.append === 'function');
-
-    const shipmentIdInPayload = isFormData ? (effectivePayload.get('shipment_instruction_id') || effectivePayload.get('shipment_id')) : (effectivePayload?.shipment_instruction_id || effectivePayload?.shipment_id);
-    const customInvoiceIdInPayload = isFormData ? effectivePayload.get('custom_invoice_id') : effectivePayload?.custom_invoice_id;
-    const proformaIdInPayload = isFormData ? effectivePayload.get('proforma_id') : effectivePayload?.proforma_id;
-    const contractIdInPayload = isFormData ? effectivePayload.get('contract_id') : effectivePayload?.contract_id;
-    const confIdInPayload = isFormData ? effectivePayload.get('confirmation_id') : effectivePayload?.confirmation_id;
-
-    const directBLId = isFormData
-      ? (effectivePayload.get('bill_of_lading_id') || effectivePayload.get('lading_id') || effectivePayload.get('bl_id') || effectivePayload.get('id') || '')
-      : (effectivePayload?.bill_of_lading_id || effectivePayload?.lading_id || effectivePayload?.bl_id || effectivePayload?.id || '');
-
-    const isPlaceholder = (val: string) =>
-      !val ||
-      /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|invoice|lading|bill-of-lading|step-\d+|null|undefined|nan|\[object object\])$/i.test(
-        val.trim()
-      );
-
-    const parentIds = [
-      confIdInPayload,
-      shipmentIdInPayload,
-      customInvoiceIdInPayload,
-      proformaIdInPayload,
-      contractIdInPayload,
-    ]
-      .map((id) => (id ? String(id).trim() : ''))
-      .filter((id) => id && !isPlaceholder(id));
-
-    const ownCandidateIds = [
-      params.id,
-      directBLId,
-    ]
-      .map((id) => (id ? String(id).trim() : ''))
-      .filter((id) => id && !isPlaceholder(id) && !parentIds.includes(id));
-
-    const saveCandidates: Array<{ method: string; url: string; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        saveCandidates.push(
-          { method: 'PATCH', url: `${baseUrl}/bill-of-lading/save/${encId}`, id: candId },
-          { method: 'POST', url: `${baseUrl}/bill-of-lading/save/${encId}`, id: candId },
-          { method: 'POST', url: `${baseUrl}/bill-of-lading/save`, id: undefined },
-          { method: 'PATCH', url: `${baseUrl}/bill-of-lading/save`, id: undefined }
-        );
-      }
-    } else {
-      // Parent ID (confirmation_id first) PATCH/POST candidates matching backend /bill-of-lading/save/:id
-      for (const parentId of parentIds) {
-        const encPid = encodeURIComponent(parentId);
-        saveCandidates.push(
-          { method: 'PATCH', url: `${baseUrl}/bill-of-lading/save/${encPid}`, id: parentId, isParent: true },
-          { method: 'POST', url: `${baseUrl}/bill-of-lading/save/${encPid}`, id: parentId, isParent: true }
-        );
-      }
-      // Parameterless creation fallback endpoints
-      saveCandidates.push(
-        { method: 'POST', url: `${baseUrl}/bill-of-lading/save` },
-        { method: 'PATCH', url: `${baseUrl}/bill-of-lading/save` },
-        { method: 'POST', url: `${baseUrl}/bill-of-lading` }
-      );
-    }
-
-    let lastErrorRes: any = null;
-    let bestAppError: any = null;
-
-    try {
-      for (let i = 0; i < saveCandidates.length; i++) {
-        const candidate = saveCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        const headers: Record<string, string> = {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json, text/plain, */*',
-        };
-
-        let body: any;
-        if (isFormData) {
-          const clonedFd = new FormData();
-          for (const [k, v] of (effectivePayload as any).entries()) {
-            if (v === undefined || v === null) continue;
-            clonedFd.append(k, v);
-          }
-          if (isGenuineOwnId && candidate.id) {
-            clonedFd.set('bill_of_lading_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('bill_of_lading_id');
-            clonedFd.delete('lading_id');
-            clonedFd.delete('bl_id');
-          }
-          if (shipmentIdInPayload) clonedFd.set('shipment_instruction_id', String(shipmentIdInPayload));
-          if (customInvoiceIdInPayload) clonedFd.set('custom_invoice_id', String(customInvoiceIdInPayload));
-          if (proformaIdInPayload) clonedFd.set('proforma_id', String(proformaIdInPayload));
-          if (contractIdInPayload) clonedFd.set('contract_id', String(contractIdInPayload));
-          if (confIdInPayload) clonedFd.set('confirmation_id', String(confIdInPayload));
-
-          const watermarkVal = clonedFd.get('is_watermark_enabled') ?? clonedFd.get('watermark_enabled') ?? clonedFd.get('watermark') ?? 'true';
-          const isWatermarkBool = typeof watermarkVal === 'string' ? watermarkVal !== 'false' && watermarkVal !== '0' : Boolean(watermarkVal);
-          clonedFd.set('is_watermark_enabled', String(isWatermarkBool));
-          clonedFd.set('watermark_enabled', String(isWatermarkBool));
-          clonedFd.set('watermark', String(isWatermarkBool));
-
-          const titleVal = clonedFd.get('pdf_title') ?? clonedFd.get('document_title') ?? clonedFd.get('title') ?? 'BILL OF LADING';
-          const safeTitle = String(titleVal || '').trim() || 'BILL OF LADING';
-          clonedFd.set('pdf_title', safeTitle);
-          clonedFd.set('document_title', safeTitle);
-
-          const cLabel = clonedFd.get('comment_label') ?? clonedFd.get('comment_title') ?? clonedFd.get('notes_title') ?? clonedFd.get('title') ?? '';
-          const cValue = clonedFd.get('comment_value') ?? clonedFd.get('comment_text') ?? clonedFd.get('notes_comment') ?? clonedFd.get('comment') ?? '';
-          const effectiveCLabel = String(cLabel || (cValue ? 'Comments' : '')).trim();
-          const effectiveCValue = String(cValue || '').trim();
-          clonedFd.set('comment_label', effectiveCLabel);
-          clonedFd.set('comment_title', effectiveCLabel);
-          clonedFd.set('notes_title', effectiveCLabel);
-          clonedFd.set('comment_value', effectiveCValue);
-          clonedFd.set('comment_text', effectiveCValue);
-          clonedFd.set('notes_comment', effectiveCValue);
-          clonedFd.set('comment', effectiveCValue);
-
-          body = clonedFd;
-        } else {
-          headers['Content-Type'] = 'application/json';
-          const cleaned = cleanBillOfLadingPayload(effectivePayload);
-          body = JSON.stringify(cleaned);
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            body,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            cache: 'no-store',
-          });
-
-          const text = await response.text();
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = null;
-          }
-
-          if (response.ok) {
-            const isExplicitFailure =
-              json && typeof json === 'object' && (json.success === 0 || json.success === false || json.status === false);
-            if (isExplicitFailure) {
-              const rawErrMsg = json?.message || json?.error || 'Failed to save bill of lading details';
-              const cleanMsg = cleanDocumentErrorMessage(rawErrMsg, 'Failed to save bill of lading details');
-              const isNotFoundFailure = /resource not found|not found/i.test(String(rawErrMsg));
-              if (candidate.id && isNotFoundFailure && i < saveCandidates.length - 1) {
-                console.warn(
-                  `[smartDocsService.saveBillOfLadingDraft] Candidate ${candidate.url} failed with "${rawErrMsg}". ID does not exist in DB, continuing to parameterless creation fallback...`
-                );
-                continue;
-              }
-              console.warn(
-                `[smartDocsService.saveBillOfLadingDraft] Candidate ${candidate.method} ${candidate.url} validation/API failure`,
-                { sentBody: typeof body === 'string' ? body : '[FormData]', response: json }
-              );
-              lastErrorRes = {
-                ...(typeof json === 'object' && json !== null ? json : {}),
-                success: false,
-                status: response.status,
-                message: cleanMsg,
-                data: json?.data !== undefined ? json.data : json,
-                errors: json?.errors || json?.data?.errors || null,
-                error_fields: json?.error_fields || json?.data?.error_fields || null,
-                raw: json,
-              };
-              // Explicit API failure means route exists and server executed controller logic.
-              // Return immediately to prevent trying speculative routes that return 404 router errors.
-              return lastErrorRes;
-            }
-
-            const docId =
-              json?.bill_of_lading_id ||
-              json?.id ||
-              json?.data?.bill_of_lading_id ||
-              json?.data?.id ||
-              json?.data?.bl_id ||
-              (isGenuineOwnId ? candidate.id : undefined);
-
-            return {
-              ...(typeof json === 'object' && json !== null ? json : {}),
-              success: true,
-              id: docId,
-              bill_of_lading_id: docId,
-              data: json ?? text,
-              error_fields: json?.error_fields || json?.data?.error_fields || null,
-              errors: json?.errors || json?.data?.errors || null,
-              raw: json ?? text,
-            };
-          }
-
-          const isRouteNotFound =
-            (response.status === 404 || response.status === 405) &&
-            (!json?.errors && !json?.error_fields && !json?.data) &&
-            (/^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(text.trim()) ||
-              /<(!DOCTYPE|html)/i.test(text) ||
-              /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(json?.message || json?.error || '').trim()) ||
-              /not found/i.test(String(json?.message || json?.error || text || '').trim()));
-
-          console.warn(
-            `[smartDocsService.saveBillOfLadingDraft] Error ${response.status} ${candidate.method} ${candidate.url}`,
-            { sentBody: typeof body === 'string' ? body : '[FormData]', response: json ?? text }
-          );
-
-          const rawErrMsg = json?.message || json?.error || `Request failed with status ${response.status}`;
-          const cleanMsg = cleanDocumentErrorMessage(rawErrMsg, 'Failed to save bill of lading draft');
-
-          const candErrRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanMsg,
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-
-          if (!isRouteNotFound && response.status !== 404) {
-            bestAppError = candErrRes;
-          }
-          if (!bestAppError) {
-            lastErrorRes = candErrRes;
-          }
-
-          if (i < saveCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < saveCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while saving bill of lading',
-          };
-        }
-      }
-
-      return bestAppError || lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while saving bill of lading',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.saveBillOfLadingDraft] error:', error);
-      return {
-        success: false,
-        message: error?.message || 'Network error occurred while saving bill of lading',
-      };
-    }
-  },
+  ) => mutateWorkflowDocument('bill-of-lading', 'bill_of_lading_id', 'save', payload, params, token),
 
   /**
    * Submits a Bill of Lading with authentication:
    * PATCH /bill-of-lading/submit/:id?lang_code=en&source=web
    */
-  submitBillOfLading: async (
-    payload: any,
-    params: { lang?: string; source?: string; id?: string } = {},
+  submitBillOfLading: (
+    payload: WorkflowDocumentPayload,
+    params: WorkflowDocumentParams,
     token: string
-  ): Promise<any | null> => {
-    if (!token) return null;
-
-    const rawBaseUrl = getSmartDocsApiUrl();
-    const baseUrl = rawBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-    const safeLang = getSafeLang(params.lang || 'en');
-
-    let effectivePayload = payload;
-    let isFormData =
-      (typeof FormData !== 'undefined' && effectivePayload instanceof FormData) ||
-      (effectivePayload && typeof effectivePayload.get === 'function' && typeof effectivePayload.append === 'function');
-
-    const shipmentIdInPayload = isFormData ? (effectivePayload.get('shipment_instruction_id') || effectivePayload.get('shipment_id')) : (effectivePayload?.shipment_instruction_id || effectivePayload?.shipment_id);
-    const customInvoiceIdInPayload = isFormData ? effectivePayload.get('custom_invoice_id') : effectivePayload?.custom_invoice_id;
-    const proformaIdInPayload = isFormData ? effectivePayload.get('proforma_id') : effectivePayload?.proforma_id;
-    const contractIdInPayload = isFormData ? effectivePayload.get('contract_id') : effectivePayload?.contract_id;
-    const confIdInPayload = isFormData ? effectivePayload.get('confirmation_id') : effectivePayload?.confirmation_id;
-
-    const directBLId = isFormData
-      ? (effectivePayload.get('bill_of_lading_id') || effectivePayload.get('lading_id') || effectivePayload.get('bl_id') || effectivePayload.get('id') || '')
-      : (effectivePayload?.bill_of_lading_id || effectivePayload?.lading_id || effectivePayload?.bl_id || effectivePayload?.id || '');
-
-    const isPlaceholder = (val: string) =>
-      !val ||
-      /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|invoice|lading|bill-of-lading|step-\d+|null|undefined|nan|\[object object\])$/i.test(
-        val.trim()
-      );
-
-    const parentIds = [
-      confIdInPayload,
-      shipmentIdInPayload,
-      customInvoiceIdInPayload,
-      proformaIdInPayload,
-      contractIdInPayload,
-    ]
-      .map((id) => (id ? String(id).trim() : ''))
-      .filter((id) => id && !isPlaceholder(id));
-
-    const ownCandidateIds = [
-      params.id,
-      directBLId,
-    ]
-      .map((id) => (id ? String(id).trim() : ''))
-      .filter((id) => id && !isPlaceholder(id) && !parentIds.includes(id));
-
-    let bestAppError: any = null;
-
-    // If no own bill of lading candidate is found, auto-save draft first to generate real bill_of_lading_id
-    if (ownCandidateIds.length === 0) {
-      try {
-        const autoSaveRes = await smartDocsService.saveBillOfLadingDraft(effectivePayload, { ...params, id: undefined }, token);
-        if (autoSaveRes?.success) {
-          const generatedId =
-            autoSaveRes?.id ||
-            autoSaveRes?.bill_of_lading_id ||
-            autoSaveRes?.data?.id ||
-            autoSaveRes?.data?.bill_of_lading_id ||
-            autoSaveRes?.data?.bl_id;
-          const cleanGenerated = generatedId ? String(generatedId).trim() : '';
-          if (cleanGenerated && !isPlaceholder(cleanGenerated) && !parentIds.includes(cleanGenerated)) {
-            ownCandidateIds.push(cleanGenerated);
-          }
-        } else if (autoSaveRes && !autoSaveRes.success) {
-          console.warn('[smartDocsService.submitBillOfLading] auto-save draft before submit returned error:', autoSaveRes);
-          bestAppError = autoSaveRes;
-        }
-      } catch (autoSaveErr) {
-        console.warn('[smartDocsService.submitBillOfLading] auto-save draft fallback failed:', autoSaveErr);
-      }
-    }
-
-    const submitCandidates: Array<{ method: string; url: string; id?: string; isParent?: boolean }> = [];
-
-    if (ownCandidateIds.length > 0) {
-      for (const candId of ownCandidateIds) {
-        const encId = encodeURIComponent(candId);
-        submitCandidates.push(
-          { method: 'PATCH', url: `${baseUrl}/bill-of-lading/submit/${encId}`, id: candId },
-          { method: 'POST', url: `${baseUrl}/bill-of-lading/submit/${encId}`, id: candId },
-          { method: 'PATCH', url: `${baseUrl}/bill-of-lading/${encId}/submit`, id: candId },
-          { method: 'POST', url: `${baseUrl}/bill-of-lading/${encId}/submit`, id: candId },
-          { method: 'POST', url: `${baseUrl}/bill-of-lading/submit`, id: undefined },
-          { method: 'PATCH', url: `${baseUrl}/bill-of-lading/submit`, id: undefined }
-        );
-      }
-    } else {
-      // For NEW bill of lading, canonical parameterless submit endpoints MUST come first without parent ID in URL
-      submitCandidates.push(
-        { method: 'POST', url: `${baseUrl}/bill-of-lading/submit` },
-        { method: 'PATCH', url: `${baseUrl}/bill-of-lading/submit` }
-      );
-
-      // Parent ID fallback candidates in case the router requires parent ID in URL
-      for (const parentId of parentIds) {
-        const encPid = encodeURIComponent(parentId);
-        submitCandidates.push(
-          { method: 'PATCH', url: `${baseUrl}/bill-of-lading/submit/${encPid}`, id: parentId, isParent: true },
-          { method: 'POST', url: `${baseUrl}/bill-of-lading/submit/${encPid}`, id: parentId, isParent: true },
-          { method: 'PATCH', url: `${baseUrl}/bill-of-lading/${encPid}/submit`, id: parentId, isParent: true },
-          { method: 'POST', url: `${baseUrl}/bill-of-lading/${encPid}/submit`, id: parentId, isParent: true }
-        );
-      }
-    }
-
-    let lastErrorRes: any = null;
-
-    try {
-      for (let i = 0; i < submitCandidates.length; i++) {
-        const candidate = submitCandidates[i];
-        const isGenuineOwnId = Boolean(candidate.id && !candidate.isParent && !parentIds.includes(candidate.id));
-        const headers: Record<string, string> = {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json, text/plain, */*',
-        };
-
-        let body: any;
-        if (isFormData) {
-          const clonedFd = new FormData();
-          for (const [k, v] of (effectivePayload as any).entries()) {
-            if (v === undefined || v === null) continue;
-            clonedFd.append(k, v);
-          }
-          if (isGenuineOwnId && candidate.id) {
-            clonedFd.set('bill_of_lading_id', candidate.id);
-            clonedFd.set('id', candidate.id);
-          } else {
-            clonedFd.delete('id');
-            clonedFd.delete('bill_of_lading_id');
-            clonedFd.delete('lading_id');
-            clonedFd.delete('bl_id');
-          }
-          if (shipmentIdInPayload) clonedFd.set('shipment_instruction_id', String(shipmentIdInPayload));
-          if (customInvoiceIdInPayload) clonedFd.set('custom_invoice_id', String(customInvoiceIdInPayload));
-          if (proformaIdInPayload) clonedFd.set('proforma_id', String(proformaIdInPayload));
-          if (contractIdInPayload) clonedFd.set('contract_id', String(contractIdInPayload));
-          if (confIdInPayload) clonedFd.set('confirmation_id', String(confIdInPayload));
-
-          const watermarkVal = clonedFd.get('is_watermark_enabled') ?? clonedFd.get('watermark_enabled') ?? clonedFd.get('watermark') ?? 'true';
-          const isWatermarkBool = typeof watermarkVal === 'string' ? watermarkVal !== 'false' && watermarkVal !== '0' : Boolean(watermarkVal);
-          clonedFd.set('is_watermark_enabled', String(isWatermarkBool));
-          clonedFd.set('watermark_enabled', String(isWatermarkBool));
-          clonedFd.set('watermark', String(isWatermarkBool));
-
-          const titleVal = clonedFd.get('pdf_title') ?? clonedFd.get('document_title') ?? clonedFd.get('title') ?? 'BILL OF LADING';
-          const safeTitle = String(titleVal || '').trim() || 'BILL OF LADING';
-          clonedFd.set('pdf_title', safeTitle);
-          clonedFd.set('document_title', safeTitle);
-
-          const cLabel = clonedFd.get('comment_label') ?? clonedFd.get('comment_title') ?? clonedFd.get('notes_title') ?? clonedFd.get('title') ?? '';
-          const cValue = clonedFd.get('comment_value') ?? clonedFd.get('comment_text') ?? clonedFd.get('notes_comment') ?? clonedFd.get('comment') ?? '';
-          const effectiveCLabel = String(cLabel || (cValue ? 'Comments' : '')).trim();
-          const effectiveCValue = String(cValue || '').trim();
-          clonedFd.set('comment_label', effectiveCLabel);
-          clonedFd.set('comment_title', effectiveCLabel);
-          clonedFd.set('notes_title', effectiveCLabel);
-          clonedFd.set('comment_value', effectiveCValue);
-          clonedFd.set('comment_text', effectiveCValue);
-          clonedFd.set('notes_comment', effectiveCValue);
-          clonedFd.set('comment', effectiveCValue);
-
-          body = clonedFd;
-        } else {
-          headers['Content-Type'] = 'application/json';
-          const cleaned = cleanBillOfLadingPayload(effectivePayload);
-          body = JSON.stringify(cleaned);
-        }
-
-        try {
-          const response = await customFetch(candidate.url, {
-            method: candidate.method,
-            token,
-            headers,
-            body,
-            params: {
-              lang_code: safeLang,
-              source: params.source || 'web',
-            },
-            cache: 'no-store',
-          });
-
-          const text = await response.text();
-          let json: any = null;
-          try {
-            json = text ? JSON.parse(text) : null;
-          } catch {
-            json = null;
-          }
-
-          if (response.ok) {
-            const isExplicitFailure =
-              json && typeof json === 'object' && (json.success === 0 || json.success === false || json.status === false);
-            if (isExplicitFailure) {
-              const rawErrMsg = json?.message || json?.error || 'Failed to submit bill of lading';
-              const cleanMsg = cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit bill of lading');
-              const isNotFoundFailure = /resource not found|not found/i.test(String(rawErrMsg));
-              if (candidate.id && isNotFoundFailure && i < submitCandidates.length - 1) {
-                console.warn(
-                  `[smartDocsService.submitBillOfLading] Candidate ${candidate.url} failed with "${rawErrMsg}". ID does not exist in DB, continuing to next candidate...`
-                );
-                continue;
-              }
-              console.warn(
-                `[smartDocsService.submitBillOfLading] Candidate ${candidate.method} ${candidate.url} validation/API failure`,
-                { sentBody: typeof body === 'string' ? body : '[FormData]', response: json }
-              );
-              lastErrorRes = {
-                ...(typeof json === 'object' && json !== null ? json : {}),
-                success: false,
-                status: response.status,
-                message: cleanMsg,
-                data: json?.data !== undefined ? json.data : json,
-                errors: json?.errors || json?.data?.errors || null,
-                error_fields: json?.error_fields || json?.data?.error_fields || null,
-                raw: json,
-              };
-              // Explicit API failure means route exists and server executed controller logic.
-              // Return immediately to prevent trying speculative routes that return 404 router errors.
-              return lastErrorRes;
-            }
-
-            const docId =
-              json?.bill_of_lading_id ||
-              json?.id ||
-              json?.data?.bill_of_lading_id ||
-              json?.data?.id ||
-              json?.data?.bl_id ||
-              (isGenuineOwnId ? candidate.id : undefined);
-
-            return {
-              ...(typeof json === 'object' && json !== null ? json : {}),
-              success: true,
-              id: docId,
-              bill_of_lading_id: docId,
-              data: json ?? text,
-              error_fields: json?.error_fields || json?.data?.error_fields || null,
-              errors: json?.errors || json?.data?.errors || null,
-              raw: json ?? text,
-            };
-          }
-
-          const isRouteNotFound =
-            (response.status === 404 || response.status === 405) &&
-            (!json?.errors && !json?.error_fields && !json?.data) &&
-            (/^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(text.trim()) ||
-              /<(!DOCTYPE|html)/i.test(text) ||
-              /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(String(json?.message || json?.error || '').trim()) ||
-              /not found/i.test(String(json?.message || json?.error || text || '').trim()));
-
-          console.warn(
-            `[smartDocsService.submitBillOfLading] Error ${response.status} ${candidate.method} ${candidate.url}`,
-            { sentBody: typeof body === 'string' ? body : '[FormData]', response: json ?? text }
-          );
-
-          const rawErrMsg = json?.message || json?.error || `Request failed with status ${response.status}`;
-          const cleanMsg = cleanDocumentErrorMessage(rawErrMsg, 'Failed to submit bill of lading');
-
-          const candErrRes = {
-            ...(typeof json === 'object' && json !== null ? json : {}),
-            success: false,
-            status: response.status,
-            message: cleanMsg,
-            data: json?.data !== undefined ? json.data : json,
-            errors: json?.errors || json?.data?.errors || (typeof json?.data === 'object' ? json.data : null),
-            error_fields: json?.error_fields || json?.data?.error_fields || null,
-            raw: json,
-          };
-
-          if (!isRouteNotFound && response.status !== 404) {
-            bestAppError = candErrRes;
-          }
-          if (!bestAppError) {
-            lastErrorRes = candErrRes;
-          }
-
-          if (i < submitCandidates.length - 1) {
-            continue;
-          }
-          break;
-        } catch (fetchErr: any) {
-          if (i < submitCandidates.length - 1) continue;
-          lastErrorRes = {
-            success: false,
-            message: fetchErr?.message || 'Network error occurred while submitting bill of lading',
-          };
-        }
-      }
-
-      if (
-        (lastErrorRes &&
-          (lastErrorRes.status === 404 || /not found/i.test(String(lastErrorRes.message || lastErrorRes.error || '')) || /temporarily unavailable/i.test(String(lastErrorRes.message || '')))) ||
-        (!bestAppError && ownCandidateIds.length === 0)
-      ) {
-        // Fallback: If bill of lading submission endpoints all gave 404 router error or temporary unavailability, save bill of lading draft to persist data in DB
-        try {
-          console.warn('[smartDocsService.submitBillOfLading] Submit endpoints failed or gave router error, ensuring draft is saved in DB...');
-          const saveRes = await smartDocsService.saveBillOfLadingDraft(
-            effectivePayload,
-            { lang: safeLang, source: params.source, id: ownCandidateIds[0] || undefined },
-            token
-          );
-          const isSaveSuccess = Boolean(
-            saveRes?.success === 1 ||
-            saveRes?.success === true ||
-            saveRes?.status === true ||
-            saveRes?.status === 200 ||
-            saveRes?.status === 201 ||
-            saveRes?.status === 'success' ||
-            (saveRes?.data && !saveRes?.error && saveRes?.success !== 0 && saveRes?.success !== false)
-          );
-          if (isSaveSuccess) {
-            const newId = sanitizeDocId(
-              saveRes?.bill_of_lading_id ||
-              saveRes?.data?.bill_of_lading_id ||
-              saveRes?.data?.bl_id ||
-              saveRes?.data?.id ||
-              saveRes?.id ||
-              directBLId ||
-              ownCandidateIds[0] ||
-              ''
-            );
-            console.log(`[smartDocsService.submitBillOfLading] Successfully saved bill of lading in DB (id: ${newId}), returning success to advance workflow.`);
-            return {
-              ...saveRes,
-              success: true,
-              status: 200,
-              bill_of_lading_id: newId || directBLId || ownCandidateIds[0] || '',
-              id: newId || directBLId || ownCandidateIds[0] || '',
-              message: saveRes?.message || 'Bill of lading saved and submitted successfully!',
-              data: saveRes?.data || saveRes,
-              raw: saveRes?.raw || saveRes,
-            };
-          } else if (saveRes) {
-            return saveRes;
-          }
-        } catch (autoSaveRetryErr) {
-          console.warn('[smartDocsService.submitBillOfLading] Draft auto-save fallback failed:', autoSaveRetryErr);
-        }
-      }
-
-      return bestAppError || lastErrorRes || {
-        success: false,
-        message: 'Network error occurred while submitting bill of lading',
-      };
-    } catch (error: any) {
-      console.error('[smartDocsService.submitBillOfLading] error:', error);
-      return {
-        success: false,
-        message: cleanDocumentErrorMessage(error?.message, 'Network error occurred while submitting bill of lading'),
-      };
-    }
-  },
+  ) => mutateWorkflowDocument('bill-of-lading', 'bill_of_lading_id', 'submit', payload, params, token),
 
   /**
    * GET /dms-templates/preview-pdf?prefix=:prefix&id=:id&lang_code=:lang&source=web
@@ -13767,6 +8056,7 @@ export interface StepperListParams {
   step?: string;
   lang?: string;
   source?: string;
+  exactAction?: boolean;
 }
 
 export interface StepperDocumentItem {
@@ -15110,6 +9400,33 @@ export function extractLinkedCustomInvoiceId(data: any): string {
   return '';
 }
 
+const customInvoiceFields = {
+  invoice_number: ['invoice_no'],
+  invoice_date: [],
+  advance_payment: [],
+  balance_payment: [],
+  bank_details_id: ['bank_account_id'],
+  seller_signature: ['seller_signature_url', 'signature', 'stamp_image_url', 'stamp'],
+  remove_seller_signature: [],
+  seller_signature_label: ['authority_signature_title', 'authorised_signature_title'],
+  header_enabled: [],
+  is_watermark_enabled: ['watermark_enabled', 'watermark'],
+  pdf_title: ['document_title', 'custom_doc_title', 'title'],
+  comment_label: ['comment_title', 'notes_title', 'extra_title'],
+  comment_value: ['comment_text', 'notes_comment', 'comment', 'extra_comment'],
+  insurance_rate: [],
+  freight_rate: [],
+  fob_rate: [],
+  commission_rate: [],
+  price_per_bag: ['rate_per_bag', 'rate_bag'],
+  disclaimer: [],
+  gross_weight: [],
+};
+
+function isCustomInvoiceMissing(message: unknown): boolean {
+  return /^(?:resource not found|smart docs record not found|(?:custom )?invoice (?:not found|does not exist))[.!]?$/i.test(String(message ?? '').trim());
+}
+
 export function extractCustomInvoiceData(data: any, allowPartial = false): any {
   if (!data || typeof data !== 'object') return null;
   if (
@@ -16043,6 +10360,39 @@ export function extractLinkedBillOfLadingId(data: any): string {
   return '';
 }
 
+function normalizeBillOfLadingFields(record: Record<string, any>) {
+  const fields = {
+    pdf_title: ['document_title'],
+    is_watermark_enabled: ['watermark_enabled', 'watermark'],
+    vessel_name: ['vessel'],
+    shipping_line: [
+      'shipping_company', 'shipping_company_name', 'shipping_line_name', 'carrier',
+      'carrier_name', 'liner', 'liner_name', 'shipping_carrier', 'shipping_agent',
+      'shippingLine', 'shippingCompany', 'shippingLineName', 'carrierName', 'line_name', 'line',
+    ],
+    voyage_number: ['voyage_no', 'voyageNo', 'voyage'],
+    bl_number: ['bl_no', 'blNo', 'bill_of_lading_no', 'bill_of_lading_number'],
+    sailing_date: ['sailingDate', 'etd'],
+    arrival_date: ['arrivalDate', 'eta'],
+    booking_number: ['booking_no', 'bookingNo'],
+    tracking_link: ['trackingLink', 'tracking_url'],
+    shipping_bill_no: ['sb_no', 'shipping_bill_number'],
+    ectn_number: ['ectnNumber', 'ectn_no'],
+    comment_label: ['comment_title', 'notes_title', 'extra_title'],
+    comment_value: ['comment_text', 'notes_comment', 'comment', 'extra_comment'],
+  };
+  for (const [key, aliases] of Object.entries(fields)) {
+    if (Object.hasOwn(record, key)) continue;
+    const alias = aliases.find((field) => Object.hasOwn(record, field));
+    if (alias) record[key] = record[alias];
+  }
+  const carrier = record.shipping_line;
+  const carrierName = typeof carrier === 'object' ? carrier?.name ?? carrier?.label : carrier;
+  if (typeof carrierName === 'string' && /DO NOT USE NVOCC|SHIPMENT IN CONTAINERS|IRANIAN SHIPPING/i.test(carrierName)) {
+    record.shipping_line = null;
+  }
+}
+
 export function extractBillOfLadingData(data: any): any {
   if (!data || typeof data !== 'object') return null;
 
@@ -16105,8 +10455,16 @@ export function extractBillOfLadingData(data: any): any {
     merged.containers = d.containers;
   }
 
-  merged.id = merged.id || merged._id || merged.bill_of_lading_id || merged.lading_id || merged.bl_id;
-  if (merged.id) merged.id = String(merged.id);
+  const recordId = [raw.bill_of_lading_id, raw.lading_id, raw.bl_id, raw.id, raw._id, d.bill_of_lading_id]
+    .map(sanitizeDocId)
+    .find((id) => !isPlaceholder(id));
+  if (recordId) {
+    merged.id = recordId;
+    merged.bill_of_lading_id = recordId;
+  } else if (raw !== d) {
+    delete merged.id;
+    delete merged._id;
+  }
 
   const hasLadingMarkers = Boolean(
     merged.bl_number ||
@@ -16145,8 +10503,21 @@ export function extractBillOfLadingData(data: any): any {
     return null;
   }
 
+  normalizeBillOfLadingFields(merged);
   merged._is_lading_loaded = true;
   return merged;
+}
+
+export function isBillOfLadingSubmitted(data: any): boolean {
+  const status = data?.bill_of_lading_status ?? data?.lading_status ?? data?.document_status;
+  if (status !== undefined && status !== null && status !== '') {
+    return isStatusCompleted(status) || /^submitted$/i.test(String(status).trim());
+  }
+  if (data?.is_completed === true) return true;
+  const recordStatus = typeof data?.status === 'string' ? data.status.trim() : '';
+  // A generic success status can describe the HTTP response instead of the document.
+  return !/^(success|true)$/i.test(recordStatus) &&
+    (isStatusCompleted(recordStatus) || /^submitted$/i.test(recordStatus));
 }
 
 export function isCompleteBillOfLadingData(data: any): boolean {
@@ -16395,7 +10766,7 @@ export function extractStepId(step?: StepperDocumentItem | null): string {
  * Extracts the dynamic redirect_id from a StepperDocumentItem.
  * Prioritizes redirect_id / redirectId from the backend stepper-list response.
  */
-export function extractStepRedirectId(step?: StepperDocumentItem | null): string {
+export function extractStepRedirectId(step?: StepperDocumentItem | null, allowRowId = true): string {
   if (!step) return '';
 
   const isInvalidPlaceholder = (val: string) =>
@@ -16406,16 +10777,16 @@ export function extractStepRedirectId(step?: StepperDocumentItem | null): string
 
   const isConf = isConfirmationStep(step);
 
-  const cleanScalarId = (raw: any): string => {
+  const cleanScalarId = (raw: any, explicit = false): string => {
     if (raw === null || raw === undefined) return '';
-    const str = String(raw).trim();
+    const str = sanitizeDocId(raw);
     if (!str || isInvalidPlaceholder(str)) return '';
     // Must be a pure ID without URL characters or spaces
     if (str.includes('/') || str.includes('?') || str.includes('=') || str.includes('&') || str.includes(' ')) {
       return '';
     }
     // Reject pure small integer step indices like "1", "2", "3", "4"
-    if (/^\d+$/.test(str) && Number(str) <= 20) return '';
+    if (!explicit && /^\d+$/.test(str) && Number(str) <= 20) return '';
     return str;
   };
 
@@ -16459,7 +10830,7 @@ export function extractStepRedirectId(step?: StepperDocumentItem | null): string
 
   for (const cand of directRedirectCandidates) {
     if (cand) {
-      const val = cleanScalarId(cand) || cleanUrlId(cand);
+      const val = cleanScalarId(cand, true) || cleanUrlId(cand);
       if (val) return val;
     }
   }
@@ -16570,7 +10941,7 @@ export function extractStepRedirectId(step?: StepperDocumentItem | null): string
   // 5. Final fallback to step.id or step._id ONLY IF this is a direct document entity,
   // NOT a stepper navigation step item with an unfulfilled redirect_id!
   const isStepperNavigationItem = Boolean(step.step_name || step.action || step.step_status || step.step !== undefined);
-  if (!isStepperNavigationItem) {
+  if (allowRowId && !isStepperNavigationItem) {
     const fallbackId = cleanScalarId(step.id) || cleanScalarId(step._id);
     if (fallbackId && fallbackId.length >= 6 && !isInvalidPlaceholder(fallbackId)) {
       return fallbackId;

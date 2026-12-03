@@ -3400,7 +3400,6 @@ export function ProformaDocumentForm({
     if (activeDocId) {
       formData.append('id', activeDocId);
       formData.append('proforma_id', activeDocId);
-      formData.append('proforma_invoice_id', activeDocId);
     }
 
     if (cleanContractId) {
@@ -3412,17 +3411,10 @@ export function ProformaDocumentForm({
 
     const titleVal = safeString(documentTitle).trim() || 'PROFORMA INVOICE';
     formData.append('pdf_title', titleVal);
-    formData.append('pdfTitle', titleVal);
-    formData.append('document_title', titleVal);
-    formData.append('documentTitle', titleVal);
-    formData.append('title', titleVal);
 
-    formData.append('letterhead_space', String(Boolean(letterhead)));
     formData.append('header_enabled', String(Boolean(letterhead)));
-    formData.append('letterhead', String(Boolean(letterhead)));
 
     formData.append('is_watermark_enabled', String(Boolean(watermark)));
-    formData.append('watermark', String(Boolean(watermark)));
 
     formData.append('company_name', safeString(companyName));
     formData.append('seller_name', safeString(companyName));
@@ -3432,7 +3424,6 @@ export function ProformaDocumentForm({
     const effectiveSellerInstId = sellerInstructionId || sellerId || '';
     if (effectiveSellerInstId) {
       formData.append('seller_instruction_id', effectiveSellerInstId);
-      formData.append('instruction_id', effectiveSellerInstId);
     }
 
     formData.append('buyer_id', safeString(buyerId));
@@ -3443,27 +3434,18 @@ export function ProformaDocumentForm({
     }
 
     formData.append('invoice_number', safeString(invoiceNumber));
-    formData.append('invoice_no', safeString(invoiceNumber));
 
-    formData.append('gst_number', safeString(gstNumber));
     formData.append('registration_number', safeString(gstNumber));
-    formData.append('gst_label', safeString(gstNumber).includes('\n') ? safeString(gstNumber).split('\n')[0] : 'GST Number:');
     formData.append('registration_label', safeString(gstNumber).includes('\n') ? safeString(gstNumber).split('\n')[0] : 'Registration Number:');
 
     formData.append('invoice_date', safeString(invoiceDate));
     formData.append('buyer_order_no_date', safeString(buyerOrderNoDate));
-    formData.append('buyer_order_no', safeString(buyerOrderNoDate));
 
     formData.append('purchase_order_no', safeString(purchaseOrderNo));
-    formData.append('po_number', safeString(purchaseOrderNo));
     formData.append('contract_date', safeString(contractDate));
 
-    // OTHER REFERENCE: Strictly support other_reference and other_references
     const cleanOtherRef = safeString(otherReferences);
     formData.append('other_reference', cleanOtherRef);
-    formData.append('other_references', cleanOtherRef);
-    formData.append('otherReference', cleanOtherRef);
-    formData.append('otherReferences', cleanOtherRef);
 
     formData.append('pre_carriage_by', formatPreCarriageBy(preCarriageBy, 'BY SEA'));
     formData.append('place_of_receipt', safeString(placeOfReceipt));
@@ -3473,7 +3455,6 @@ export function ProformaDocumentForm({
     formData.append('port_of_loading', safeString(portOfLoading));
     formData.append('terms_of_delivery_payment', safeString(termsDeliveryPayment));
     formData.append('shipping_term', safeString(shippingTerm));
-    formData.append('shipping_terms', safeString(shippingTerm));
     formData.append('port_of_destination', safeString(portOfDestination));
     formData.append('final_destination', safeString(finalDestination));
     formData.append('count_vessel', safeString(countVessel));
@@ -3481,30 +3462,23 @@ export function ProformaDocumentForm({
 
     const numQty = parseFloat(String(quantityMt || 0).replace(/,/g, '')) || 0;
     formData.append('quantity_mt', String(numQty));
-    formData.append('quantity', String(numQty));
-    formData.append('mt_quantity', String(numQty));
 
     const cleanCurr = safeString(currency, 'USD');
     formData.append('currency', cleanCurr);
 
     const numRate = parseFloat(String(ratePrice || 0).replace(/,/g, '')) || 0;
     formData.append('rate_price', String(numRate));
-    formData.append('rate', String(numRate));
-    formData.append('price', String(numRate));
 
     formData.append('item_amount', String(computedItemAmount));
 
     const numAdv = parseFloat(String(advancePayment || 0).replace(/,/g, '')) || 0;
     formData.append('advance_payment', String(numAdv));
-    formData.append('advance_payment_amt', String(numAdv));
-    formData.append('advance_amount', String(numAdv));
 
     formData.append('total_amount', String(computedTotal));
     formData.append('amount_in_words', safeString(effectiveAmountInWords));
 
     if (selectedBankId && !/^select bank account$/i.test(selectedBankId.trim())) {
       formData.append('bank_details_id', safeString(selectedBankId));
-      formData.append('bank_account_id', safeString(selectedBankId));
     }
     if (bankAccountDetails) {
       formData.append('bank_details', safeString(bankAccountDetails));
@@ -3512,12 +3486,8 @@ export function ProformaDocumentForm({
 
     const cleanDisclaimer = safeString(bankChargesNote);
     formData.append('disclaimer', cleanDisclaimer);
-    formData.append('bank_charges_note', cleanDisclaimer);
-    formData.append('bank_charges', cleanDisclaimer);
     formData.append('comment_label', safeString(commentLabel).slice(0, 20));
     formData.append('comment_value', safeString(commentValue));
-    formData.append('comment_title', safeString(commentLabel).slice(0, 20));
-    formData.append('comment_text', safeString(commentValue));
 
     // Seller Logo (seller_logo ONLY - NEVER send company_logo in FormData to prevent multer unexpected field error):
     if (logoFile) {
@@ -3526,17 +3496,13 @@ export function ProformaDocumentForm({
     } else if (companyLogoUrl && !hasUserClearedLogoRef.current && !companyLogoUrl.startsWith('data:')) {
       const cleanLogo = normalizeSignaturePayload(companyLogoUrl) || safeString(companyLogoUrl);
       formData.append('seller_logo', cleanLogo);
-      formData.append('seller_logo_url', cleanLogo);
       formData.append('remove_seller_logo', 'false');
     } else if (hasUserClearedLogoRef.current || !companyLogoUrl) {
       formData.append('remove_seller_logo', 'true');
       formData.append('seller_logo', '');
-      formData.append('seller_logo_url', '');
     }
 
     // SIGNATURE IMPLEMENTATION - 100% IDENTICAL TO CONTRACT:
-    formData.append('authority_signature_title', safeString(authoritySignatureTitle));
-    formData.append('authorised_signature_title', safeString(authoritySignatureTitle));
     formData.append('seller_signature_label', safeString(authoritySignatureTitle));
     formData.append('seller_signature_field', safeString(companyName));
 
@@ -3549,15 +3515,12 @@ export function ProformaDocumentForm({
         const relUrl = normalizeSignaturePayload(stampImageUrl);
         if (relUrl) {
           formData.append('seller_signature', relUrl);
-          formData.append('seller_signature_url', relUrl);
         }
       }
       formData.append('remove_seller_signature', 'false');
     } else {
       formData.append('remove_seller_signature', 'true');
-      formData.append('remove_exporter_signature', 'true');
       formData.append('seller_signature', '');
-      formData.append('seller_signature_url', '');
     }
 
     return formData;
@@ -3623,27 +3586,15 @@ export function ProformaDocumentForm({
     return {
       id: validEffectiveId,
       proforma_id: validEffectiveId,
-      proforma_invoice_id: validEffectiveId,
       contract_id: cleanContractId || undefined,
       confirmation_id: cleanConfId || undefined,
       seller_instruction_id: effectiveSellerInstId || undefined,
-      instruction_id: effectiveSellerInstId || undefined,
       buyer_instruction_id: safeString(buyerId) || undefined,
       pdf_title: titleVal,
-      pdfTitle: titleVal,
-      document_title: titleVal,
-      documentTitle: titleVal,
-      title: titleVal,
-      letterhead_space: Boolean(letterhead),
       header_enabled: Boolean(letterhead),
-      letterhead: Boolean(letterhead),
       is_watermark_enabled: Boolean(watermark),
-      watermark: Boolean(watermark),
       company_name: safeString(companyName),
       seller_logo: (!hasUserClearedLogoRef.current && companyLogoUrl && !companyLogoUrl.startsWith('data:'))
-        ? (normalizeSignaturePayload(companyLogoUrl) || safeString(companyLogoUrl))
-        : '',
-      seller_logo_url: (!hasUserClearedLogoRef.current && companyLogoUrl && !companyLogoUrl.startsWith('data:'))
         ? (normalizeSignaturePayload(companyLogoUrl) || safeString(companyLogoUrl))
         : '',
       remove_seller_logo: hasUserClearedLogoRef.current || !companyLogoUrl,
@@ -3654,19 +3605,13 @@ export function ProformaDocumentForm({
       buyer_name: safeString(buyerName),
       buyer_details: safeString(formatPartyDetails(buyerName, buyerDetails)),
       invoice_number: safeString(invoiceNumber),
-      gst_number: safeString(gstNumber),
       registration_number: safeString(gstNumber),
-      gst_label: safeString(gstNumber).includes('\n') ? safeString(gstNumber).split('\n')[0] : 'GST Number:',
       registration_label: safeString(gstNumber).includes('\n') ? safeString(gstNumber).split('\n')[0] : 'Registration Number:',
       invoice_date: safeString(invoiceDate),
       buyer_order_no_date: safeString(buyerOrderNoDate),
-      buyer_order_no: safeString(buyerOrderNoDate),
       purchase_order_no: safeString(purchaseOrderNo),
       contract_date: safeString(contractDate),
       other_reference: safeString(otherReferences),
-      other_references: safeString(otherReferences),
-      otherReference: safeString(otherReferences),
-      otherReferences: safeString(otherReferences),
       pre_carriage_by: formatPreCarriageBy(preCarriageBy, 'BY SEA'),
       place_of_receipt: safeString(placeOfReceipt),
       country_of_origin: safeString(countryOfOrigin),
@@ -3675,7 +3620,6 @@ export function ProformaDocumentForm({
       port_of_loading: safeString(portOfLoading),
       terms_of_delivery_payment: safeString(termsDeliveryPayment),
       shipping_term: safeString(shippingTerm),
-      shipping_terms: safeString(shippingTerm),
       port_of_destination: safeString(portOfDestination),
       final_destination: safeString(finalDestination),
       count_vessel: safeString(countVessel),
@@ -3685,32 +3629,17 @@ export function ProformaDocumentForm({
       rate_price: parseFloat(String(ratePrice || 0).replace(/,/g, '')) || 0,
       item_amount: computedItemAmount,
       advance_payment: parseFloat(String(advancePayment || 0).replace(/,/g, '')) || 0,
-      advance_payment_amt: parseFloat(String(advancePayment || 0).replace(/,/g, '')) || 0,
-      advance_amount: parseFloat(String(advancePayment || 0).replace(/,/g, '')) || 0,
       total_amount: computedTotal,
       amount_in_words: effectiveAmountInWords,
       bank_details_id: (selectedBankId && !/^select bank account$/i.test(selectedBankId.trim())) ? safeString(selectedBankId) : undefined,
-      bank_account_id: (selectedBankId && !/^select bank account$/i.test(selectedBankId.trim())) ? safeString(selectedBankId) : undefined,
       bank_details: safeString(bankAccountDetails) || undefined,
       seller_signature_field: safeString(companyName),
       seller_signature_label: safeString(authoritySignatureTitle),
-      authority_signature_title: safeString(authoritySignatureTitle),
-      authorised_signature_title: safeString(authoritySignatureTitle),
       remove_seller_signature: !stampImageUrl || hasUserClearedSignatureRef.current,
-      remove_signature: !stampImageUrl || hasUserClearedSignatureRef.current,
-      stamp_image_url: safeString(stampImageUrl),
-      authorised_signature: normalizeSignaturePayload(stampImageUrl) || safeString(stampImageUrl),
-      authority_signature: normalizeSignaturePayload(stampImageUrl) || safeString(stampImageUrl),
-      signature: normalizeSignaturePayload(stampImageUrl) || safeString(stampImageUrl),
       seller_signature: normalizeSignaturePayload(stampImageUrl) || safeString(stampImageUrl),
-      stamp: normalizeSignaturePayload(stampImageUrl) || safeString(stampImageUrl),
       disclaimer: safeString(bankChargesNote),
-      bank_charges_note: safeString(bankChargesNote),
-      bank_charges: safeString(bankChargesNote),
       comment_label: safeString(commentLabel).slice(0, 20),
       comment_value: safeString(commentValue),
-      comment_title: safeString(commentLabel).slice(0, 20),
-      comment_text: safeString(commentValue),
     };
   }, [
     getEffectiveProformaId,

@@ -57,6 +57,7 @@ import {
   isRealStepperList,
   normalizeStepStatus,
   isStatusCompleted,
+  isBillOfLadingSubmitted,
   extractLinkedConfirmationId,
   extractLinkedContractId,
   extractLinkedProformaId,
@@ -791,16 +792,13 @@ async function DraftPageDataLoader({
 
     const stepperBillOfLadingStep = initialSteps.find((s) => isBillOfLadingStep(s)) || null;
     const billOfLadingId =
-      stepperBillOfLadingStep?.bill_of_lading_id ||
-      (stepperBillOfLadingStep as any)?.billOfLadingId ||
-      stepperBillOfLadingStep?.lading_id ||
-      getStepSelfId(stepperBillOfLadingStep) ||
-      extractStepRedirectId(stepperBillOfLadingStep) ||
+      extractStepRedirectId(stepperBillOfLadingStep, false) ||
       extractLinkedBillOfLadingId(initialShipmentInstructionData) ||
       extractLinkedBillOfLadingId(initialProformaData) ||
       extractLinkedBillOfLadingId(initialContractData) ||
       extractLinkedBillOfLadingId(initialConfirmationData) ||
-      (isBillOfLadingRequested && !initialConfirmationData && !initialContractData ? draftId : '');
+      initialBillOfLadingData?.id ||
+      '';
 
     const stepperCustomInvoiceStep = initialSteps.find((s) => isCustomInvoiceStep(s)) || null;
     const customInvoiceId =
@@ -934,11 +932,12 @@ async function DraftPageDataLoader({
       !initialShipmentInstructionData && (shipmentId || confId || (isShipmentRequested ? draftId : ''))
         ? smartDocsService.getShipmentInstruction(shipmentId || confId || draftId, { lang, source: 'web' }, token).catch(() => null)
         : Promise.resolve(null),
-      !initialBillOfLadingData && (billOfLadingId || (isBillOfLadingRequested ? draftId : ''))
-        ? smartDocsService.getBillOfLading(billOfLadingId || draftId, { lang, source: 'web' }, token).catch(() => null)
+      billOfLadingId && (!initialBillOfLadingData ||
+        (billOfLadingId !== draftId && billOfLadingId !== initialBillOfLadingData.id))
+        ? smartDocsService.getBillOfLading(billOfLadingId, { lang, source: 'web' }, token).catch(() => null)
         : Promise.resolve(null),
       !initialCustomInvoiceData && (customInvoiceId || (isCustomInvoiceRequested && (confId || draftId)))
-        ? smartDocsService.getCustomInvoice(customInvoiceId || draftId, { lang, source: 'web', confirmationId: confId }, token).catch(() => null)
+        ? smartDocsService.getCustomInvoice(customInvoiceId || draftId, { lang, source: 'web' }, token).catch(() => null)
         : Promise.resolve(null),
       !initialCommercialInvoiceData && (commercialInvoiceId || (isCommercialInvoiceRequested ? draftId : ''))
         ? smartDocsService.getCommercialInvoice(commercialInvoiceId || draftId, { lang, source: 'web' }, token).catch(() => null)
@@ -1180,8 +1179,8 @@ async function DraftPageDataLoader({
           updated.redirectId = billOfLadingId;
         }
         const isLadingDone =
-          normalizeStepStatus(s.status || s.document_status || s.step_status) === 'completed' ||
-          isStatusCompleted(initialBillOfLadingData?.status || initialBillOfLadingData?.document_status || initialBillOfLadingData?.bill_of_lading_status || initialBillOfLadingData?.lading_status);
+          normalizeStepStatus(s.status || s.document_status || s.step_status, s) === 'completed' ||
+          isBillOfLadingSubmitted(initialBillOfLadingData);
         if (isLadingDone) {
           updated.status = 'completed';
         } else if (s.status) {

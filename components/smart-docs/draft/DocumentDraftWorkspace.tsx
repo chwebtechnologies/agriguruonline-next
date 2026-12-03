@@ -45,7 +45,6 @@ import {
   getProformaIdFromStepper,
   getConfirmationIdFromStepper,
   getShipmentInstructionIdFromStepper,
-  getBillOfLadingIdFromStepper,
   getCustomInvoiceIdFromStepper,
   getCommercialInvoiceIdFromStepper,
   getPackingListIdFromStepper,
@@ -58,7 +57,6 @@ import {
   isCompleteBillOfLadingData,
   extractLinkedBillOfLadingId,
   extractCustomInvoiceData,
-  getSavedCustomInvoiceData,
   isCompleteCustomInvoiceData,
   extractLinkedCustomInvoiceId,
   extractCommercialInvoiceData,
@@ -83,6 +81,7 @@ import {
   isPlaceholder,
   isRealStepperList,
   isStatusCompleted,
+  isBillOfLadingSubmitted,
   DEFAULT_WORKFLOW_STEPPER_ITEMS,
   isVisibleWorkflowStep,
   isSameWorkflowStep,
@@ -115,7 +114,6 @@ import {
   getContractAction,
   getConfirmationAction,
   getStepperListAction,
-  getDraftStepContextAction,
   getProformaAction,
   saveProformaDraftAction,
   submitProformaAction,
@@ -607,19 +605,17 @@ function getSubmittedNextDocument(response: {
   data?: any;
   raw?: any;
 }): { id: string; prefix: string } | null {
-  const next = response.next_doc ?? response.data?.next_doc ?? response.data?.data?.next_doc ??
-    response.raw?.next_doc ?? response.raw?.data?.next_doc ?? response.raw?.data?.data?.next_doc;
-  const id = sanitizeDocId(next?.id || next?._id || next?.document_id);
-  const rawPrefix = next?.prefix || next?.document_prefix;
-  const prefix = typeof rawPrefix === 'string' ? rawPrefix.trim() : '';
+  const next = (response.next_doc ?? response.data?.next_doc ?? response.raw?.data?.next_doc) as
+    { id?: string; prefix?: string } | undefined;
+  const id = sanitizeDocId(next?.id);
+  const prefix = typeof next?.prefix === 'string' ? next.prefix.trim() : '';
   return !isPlaceholder(id) && prefix ? { id, prefix } : null;
 }
 
 function resolveSubmittedNextStep(
   visibleSteps: StepperDocumentItem[],
   nextDocument: ReturnType<typeof getSubmittedNextDocument>,
-  isCurrentStep: (step: StepperDocumentItem) => boolean,
-  allowLinkedNext = false
+  isCurrentStep: (step: StepperDocumentItem) => boolean
 ): { nextStepToSelect: StepperDocumentItem | null; targetIdx: number } {
   const prefixStep = nextDocument ? { document_prefix: nextDocument.prefix } : null;
   const currentIndex = visibleSteps.findIndex(isCurrentStep);
@@ -631,8 +627,7 @@ function resolveSubmittedNextStep(
   if (!nextDocument) {
     const enabled = isStepEnabled(step, targetIdx, visibleSteps, currentIndex);
     const hasNextId = Boolean(extractStepRedirectId(step));
-    const canLoadLinked = allowLinkedNext && (isContractStep(step) || isProformaStep(step));
-    return { nextStepToSelect: enabled && (hasNextId || canLoadLinked) ? step : null, targetIdx };
+    return { nextStepToSelect: enabled && hasNextId ? step : null, targetIdx };
   }
   return {
     nextStepToSelect: {
@@ -1110,7 +1105,6 @@ export function DocumentDraftWorkspace({
     visit: number;
   }>({ status: 'ready', visit: 0 });
   const [loadedStepSlug, setLoadedStepSlug] = useState<string | null>(null);
-  const [stepContext, setStepContext] = useState<Awaited<ReturnType<typeof getDraftStepContextAction>>>(null);
   const [isMutatingDraft, setIsMutatingDraft] = useState(false);
   const pendingDraftMutations = useRef(0);
 
@@ -1738,87 +1732,19 @@ export function DocumentDraftWorkspace({
         .filter(Boolean)
     );
 
-    const hasLadingMarkers = (data: any) =>
-      Boolean(
-        data &&
-        (data.bl_no ||
-          data.bl_number ||
-          data.bill_of_lading_number ||
-          data.vessel_name ||
-          data._is_lading_loaded ||
-          data.bill_of_lading_id ||
-          data.contract_number ||
-          data.fcl_quantity !== undefined)
-      );
-
-    // 1. Direct bill of lading data
-    const directLadingId = sanitizeDocId(
-      (hasLadingMarkers(billOfLadingData) ? billOfLadingData?.id || billOfLadingData?._id : '') ||
-      billOfLadingData?.bill_of_lading_id ||
-      billOfLadingData?.lading_id ||
-      (hasLadingMarkers(initialBillOfLadingData) ? initialBillOfLadingData?.id || initialBillOfLadingData?._id : '') ||
-      initialBillOfLadingData?.bill_of_lading_id ||
-      initialBillOfLadingData?.lading_id
-    );
-    if (
-      directLadingId &&
-      !parentIds.has(directLadingId) &&
-      !(/^\d+$/.test(directLadingId) && Number(directLadingId) <= 20) &&
-      !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|lading|bill-of-lading|bl|custom|custom-invoice|invoice|step-\d+)$/i.test(directLadingId)
-    ) {
-      return directLadingId;
-    }
-
-    // 2. From Stepper step (current selection or bill of lading step)
     const ladingStep = getBillOfLadingStep(steps, selectedStep);
-    const fromStepper = sanitizeDocId(
-      getStepSelfId(ladingStep) ||
-      getBillOfLadingIdFromStepper(steps, selectedStep) ||
-      ladingStep?.bill_of_lading_id ||
-      (ladingStep as any)?.billOfLadingId ||
-      ladingStep?.lading_id ||
-      (ladingStep as any)?.ladingId ||
-      ladingStep?.redirect_id ||
-      (ladingStep as any)?.redirectId
-    );
-    if (
-      fromStepper &&
-      !parentIds.has(fromStepper) &&
-      !(/^\d+$/.test(fromStepper) && Number(fromStepper) <= 20) &&
-      !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|lading|bill-of-lading|bl|custom|custom-invoice|invoice|step-\d+)$/i.test(fromStepper)
-    ) {
-      return fromStepper;
-    }
+    const loaded = billOfLadingData || initialBillOfLadingData;
+    const confirmedId = [
+      loaded?.bill_of_lading_id,
+      loaded?._is_lading_loaded ? loaded.id : undefined,
+      extractStepRedirectId(ladingStep, false),
+    ].map(sanitizeDocId).find((id) => !isInvalidPlaceholder(id));
+    if (confirmedId) return confirmedId;
 
-    // 3. Linked bill of lading IDs from other documents
-    const linkedCandidate = sanitizeDocId(
-      extractLinkedBillOfLadingId(billOfLadingData) ||
-      extractLinkedBillOfLadingId(initialBillOfLadingData) ||
-      extractLinkedBillOfLadingId(shipmentInstructionData) ||
-      extractLinkedBillOfLadingId(initialShipmentInstructionData) ||
-      extractLinkedBillOfLadingId(proformaData) ||
-      extractLinkedBillOfLadingId(contractData) ||
-      extractLinkedBillOfLadingId(confirmationData)
-    );
-    if (
-      linkedCandidate &&
-      !parentIds.has(linkedCandidate) &&
-      !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|lading|bill-of-lading|bl|step-\d+)$/i.test(linkedCandidate)
-    ) {
-      return linkedCandidate;
-    }
-
-    const cleanDraftId = sanitizeDocId(draftId);
-    if (
-      isBillOfLading &&
-      cleanDraftId &&
-      !parentIds.has(cleanDraftId) &&
-      !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|lading|bill-of-lading|bl|step-\d+)$/i.test(cleanDraftId)
-    ) {
-      return cleanDraftId;
-    }
-
-    return '';
+    const linkedId = [
+      shipmentInstructionData, initialShipmentInstructionData, proformaData, contractData, confirmationData,
+    ].map(extractLinkedBillOfLadingId).find((id) => !isInvalidPlaceholder(id) && !parentIds.has(id));
+    return linkedId || '';
   }, [
     billOfLadingData,
     initialBillOfLadingData,
@@ -1834,8 +1760,6 @@ export function DocumentDraftWorkspace({
     proformaData,
     contractData,
     confirmationData,
-    isBillOfLading,
-    draftId,
   ]);
 
   // Custom Invoice ID extracted strictly from Stepper list / selectedStep or linked discovery
@@ -3065,6 +2989,11 @@ export function DocumentDraftWorkspace({
   const activeStepperType = workflowAnchorType;
   const activeStepperId = workflowAnchorId;
   const rootWorkflowId = workflowAnchorId;
+  const billOfLadingShipmentId = sanitizeDocId(
+    shipmentInstructionData?.shipment_instruction_id || shipmentInstructionData?.id ||
+    getShipmentInstructionIdFromStepper(steps) ||
+    extractLinkedShipmentInstructionId(billOfLadingData)
+  );
 
   useEffect(() => {
     if (steps.length > 0) {
@@ -3269,16 +3198,7 @@ export function DocumentDraftWorkspace({
             newStep.redirectId = ladingId;
             changed = true;
           }
-          const isDone = isStatusCompleted(
-            billOfLadingData?.status ||
-            billOfLadingData?.document_status ||
-            billOfLadingData?.bill_of_lading_status ||
-            billOfLadingData?.lading_status ||
-            initialBillOfLadingData?.status ||
-            initialBillOfLadingData?.document_status ||
-            initialBillOfLadingData?.bill_of_lading_status ||
-            initialBillOfLadingData?.lading_status
-          );
+          const isDone = isBillOfLadingSubmitted(billOfLadingData ?? initialBillOfLadingData);
           if (isDone && normalizeStepStatus(step.status) !== 'completed') {
             newStep.status = 'completed';
             changed = true;
@@ -3635,6 +3555,7 @@ export function DocumentDraftWorkspace({
     index: number;
     workflowId?: string;
     workflowType: string;
+    documentId?: string;
   } | null>(null);
 
   const fetchLatestStepData = useCallback(
@@ -3642,11 +3563,12 @@ export function DocumentDraftWorkspace({
       targetStep: StepperDocumentItem,
       targetIndex: number,
       workflowId = workflowAnchorId,
-      workflowType = workflowAnchorType
+      workflowType = workflowAnchorType,
+      requestedDocumentId?: string,
     ) => {
       const visit = ++activeFetchSeqRef.current;
       const slug = getStepSlug(targetStep, targetIndex);
-      stepRequestRef.current = { step: targetStep, index: targetIndex, workflowId, workflowType };
+      stepRequestRef.current = { step: targetStep, index: targetIndex, workflowId, workflowType, documentId: requestedDocumentId };
       setLoadedStepSlug(null);
       setStepLoad({ status: 'loading', visit });
 
@@ -3673,18 +3595,13 @@ export function DocumentDraftWorkspace({
         const [knownId, fetchDocument, extractData, setData] =
           documents[slug as keyof typeof documents];
 
-        const context = await getDraftStepContextAction({
+        const stepper = requestedDocumentId ? null : await getStepperListAction({
           action: workflowType,
           step: workflowId,
           lang,
         });
         if (activeFetchSeqRef.current !== visit) return;
-        if (!context) {
-          loadState = 'error';
-          return;
-        }
-
-        const freshSteps = context.stepper.data;
+        const freshSteps = stepper?.data ?? [];
         const freshStep = isRealStepperList(freshSteps)
           ? freshSteps.find((step) => getStepSlug(step, -1) === slug)
           : undefined;
@@ -3694,35 +3611,30 @@ export function DocumentDraftWorkspace({
 
         // A redirect returned for this stage is also used by the legacy forms for
         // server-provided draft templates. The local step row can lag behind a save.
-        const freshRedirectId = sanitizeDocId(extractStepRedirectId(freshStep));
+        const freshRedirectId = extractStepRedirectId(freshStep, false);
         const freshId = isInvalidPlaceholder(freshRedirectId) ? '' : freshRedirectId;
-        const localId = sanitizeDocId(extractStepRedirectId(targetStep));
+        const localId = extractStepRedirectId(targetStep, false);
         const isChildOfConfirmation = slug === 'contract' || slug === 'proforma';
         const fallbackId = [localId, knownId].find((id) =>
           !isInvalidPlaceholder(id) &&
           (!isChildOfConfirmation || (id !== confirmationId && (slug !== 'proforma' || id !== canonicalContractId)))
         );
-        const documentId = freshId || fallbackId;
+        const documentId = requestedDocumentId || freshId || fallbackId;
         const legacyId = isChildOfConfirmation || slug === 'shipment' || slug === 'commercial-invoice' || slug === 'custom-invoice'
           ? confirmationId
-          : ['certificate-of-origin', 'wq-certificate'].includes(slug)
-            ? confirmationId || canonicalContractId || rootWorkflowId
-            : '';
+          : slug === 'bill-of-lading'
+            ? billOfLadingShipmentId || workflowId
+            : ['certificate-of-origin', 'wq-certificate'].includes(slug)
+              ? confirmationId || canonicalContractId || rootWorkflowId
+              : '';
         const readId = documentId || legacyId;
         if (!readId || isInvalidPlaceholder(readId)) {
-          setStepContext(context);
           return;
         }
 
-        let response = await fetchDocument(readId, lang);
+        const response = await fetchDocument(readId, lang);
         if (activeFetchSeqRef.current !== visit) return;
-        let usedLegacyId = !documentId;
-        if (!response?.success && (!freshId && isChildOfConfirmation || slug === 'custom-invoice') && legacyId && legacyId !== readId) {
-          response = await fetchDocument(legacyId, lang);
-          if (activeFetchSeqRef.current !== visit) return;
-          usedLegacyId = true;
-        }
-
+        const usedLegacyId = !documentId;
         let data = response?.success ? extractData(response.data) : null;
         if (usedLegacyId && isChildOfConfirmation) {
           const complete = slug === 'contract' ? isCompleteContractData : isCompleteProformaData;
@@ -3736,13 +3648,18 @@ export function DocumentDraftWorkspace({
           data = raw;
         }
         if (!data) {
-          loadState = documentId ? 'error' : 'ready';
-          if (!documentId) setStepContext(context);
+          loadState = requestedDocumentId || documentId ? 'error' : 'ready';
           return;
         }
 
-        if (freshStep && freshId) {
-          setSelectedStep(mergeStepperWithHidden([freshStep], [targetStep])[0]);
+        const resolvedStep = freshStep ? mergeStepperWithHidden([freshStep], [targetStep])[0] : targetStep;
+        const recordId = sanitizeDocId(data.id);
+        if ((!usedLegacyId || slug === 'bill-of-lading') && !isInvalidPlaceholder(recordId)) {
+          const updatedStep = { ...resolvedStep, redirect_id: recordId };
+          setSelectedStep(updatedStep);
+          setSteps((current) => current.map((step) => isSameWorkflowStep(step, updatedStep) ? updatedStep : step));
+        } else if (freshStep) {
+          setSelectedStep(resolvedStep);
         }
         if (slug === 'contract') data = { ...data, _is_contract_loaded: true };
         if (slug === 'proforma') data = { ...data, _is_proforma_loaded: true };
@@ -3752,7 +3669,6 @@ export function DocumentDraftWorkspace({
           setContractData((previous: any) => previous || extractContractData(data.contract));
           setConfirmationData((previous: any) => previous || extractConfirmationData(data.confirmation));
         }
-        setStepContext(context);
       } catch (error) {
         loadState = 'error';
         console.warn('[DocumentDraftWorkspace] Could not load document details:', error);
@@ -3770,6 +3686,7 @@ export function DocumentDraftWorkspace({
       canonicalProformaId,
       canonicalShipmentInstructionId,
       canonicalBillOfLadingId,
+      billOfLadingShipmentId,
       canonicalCustomInvoiceId,
       canonicalCommercialInvoiceId,
       canonicalPackingListId,
@@ -3783,7 +3700,7 @@ export function DocumentDraftWorkspace({
   const retryStep = () => {
     const request = stepRequestRef.current;
     if (request) {
-      void fetchLatestStepData(request.step, request.index, request.workflowId, request.workflowType);
+      void fetchLatestStepData(request.step, request.index, request.workflowId, request.workflowType, request.documentId);
     }
   };
 
@@ -3791,7 +3708,7 @@ export function DocumentDraftWorkspace({
   // Deep link navigation: update URL query parameters without full page reload.
   // Stepper root ID remains constant; step slug indicates current view.
   const handleSelectStep = useCallback(
-    (step: StepperDocumentItem, index?: number, options?: { skipEnabledCheck?: boolean; workflowId?: string; workflowType?: string }) => {
+    (step: StepperDocumentItem, index?: number, options?: { skipEnabledCheck?: boolean; workflowId?: string; workflowType?: string; documentId?: string }) => {
       if (pendingDraftMutations.current > 0 && !options?.skipEnabledCheck) return;
 
       let resolvedIndex = typeof index === 'number' ? index : -1;
@@ -3841,7 +3758,9 @@ export function DocumentDraftWorkspace({
         window.history.replaceState(null, '', url.toString());
       }
 
-      void fetchLatestStepData(step, resolvedIndex, options?.workflowId, options?.workflowType);
+      const redirectId = extractStepRedirectId(step, false);
+      const documentId = options?.documentId || (!isInvalidPlaceholder(redirectId) ? redirectId : undefined);
+      void fetchLatestStepData(step, resolvedIndex, options?.workflowId, options?.workflowType, documentId);
     },
     [
       steps,
@@ -3860,6 +3779,126 @@ export function DocumentDraftWorkspace({
       handleDraftChanges,
     ]
   );
+
+  const missingWorkflowDocumentId = () => ({
+    success: false,
+    message: 'Smart Docs could not resolve the record for this step.',
+  });
+
+  const resolveDocumentMutationId = async (
+    matches: (step: StepperDocumentItem) => boolean,
+    documentId?: string,
+    formId?: string,
+  ) => {
+    const listedStep = steps.find(matches);
+    const step = selectedStep && matches(selectedStep) ? selectedStep : listedStep;
+    const redirectId = extractStepRedirectId(step, false) || extractStepRedirectId(listedStep, false);
+    const rowIds = [sanitizeDocId(step?.id), sanitizeDocId(step?._id)].filter(Boolean);
+    const verifiedId = matches === isBillOfLadingStep ? documentId : undefined;
+    const fallbackId = [documentId, formId]
+      .map(sanitizeDocId)
+      .find((id) => !isInvalidPlaceholder(id) && !rowIds.includes(id));
+    const knownId = verifiedId || redirectId || fallbackId;
+    if (knownId) return knownId;
+
+    const workflowId = [workflowAnchorId, initialId].map(sanitizeDocId).find((id) => !isInvalidPlaceholder(id));
+    if (!workflowId) return undefined;
+
+    const visit = activeFetchSeqRef.current;
+    const refreshed = await getStepperListAction({ action: workflowAnchorType, step: workflowId, lang });
+    if (activeFetchSeqRef.current !== visit) return undefined;
+
+    if (refreshed.success && refreshed.data.length) {
+      const freshStep = refreshed.data.find((item) => matches(item));
+      const redirectId = extractStepRedirectId(freshStep, false);
+      if (!isInvalidPlaceholder(redirectId)) return redirectId;
+    }
+
+    // Older workflows can expose the BL details through the shipment lookup before the BL redirect is set.
+    if (matches === isBillOfLadingStep) {
+      const shipmentId = billOfLadingShipmentId || workflowId;
+      const result = await getBillOfLadingAction(shipmentId, lang);
+      if (activeFetchSeqRef.current !== visit || !result.success) return undefined;
+      const recordId = sanitizeDocId(result.data?.bill_of_lading_id || result.data?.id);
+      if (!isInvalidPlaceholder(recordId)) return recordId;
+    }
+
+    return undefined;
+  };
+
+  const saveWorkflowDraft = async (
+    save: typeof saveBillOfLadingDraftAction,
+    matches: (step: StepperDocumentItem) => boolean,
+    payload: FormData | Record<string, unknown>,
+    documentId?: string,
+  ) => {
+    const visit = activeFetchSeqRef.current;
+    const id = await resolveDocumentMutationId(matches, documentId);
+    if (!id) return missingWorkflowDocumentId();
+    const result = await save(payload, lang, id);
+    if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success || !result.id) {
+      return result;
+    }
+
+    const updateRedirect = (step: StepperDocumentItem) =>
+      matches(step) ? { ...step, redirect_id: result.id } : step;
+    setSteps((current) => current.map(updateRedirect));
+    setSelectedStep((current) => current ? updateRedirect(current) : current);
+    return result;
+  };
+
+  const advanceSubmittedStep = async (
+    result: Parameters<typeof getSubmittedNextDocument>[0],
+    matches: (step: StepperDocumentItem) => boolean,
+    documentId: string | undefined,
+    visit: number,
+    anchor?: { id: string; type: string },
+  ) => {
+    const nextDocument = getSubmittedNextDocument(result);
+    const workflowId = anchor?.id || workflowAnchorId;
+    const workflowType = anchor?.type || workflowAnchorType;
+    let updatedSteps = steps;
+    if (!nextDocument && result.next_doc !== null && workflowId && !isInvalidPlaceholder(workflowId)) {
+      const refreshed = await getStepperListAction({ action: workflowType, step: workflowId, lang });
+      if (activeFetchSeqRef.current !== visit) return;
+      if (refreshed.success && isRealStepperList(refreshed.data)) {
+        updatedSteps = mergeStepperWithHidden(refreshed.data, steps);
+      }
+    }
+
+    if (nextDocument && !updatedSteps.some((step) => isSameWorkflowStep(step, { document_prefix: nextDocument.prefix }))) {
+      const template = DEFAULT_WORKFLOW_STEPPER_ITEMS.find((step) =>
+        isSameWorkflowStep(step, { document_prefix: nextDocument.prefix })
+      );
+      if (template) {
+        const index = updatedSteps.findIndex(matches);
+        updatedSteps = [...updatedSteps.slice(0, index + 1), template, ...updatedSteps.slice(index + 1)];
+      }
+    }
+
+    updatedSteps = updatedSteps.map((step) => matches(step) ? {
+      ...step,
+      ...(documentId ? { redirect_id: documentId } : {}),
+      status: 'COMPLETED',
+      is_enabled: true,
+    } : step);
+    const { nextStepToSelect, targetIdx } = result.next_doc === null
+      ? { nextStepToSelect: null, targetIdx: -1 }
+      : resolveSubmittedNextStep(updatedSteps.filter(isVisibleWorkflowStep), nextDocument, matches);
+    if (nextStepToSelect) {
+      updatedSteps = updatedSteps.map((step) => isSameWorkflowStep(step, nextStepToSelect) ? nextStepToSelect : step);
+    }
+    setSteps(updatedSteps);
+
+    if (nextStepToSelect) {
+      handleSelectStep(nextStepToSelect, targetIdx, {
+        skipEnabledCheck: true,
+        workflowId,
+        workflowType,
+        documentId: extractStepRedirectId(nextStepToSelect),
+      });
+    }
+  };
 
   const handleUpdateSteps = useCallback(
     (newSteps: StepperDocumentItem[]) => {
@@ -5277,13 +5316,13 @@ export function DocumentDraftWorkspace({
             selectedStep={selectedStep}
             lang={lang}
             dict={dict}
-            sellers={stepContext?.sellers ?? initialSellers}
-            buyers={stepContext?.buyers ?? initialBuyers}
-            products={stepContext?.products ?? initialProducts}
-            paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
-            currencies={stepContext?.currencies ?? initialCurrencies}
+            sellers={initialSellers}
+            buyers={initialBuyers}
+            products={initialProducts}
+            paymentTerms={initialPaymentTerms}
+            currencies={initialCurrencies}
             shippingTerms={shippingTerms}
-            countries={stepContext?.countries ?? initialCountries}
+            countries={initialCountries}
             onUpdateSteps={handleFormStepUpdate}
             onSaveSuccess={(savedId, savedData) => {
               if (activeFetchSeqRef.current !== renderedVisit) return;
@@ -5342,108 +5381,29 @@ export function DocumentDraftWorkspace({
               return res;
             })}
             onSelectStep={handleSelectStep}
-            onSubmitContract={(formData) => runDraftMutation(async () => {
-              const submitVisit = activeFetchSeqRef.current;
-              const res = await submitConfirmationAction(formData, lang);
-              if (finalizeLeaveIfPending(res)) return res;
-              if (res?.success) {
-                const confId =
-                  res.confirmation_id ||
-                  res.data?.confirmation_id ||
-                  (res.id && res.id !== res.data?.contract_id ? res.id : null) ||
-                  formData?.id ||
-                  draftId;
-                const nextDoc = getSubmittedNextDocument(res);
-                const generatedContractId =
-                  res.contract_id ||
-                  res.data?.contract_id ||
-                  (nextDoc && isContractStep({ document_prefix: nextDoc.prefix }) ? nextDoc.id : null) ||
-                  null;
+            onSubmitContract={(payload) => runDraftMutation(async () => {
+              const visit = activeFetchSeqRef.current;
+              const result = await submitConfirmationAction(payload, lang);
+              if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                if (confId && !isInvalidPlaceholder(String(confId))) {
-                  setDraftId(String(confId));
-                }
-                const confNum =
-                  res.data?.confirmation_number ||
-                  res.data?.confirmationNumber ||
-                  res.data?.confirmation?.confirmation_number ||
-                  formData?.confirmation_number;
-
-                setConfirmationData((prev: any) => ({
-                  ...(prev || {}),
-                  ...(formData || {}),
-                  ...(res.data || {}),
-                  ...(confNum ? { confirmation_number: confNum } : {}),
-                  status: 'COMPLETED',
-                  id: confId || prev?.id,
-                  _id: confId || prev?._id,
-                  confirmation_id: confId || prev?.confirmation_id,
-                }));
-
-                // Immediately update steps optimistically so confirmation is marked completed
-                // and contract redirect_id is set if generatedContractId exists
-                let updatedSteps = steps.map((s) => {
-                  if (isConfirmationStep(s)) {
-                    return {
-                      ...s,
-                      status: 'COMPLETED',
-                      completed: true,
-                      is_enabled: true,
-                      isEnabled: true,
-                      redirect_id: confId || s.redirect_id,
-                      redirectId: confId || s.redirectId,
-                    };
-                  }
-                  if (isContractStep(s) && generatedContractId) {
-                    return {
-                      ...s,
-                      is_enabled: true,
-                      isEnabled: true,
-                      redirect_id: generatedContractId,
-                      redirectId: generatedContractId,
-                    };
-                  }
-                  return s;
-                });
-                setSteps(updatedSteps);
-
-                if (generatedContractId) {
-                  setContractData((prev: any) => ({
-                    ...(prev || {}),
-                    id: generatedContractId,
-                    contract_id: generatedContractId,
-                  }));
-                }
-
-                // Update stepper to reflect completion and switch to next step
-                try {
-                  const stepperParam = confId || workflowAnchorId || draftId;
-                  const stepperRes = await getStepperListAction({
-                    action: 'confirmation',
-                    step: String(stepperParam),
-                    lang,
-                  });
-                  if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0) {
-                    updatedSteps = mergeStepperWithHidden(stepperRes.data, updatedSteps);
-                    setSteps(updatedSteps);
-                  }
-                } catch (stepErr) {
-                  console.error('[DocumentDraftWorkspace] Stepper refresh error:', stepErr);
-                }
-
-                const visibleList = updatedSteps.filter(isVisibleWorkflowStep);
-                const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                  visibleList, nextDoc || (generatedContractId ? { id: generatedContractId, prefix: 'contract' } : null), isConfirmationStep, true
-                );
-                if (nextStepToSelect && targetIdx >= 0 && activeFetchSeqRef.current === submitVisit) {
-                  setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStepToSelect) ? nextStepToSelect : step));
-                  handleSelectStep(nextStepToSelect, targetIdx, {
-                    skipEnabledCheck: true,
-                    workflowId: sanitizeDocId(confId) || undefined,
-                  });
-                }
-              }
-              return res;
+              const confirmationId = result.confirmation_id || effectiveConfirmationId || payload.id;
+              const contractId = result.contract_id;
+              if (confirmationId) setDraftId(confirmationId);
+              setConfirmationData((previous: any) => ({
+                ...previous,
+                ...payload,
+                ...(confirmationId ? { id: confirmationId, confirmation_id: confirmationId } : {}),
+                status: 'COMPLETED',
+              }));
+              await advanceSubmittedStep(
+                { ...result, next_doc: getSubmittedNextDocument(result) || (contractId ? { id: contractId, prefix: 'contract' } : undefined) },
+                isConfirmationStep,
+                confirmationId,
+                visit,
+                confirmationId ? { id: confirmationId, type: 'confirmation' }
+                  : contractId ? { id: contractId, type: 'contract' } : undefined,
+              );
+              return result;
             })}
           />
         </DraftFormPane>
@@ -5461,13 +5421,13 @@ export function DocumentDraftWorkspace({
             onSelectStep={handleSelectStep}
             lang={lang}
             dict={dict}
-            sellers={stepContext?.sellers ?? initialSellers}
-            buyers={stepContext?.buyers ?? initialBuyers}
-            products={stepContext?.products ?? initialProducts}
-            paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
-            currencies={stepContext?.currencies ?? initialCurrencies}
+            sellers={initialSellers}
+            buyers={initialBuyers}
+            products={initialProducts}
+            paymentTerms={initialPaymentTerms}
+            currencies={initialCurrencies}
             shippingTerms={shippingTerms}
-            documentsList={stepContext?.documents ?? initialDocumentList}
+            documentsList={initialDocumentList}
             onSaveSuccess={(savedId: string, savedData?: any) => {
               if (activeFetchSeqRef.current !== renderedVisit) return;
               if (savedId) {
@@ -5514,407 +5474,24 @@ export function DocumentDraftWorkspace({
                 }
               }
             }}
-              onSaveDraft={(formData) => runDraftMutation(async () => {
-                const confStep = steps.find((s) => isConfirmationStep(s));
-                const confId = sanitizeDocId(
-                  effectiveConfirmationId ||
-                  confStep?.redirect_id ||
-                  (confStep as any)?.redirectId ||
-                  initialData?.confirmation_id ||
-                  initialData?.confirmationId
-                );
+              onSaveDraft={(payload) => runDraftMutation(() =>
+                saveWorkflowDraft(saveContractDraftAction, isContractStep, payload, canonicalContractId)
+              )}
+              onSubmitContract={(payload, passedId) => runDraftMutation(async () => {
+                const visit = activeFetchSeqRef.current;
+                const id = await resolveDocumentMutationId(isContractStep, canonicalContractId, passedId);
+                if (!id) return missingWorkflowDocumentId();
+                const result = await submitContractAction(payload, lang, id);
+                if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                const activeDocId =
-                  (canonicalContractId && canonicalContractId !== confId ? canonicalContractId : null) ||
-                  (contractIdFromStepper && contractIdFromStepper !== confId ? contractIdFromStepper : null) ||
-                  (() => {
-                    const cid = sanitizeDocId(contractData?.contract_id || contractData?.id || initialContractData?.contract_id || initialContractData?.id);
-                    return cid && cid !== confId ? cid : null;
-                  })() ||
-                  (() => {
-                    const stepContract = steps.find((s) => isContractStep(s));
-                    const stepId = extractStepRedirectId(stepContract);
-                    return stepId && stepId !== confId ? stepId : null;
-                  })() ||
-                  (draftId && draftId !== confId ? draftId : null);
-
-                const validEffectiveId =
-                  activeDocId &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|step-\d+)$/i.test(activeDocId) &&
-                  activeDocId !== confId
-                    ? activeDocId
-                    : undefined;
-
-                if (validEffectiveId && typeof formData?.set === 'function') {
-                  formData.set('id', validEffectiveId);
-                  formData.set('contract_id', validEffectiveId);
-                } else if (typeof formData?.delete === 'function') {
-                  formData.delete('id');
-                  formData.delete('contract_id');
-                  formData.delete('sales_contract_id');
-                } else if (formData && typeof formData === 'object') {
-                  if (validEffectiveId) {
-                    formData.id = validEffectiveId;
-                    formData.contract_id = validEffectiveId;
-                  } else {
-                    delete formData.id;
-                    delete formData.contract_id;
-                    delete formData.sales_contract_id;
-                  }
-                }
-
-                if (confId && typeof formData?.set === 'function' && !formData.get('confirmation_id')) {
-                  formData.set('confirmation_id', confId);
-                } else if (confId && formData && typeof formData === 'object' && !formData.confirmation_id) {
-                  formData.confirmation_id = confId;
-                }
-
-                const res = await saveContractDraftAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = sanitizeDocId(res.contract_id || res.id) || validEffectiveId;
-                  if (newId && !effectiveConfirmationId) {
-                    setDraftId(String(newId));
-                  }
-
-                  if (res.data) {
-                    const extracted = extractContractData(res.data) || res.data;
-                    const rawContNum =
-                      extracted?.contract_number ||
-                      extracted?.contractNumber ||
-                      extracted?.contract_no ||
-                      res.data?.contract_number ||
-                      res.data?.contractNumber ||
-                      (typeof formData?.get === 'function' ? formData.get('contract_number') : null);
-                    const hasSplits = Boolean(
-                      (extracted?.splits && Array.isArray(extracted.splits) && extracted.splits.length > 0) ||
-                      extracted?.has_splits ||
-                      extracted?.is_split ||
-                      extracted?.is_partial ||
-                      extracted?.partial_shipment_allowed
-                    );
-                    const contNum = cleanBaseContractNumber(rawContNum, hasSplits || isPartialContractNumber(rawContNum)) || rawContNum;
-                    setContractData((prev: any) => {
-                      const updated = { ...(prev || {}) };
-                      if (extracted && typeof extracted === 'object') {
-                        for (const [k, v] of Object.entries(extracted)) {
-                          if (v !== undefined) {
-                            updated[k] = v;
-                          }
-                        }
-                      }
-                      updated._is_contract_loaded = true;
-                      if (newId) {
-                        updated.id = newId;
-                        updated.contract_id = newId;
-                      }
-                      if (contNum) {
-                        updated.contract_number = contNum;
-                      }
-                      const submittedDocs = formData?.documents_required;
-                      if (Array.isArray(submittedDocs)) {
-                        updated.documents_required = submittedDocs;
-                        updated.documents = submittedDocs;
-                        updated.required_documents = submittedDocs;
-                        updated.ectn_field = formData.ectn_field;
-                        updated.coc_fields = formData.coc_fields;
-                      }
-                      const isFormData = typeof formData?.get === 'function';
-                      const getVal = (key: string) => isFormData ? formData.get(key) : (formData as any)?.[key];
-                      if (isFormData && (formData.get('remove_seller_signature') === 'true' || formData.get('seller_signature') === '')) {
-                        updated.seller_signature = null;
-                        updated.seller_signature_url = null;
-                        updated.exporter_signature = null;
-                        updated.exporter_signature_url = null;
-                      }
-                      if (isFormData && (formData.get('remove_buyer_signature') === 'true' || formData.get('buyer_signature') === '')) {
-                        updated.buyer_signature = null;
-                        updated.buyer_signature_url = null;
-                        updated.importer_signature = null;
-                        updated.importer_signature_url = null;
-                      }
-                      const brokerAllowedVal = String(getVal('sales_broker_allowed') ?? getVal('is_broker') ?? '');
-                      if (
-                        brokerAllowedVal === 'false' ||
-                        getVal('remove_broker_signature') === 'true' ||
-                        getVal('remove_sales_broker_signature') === 'true' ||
-                        getVal('broker_signature') === ''
-                      ) {
-                        updated.broker_signature = null;
-                        updated.broker_signature_url = null;
-                        updated.sales_broker_signature = null;
-                        updated.sales_broker_signature_url = null;
-                      }
-                      if (brokerAllowedVal === 'false') {
-                        updated.is_broker = false;
-                        updated.sales_broker_allowed = false;
-                        updated.broker_commission_type = null;
-                        updated.sales_broker_type = null;
-                        updated.broker_commission = null;
-                        updated.sales_broker_commission = null;
-                        updated.broker_commission_amt = null;
-                        updated.broker_commission_amount = null;
-                        updated.sales_broker_amount = null;
-                        updated.broker_name = null;
-                        updated.sales_broker_name = null;
-                      }
-                      const advanceVal = String(getVal('any_advance') ?? getVal('has_advance') ?? '');
-                      if (advanceVal === 'false') {
-                        updated.any_advance = false;
-                        updated.has_advance = false;
-                        updated.advance = false;
-                        updated.advance_payment_type = null;
-                        updated.advance_type = null;
-                        updated.advance_payment_amt = null;
-                        updated.advance_amount = null;
-                        updated.advance_payment = null;
-                        updated.advance_payment_pct = null;
-                        updated.advance_percentage = null;
-                        updated.advance_pct = null;
-                      }
-                      return updated;
-                    });
-                  }
-
-                  // Concurrently refresh stepper list from backend so all steps stay fresh
-                  try {
-                    const stepperParam = workflowAnchorId;
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(stepperParam),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0 && isRealStepperList(stepperRes.data)) {
-                      setSteps((prevSteps) => mergeStepperWithHidden(stepperRes.data, prevSteps));
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Stepper refresh error:', stepErr);
-                  }
-                }
-                return res;
-              })}
-              onSubmitContract={(formData, passedId) => runDraftMutation(async () => {
-                const submitVisit = activeFetchSeqRef.current;
-                const confStep = steps.find((s) => isConfirmationStep(s));
-                const confId = sanitizeDocId(
-                  effectiveConfirmationId ||
-                  confStep?.redirect_id ||
-                  (confStep as any)?.redirectId ||
-                  initialData?.confirmation_id ||
-                  initialData?.confirmationId
-                );
-
-                const rawContractId =
-                  (passedId && passedId !== confId ? passedId : null) ||
-                  (canonicalContractId && canonicalContractId !== confId ? canonicalContractId : null) ||
-                  (contractIdFromStepper && contractIdFromStepper !== confId ? contractIdFromStepper : null) ||
-                  (() => {
-                    const cid = sanitizeDocId(contractData?.contract_id || contractData?.id || initialContractData?.contract_id || initialContractData?.id);
-                    return cid && cid !== confId ? cid : null;
-                  })() ||
-                  (() => {
-                    const stepContract = steps.find((s) => isContractStep(s));
-                    const stepId = extractStepRedirectId(stepContract);
-                    return stepId && stepId !== confId ? stepId : null;
-                  })() ||
-                  (draftId && draftId !== confId ? draftId : null);
-
-                const validEffectiveId =
-                  rawContractId &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|step-\d+)$/i.test(rawContractId) &&
-                  rawContractId !== confId
-                    ? rawContractId
-                    : undefined;
-
-                if (validEffectiveId && typeof formData?.set === 'function') {
-                  formData.set('id', validEffectiveId);
-                  formData.set('contract_id', validEffectiveId);
-                } else if (typeof formData?.delete === 'function') {
-                  formData.delete('id');
-                  formData.delete('contract_id');
-                  formData.delete('sales_contract_id');
-                } else if (formData && typeof formData === 'object') {
-                  if (validEffectiveId) {
-                    formData.id = validEffectiveId;
-                    formData.contract_id = validEffectiveId;
-                  } else {
-                    delete formData.id;
-                    delete formData.contract_id;
-                    delete formData.sales_contract_id;
-                  }
-                }
-
-                if (confId && typeof formData?.set === 'function' && !formData.get('confirmation_id')) {
-                  formData.set('confirmation_id', confId);
-                } else if (confId && formData && typeof formData === 'object' && !formData.confirmation_id) {
-                  formData.confirmation_id = confId;
-                }
-
-                const contractDocId = validEffectiveId || (canonicalContractId && canonicalContractId !== confId ? canonicalContractId : undefined);
-                const res = await submitContractAction(formData, lang, contractDocId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const returnedContractId =
-                    res.contract_id ||
-                    (res.id && res.id !== res.proforma_id ? res.id : null) ||
-                    contractDocId;
-
-                  if (returnedContractId) {
-                    setDraftId(String(returnedContractId));
-                  }
-                  if (res.data) {
-                    const isNextDocProforma = Boolean(res.data.proforma_number || res.data.proforma_id);
-                    const extracted = !isNextDocProforma ? (extractContractData(res.data) || res.data) : null;
-                    const rawContNum =
-                      extracted?.contract_number ||
-                      extracted?.contractNumber ||
-                      extracted?.contract_no ||
-                      (typeof formData?.get === 'function' ? formData.get('contract_number') : (formData as any)?.contract_number);
-                    const hasSplits = Boolean(
-                      (extracted?.splits && Array.isArray(extracted.splits) && extracted.splits.length > 0) ||
-                      extracted?.has_splits ||
-                      extracted?.is_split ||
-                      extracted?.is_partial ||
-                      extracted?.partial_shipment_allowed
-                    );
-                    const contNum = cleanBaseContractNumber(rawContNum, hasSplits || isPartialContractNumber(rawContNum)) || rawContNum;
-                    setContractData((prev: any) => {
-                      const updated = { ...(prev || {}) };
-                      if (extracted && typeof extracted === 'object') {
-                        for (const [k, v] of Object.entries(extracted)) {
-                          if (v !== undefined) {
-                            updated[k] = v;
-                          }
-                        }
-                      }
-                      if (returnedContractId) {
-                        updated.id = String(returnedContractId);
-                        updated.contract_id = String(returnedContractId);
-                      }
-                      if (contNum) {
-                        updated.contract_number = contNum;
-                      }
-                      const submittedDocs = formData?.documents_required;
-                      if (Array.isArray(submittedDocs)) {
-                        updated.documents_required = submittedDocs;
-                        updated.documents = submittedDocs;
-                        updated.required_documents = submittedDocs;
-                        updated.ectn_field = formData.ectn_field;
-                        updated.coc_fields = formData.coc_fields;
-                      }
-                      const isFormData = typeof formData?.get === 'function';
-                      const getVal = (key: string) => isFormData ? formData.get(key) : (formData as any)?.[key];
-                      if (isFormData && (formData.get('remove_seller_signature') === 'true' || formData.get('seller_signature') === '')) {
-                        updated.seller_signature = null;
-                        updated.seller_signature_url = null;
-                        updated.exporter_signature = null;
-                        updated.exporter_signature_url = null;
-                      }
-                      if (isFormData && (formData.get('remove_buyer_signature') === 'true' || formData.get('buyer_signature') === '')) {
-                        updated.buyer_signature = null;
-                        updated.buyer_signature_url = null;
-                        updated.importer_signature = null;
-                        updated.importer_signature_url = null;
-                      }
-                      const brokerAllowedVal = String(getVal('sales_broker_allowed') ?? getVal('is_broker') ?? '');
-                      if (
-                        brokerAllowedVal === 'false' ||
-                        getVal('remove_broker_signature') === 'true' ||
-                        getVal('remove_sales_broker_signature') === 'true' ||
-                        getVal('broker_signature') === ''
-                      ) {
-                        updated.broker_signature = null;
-                        updated.broker_signature_url = null;
-                        updated.sales_broker_signature = null;
-                        updated.sales_broker_signature_url = null;
-                      }
-                      if (brokerAllowedVal === 'false') {
-                        updated.is_broker = false;
-                        updated.sales_broker_allowed = false;
-                        updated.broker_commission_type = null;
-                        updated.sales_broker_type = null;
-                        updated.broker_commission = null;
-                        updated.sales_broker_commission = null;
-                        updated.broker_commission_amt = null;
-                        updated.broker_commission_amount = null;
-                        updated.sales_broker_amount = null;
-                        updated.broker_name = null;
-                        updated.sales_broker_name = null;
-                      }
-                      const advanceVal = String(getVal('any_advance') ?? getVal('has_advance') ?? '');
-                      if (advanceVal === 'false') {
-                        updated.any_advance = false;
-                        updated.has_advance = false;
-                        updated.advance = false;
-                        updated.advance_payment_type = null;
-                        updated.advance_type = null;
-                        updated.advance_payment_amt = null;
-                        updated.advance_amount = null;
-                        updated.advance_payment = null;
-                        updated.advance_payment_pct = null;
-                        updated.advance_percentage = null;
-                        updated.advance_pct = null;
-                      }
-                      return updated;
-                    });
-                  }
-                  const legacyProformaId = sanitizeDocId(res.proforma_id);
-                  const nextDoc = getSubmittedNextDocument(res) ||
-                    (!isPlaceholder(legacyProformaId) && legacyProformaId !== confId && legacyProformaId !== returnedContractId
-                      ? { id: legacyProformaId, prefix: 'proforma_invoice' }
-                      : null);
-                  const nextDocId = nextDoc && isProformaStep({ document_prefix: nextDoc.prefix }) ? nextDoc.id : '';
-                  if (nextDocId) {
-                    setProformaData((prev: any) => ({
-                      ...(prev || {}),
-                      id: nextDocId,
-                      proforma_id: nextDocId,
-                    }));
-                  }
-
-                  // Update stepper to reflect completion and switch to next step
-                  let targetList = steps;
-                  try {
-                    const stepperParam = workflowAnchorId;
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(stepperParam),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0) {
-                      targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-submit contract stepper error:', stepErr);
-                  }
-
-                  targetList = targetList.map((s) =>
-                    isProformaStep(s)
-                      ? { ...s, redirect_id: nextDocId || s.redirect_id, redirectId: nextDocId || s.redirectId, is_enabled: true, isEnabled: true }
-                      : isContractStep(s)
-                      ? {
-                          ...s,
-                          status: 'COMPLETED',
-                          is_enabled: true,
-                          isEnabled: true,
-                          redirect_id: String(returnedContractId || s.redirect_id || ''),
-                          redirectId: String(returnedContractId || s.redirectId || ''),
-                          contract_id: String(returnedContractId || s.contract_id || ''),
-                        }
-                      : s
-                  );
-                  setSteps(targetList);
-
-                  const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                    visibleList, nextDoc, isContractStep, true
-                  );
-                  if (nextStepToSelect && targetIdx >= 0 && activeFetchSeqRef.current === submitVisit) {
-                    setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStepToSelect) ? nextStepToSelect : step));
-                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
-                  }
-                }
-                return res;
+                const documentId = result.id || id;
+                setContractData((previous: any) => ({
+                  ...previous,
+                  status: 'COMPLETED',
+                  ...(documentId ? { id: documentId, contract_id: documentId } : {}),
+                }));
+                await advanceSubmittedStep(result, isContractStep, documentId, visit);
+                return result;
               })}
             />
         </DraftFormPane>
@@ -5935,11 +5512,11 @@ export function DocumentDraftWorkspace({
             onSelectStep={handleSelectStep}
             lang={lang}
             dict={dict}
-            sellers={stepContext?.sellers ?? initialSellers}
-            buyers={stepContext?.buyers ?? initialBuyers}
-            products={stepContext?.products ?? initialProducts}
-            paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
-            currencies={stepContext?.currencies ?? initialCurrencies}
+            sellers={initialSellers}
+            buyers={initialBuyers}
+            products={initialProducts}
+            paymentTerms={initialPaymentTerms}
+            currencies={initialCurrencies}
             shippingTerms={shippingTerms}
             onSaveSuccess={(savedId: string, savedData?: any) => {
               if (activeFetchSeqRef.current !== renderedVisit) return;
@@ -5969,268 +5546,24 @@ export function DocumentDraftWorkspace({
                 }
               }
             }}
-              onSaveDraft={(formData) => runDraftMutation(async () => {
-                const validEffectiveId = canonicalProformaId || undefined;
+              onSaveDraft={(payload) => runDraftMutation(() =>
+                saveWorkflowDraft(saveProformaDraftAction, isProformaStep, payload, canonicalProformaId)
+              )}
+              onSubmitProforma={(payload, passedId) => runDraftMutation(async () => {
+                const visit = activeFetchSeqRef.current;
+                const id = await resolveDocumentMutationId(isProformaStep, canonicalProformaId, passedId);
+                if (!id) return missingWorkflowDocumentId();
+                const result = await submitProformaAction(payload, lang, id);
+                if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                if (typeof formData?.set === 'function') {
-                  if (validEffectiveId) {
-                    formData.set('id', validEffectiveId);
-                    formData.set('proforma_id', validEffectiveId);
-                  }
-                  if (!formData.get('contract_id') && canonicalContractId) formData.set('contract_id', canonicalContractId);
-                  if (!formData.get('confirmation_id') && (effectiveConfirmationId || rootWorkflowId)) {
-                    formData.set('confirmation_id', effectiveConfirmationId || rootWorkflowId);
-                  }
-                }
-
-                const res = await saveProformaDraftAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = sanitizeDocId(res.id) || validEffectiveId;
-                  if (newId) {
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isProformaStep(s)
-                          ? { ...s, redirect_id: String(newId), redirectId: String(newId), status: s.status || 'draft' }
-                          : s
-                      )
-                    );
-                  }
-                  const extracted = extractProformaData(res.data) || (typeof res.data === 'object' && res.data !== null ? res.data : {});
-                  const isFormDataObj = typeof (formData as any)?.get === 'function';
-                  const formValues = isFormDataObj ? {} : (typeof formData === 'object' ? formData : {});
-                  setProformaData((prev: any) => {
-                    const updated: any = {
-                      ...(prev || {}),
-                      ...formValues,
-                      _is_proforma_loaded: true,
-                      ...(extracted && typeof extracted === 'object'
-                        ? Object.fromEntries(Object.entries(extracted).filter(([, v]) => v !== undefined && v !== null))
-                        : {}),
-                      ...(newId ? { id: String(newId), proforma_id: String(newId) } : {}),
-                    };
-                    if (isFormDataObj) {
-                      const syncTextFields: Array<[string, string[]]> = [
-                        ['invoice_number', ['invoice_number', 'invoice_no']],
-                        ['invoice_date', ['invoice_date']],
-                        ['gst_number', ['gst_number', 'registration_number']],
-                        ['buyer_order_no_date', ['buyer_order_no_date', 'buyer_order_no']],
-                        ['bank_charges_note', ['bank_charges_note']],
-                        ['comment_label', ['comment_label', 'comment_title']],
-                        ['comment_value', ['comment_value', 'comment_text']],
-                        ['pdf_title', ['pdf_title', 'document_title', 'title']],
-                      ];
-                      for (const [formKey, targetKeys] of syncTextFields) {
-                        const val = formData.get(formKey);
-                        if (typeof val === 'string') {
-                          for (const tk of targetKeys) {
-                            updated[tk] = val;
-                          }
-                        }
-                      }
-                      const letterheadVal = formData.get('letterhead_space');
-                      if (letterheadVal === 'true' || letterheadVal === 'false') {
-                        const boolVal = letterheadVal === 'true';
-                        updated.letterhead_space = boolVal;
-                        updated.header_enabled = boolVal;
-                        updated.letterhead = boolVal;
-                      }
-                      const watermarkVal = formData.get('is_watermark_enabled');
-                      if (watermarkVal === 'true' || watermarkVal === 'false') {
-                        const boolVal = watermarkVal === 'true';
-                        updated.is_watermark_enabled = boolVal;
-                        updated.watermark = boolVal;
-                      }
-                      const bankIdFromForm = formData.get('bank_details_id') || formData.get('bank_account_id');
-                      if (bankIdFromForm !== null && bankIdFromForm !== undefined && String(bankIdFromForm).trim() !== '') {
-                        updated.bank_details_id = String(bankIdFromForm).trim();
-                        updated.bank_account_id = String(bankIdFromForm).trim();
-                      }
-                      const bankDetailsFromForm = formData.get('bank_details');
-                      if (bankDetailsFromForm !== null && bankDetailsFromForm !== undefined && String(bankDetailsFromForm).trim() !== '') {
-                        updated.bank_details = String(bankDetailsFromForm).trim();
-                      }
-                      const otherRef = formData.get('other_reference') || formData.get('other_references');
-                      if (otherRef !== null && otherRef !== undefined) {
-                        updated.other_reference = String(otherRef);
-                        updated.other_references = String(otherRef);
-                      }
-                      const sigLabel = formData.get('seller_signature_label') || formData.get('authority_signature_title');
-                      if (sigLabel !== null && sigLabel !== undefined) {
-                        updated.seller_signature_label = String(sigLabel);
-                        updated.authority_signature_title = String(sigLabel);
-                      }
-                      if (formData.get('remove_seller_signature') === 'true' || formData.get('seller_signature') === '') {
-                        updated.seller_signature = null;
-                        updated.seller_signature_url = null;
-                        updated.signature = null;
-                        updated.authorised_signature = null;
-                        updated.stamp_image_url = null;
-                      }
-                    }
-                    return updated;
-                  });
-                  try {
-                    const stepperParam = workflowAnchorId;
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(stepperParam),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0 && isRealStepperList(stepperRes.data)) {
-                      setSteps((prevSteps) => mergeStepperWithHidden(stepperRes.data, prevSteps));
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-save proforma stepper error:', stepErr);
-                  }
-                }
-                return res;
-              })}
-              onSubmitProforma={(formData, passedId) => runDraftMutation(async () => {
-                const submitVisit = activeFetchSeqRef.current;
-                const cleanPassed = sanitizeDocId(passedId);
-                const validEffectiveId =
-                  cleanPassed && cleanPassed !== canonicalContractId && cleanPassed !== effectiveConfirmationId
-                    ? cleanPassed
-                    : canonicalProformaId || undefined;
-
-                if (typeof formData?.set === 'function') {
-                  if (validEffectiveId) {
-                    formData.set('id', validEffectiveId);
-                    formData.set('proforma_id', validEffectiveId);
-                  }
-                  if (!formData.get('contract_id') && canonicalContractId) formData.set('contract_id', canonicalContractId);
-                  if (!formData.get('confirmation_id') && (effectiveConfirmationId || rootWorkflowId)) {
-                    formData.set('confirmation_id', effectiveConfirmationId || rootWorkflowId);
-                  }
-                }
-
-                const res = await submitProformaAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = sanitizeDocId(res.id) || validEffectiveId;
-                  if (newId) {
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isProformaStep(s)
-                          ? { ...s, redirect_id: String(newId), redirectId: String(newId), status: 'completed' }
-                          : s
-                      )
-                    );
-                  }
-                  const extracted = extractProformaData(res.data) || (typeof res.data === 'object' && res.data !== null ? res.data : {});
-                  const isFormDataObj = typeof (formData as any)?.get === 'function';
-                  const formValues = isFormDataObj ? {} : (typeof formData === 'object' ? formData : {});
-                  setProformaData((prev: any) => {
-                    const updated: any = {
-                      ...(prev || {}),
-                      ...formValues,
-                      ...(extracted && typeof extracted === 'object'
-                        ? Object.fromEntries(Object.entries(extracted).filter(([, v]) => v !== undefined && v !== null))
-                        : {}),
-                      status: extracted?.status || 'COMPLETED',
-                      proforma_status: extracted?.proforma_status || 'COMPLETED',
-                      ...(newId ? { id: String(newId), proforma_id: String(newId) } : {}),
-                    };
-                    if (isFormDataObj) {
-                      const syncTextFields: Array<[string, string[]]> = [
-                        ['invoice_number', ['invoice_number', 'invoice_no']],
-                        ['invoice_date', ['invoice_date']],
-                        ['gst_number', ['gst_number', 'registration_number']],
-                        ['buyer_order_no_date', ['buyer_order_no_date', 'buyer_order_no']],
-                        ['bank_charges_note', ['bank_charges_note']],
-                        ['comment_label', ['comment_label', 'comment_title']],
-                        ['comment_value', ['comment_value', 'comment_text']],
-                        ['pdf_title', ['pdf_title', 'document_title', 'title']],
-                      ];
-                      for (const [formKey, targetKeys] of syncTextFields) {
-                        const val = formData.get(formKey);
-                        if (typeof val === 'string') {
-                          for (const tk of targetKeys) {
-                            updated[tk] = val;
-                          }
-                        }
-                      }
-                      const letterheadVal = formData.get('letterhead_space');
-                      if (letterheadVal === 'true' || letterheadVal === 'false') {
-                        const boolVal = letterheadVal === 'true';
-                        updated.letterhead_space = boolVal;
-                        updated.header_enabled = boolVal;
-                        updated.letterhead = boolVal;
-                      }
-                      const watermarkVal = formData.get('is_watermark_enabled');
-                      if (watermarkVal === 'true' || watermarkVal === 'false') {
-                        const boolVal = watermarkVal === 'true';
-                        updated.is_watermark_enabled = boolVal;
-                        updated.watermark = boolVal;
-                      }
-                      const bankIdFromForm = formData.get('bank_details_id') || formData.get('bank_account_id');
-                      if (bankIdFromForm !== null && bankIdFromForm !== undefined && String(bankIdFromForm).trim() !== '') {
-                        updated.bank_details_id = String(bankIdFromForm).trim();
-                        updated.bank_account_id = String(bankIdFromForm).trim();
-                      }
-                      const bankDetailsFromForm = formData.get('bank_details');
-                      if (bankDetailsFromForm !== null && bankDetailsFromForm !== undefined && String(bankDetailsFromForm).trim() !== '') {
-                        updated.bank_details = String(bankDetailsFromForm).trim();
-                      }
-                      const otherRef = formData.get('other_reference') || formData.get('other_references');
-                      if (otherRef !== null && otherRef !== undefined) {
-                        updated.other_reference = String(otherRef);
-                        updated.other_references = String(otherRef);
-                      }
-                      const sigLabel = formData.get('seller_signature_label') || formData.get('authority_signature_title');
-                      if (sigLabel !== null && sigLabel !== undefined) {
-                        updated.seller_signature_label = String(sigLabel);
-                        updated.authority_signature_title = String(sigLabel);
-                      }
-                      if (formData.get('remove_seller_signature') === 'true' || formData.get('seller_signature') === '') {
-                        updated.seller_signature = null;
-                        updated.seller_signature_url = null;
-                        updated.signature = null;
-                        updated.authorised_signature = null;
-                        updated.stamp_image_url = null;
-                      }
-                    }
-                    return updated;
-                  });
-                  const nextDoc = getSubmittedNextDocument(res);
-                  const nextDocId = nextDoc && isShipmentInstructionStep({ document_prefix: nextDoc.prefix }) ? nextDoc.id : '';
-                  let targetList = steps;
-                  try {
-                    const stepperParam = workflowAnchorId;
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(stepperParam),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0) {
-                      targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-submit proforma stepper error:', stepErr);
-                  }
-
-                  if (nextDocId) {
-                    targetList = targetList.map((s) =>
-                      isShipmentInstructionStep(s)
-                        ? { ...s, redirect_id: nextDocId, redirectId: nextDocId, is_enabled: true, isEnabled: true }
-                        : isProformaStep(s)
-                        ? { ...s, status: 'COMPLETED', is_enabled: true, isEnabled: true }
-                        : s
-                    );
-                  }
-                  setSteps(targetList);
-
-                  const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                    visibleList, nextDoc, isProformaStep
-                  );
-                  if (nextStepToSelect && targetIdx >= 0 && activeFetchSeqRef.current === submitVisit) {
-                    setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStepToSelect) ? nextStepToSelect : step));
-                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
-                  }
-                }
-                return res;
+                const documentId = result.id || id;
+                setProformaData((previous: any) => ({
+                  ...previous,
+                  status: 'COMPLETED',
+                  ...(documentId ? { id: documentId, proforma_id: documentId } : {}),
+                }));
+                await advanceSubmittedStep(result, isProformaStep, documentId, visit);
+                return result;
               })}
             />
         </DraftFormPane>
@@ -6246,20 +5579,20 @@ export function DocumentDraftWorkspace({
               instructionId={canonicalShipmentInstructionId}
               shipmentInstructionId={canonicalShipmentInstructionId}
               initialConsignees={
-                !stepContext && initialConsigneesBuyerId &&
+                initialConsigneesBuyerId &&
                 buyerInstructionIdForShipment &&
                 sanitizeDocId(initialConsigneesBuyerId) === buyerInstructionIdForShipment
                   ? initialConsignees
                   : []
               }
               initialNotifyParties={
-                !stepContext && initialConsigneesBuyerId &&
+                initialConsigneesBuyerId &&
                 buyerInstructionIdForShipment &&
                 sanitizeDocId(initialConsigneesBuyerId) === buyerInstructionIdForShipment
                   ? initialNotifyParties
                   : []
               }
-              initialConsigneesBuyerId={stepContext ? '' : initialConsigneesBuyerId}
+              initialConsigneesBuyerId={initialConsigneesBuyerId}
               proformaId={canonicalProformaId}
               contractId={canonicalContractId}
               confirmationId={effectiveConfirmationId}
@@ -6269,28 +5602,17 @@ export function DocumentDraftWorkspace({
               onSelectStep={handleSelectStep}
               lang={lang}
               dict={dict}
-              sellers={stepContext?.sellers ?? initialSellers}
-              buyers={stepContext?.buyers ?? initialBuyers}
-              products={stepContext?.products ?? initialProducts}
-              currencies={stepContext?.currencies ?? initialCurrencies}
+              sellers={initialSellers}
+              buyers={initialBuyers}
+              products={initialProducts}
+              currencies={initialCurrencies}
               shippingTerms={shippingTerms}
-              countries={stepContext?.countries ?? initialCountries}
-              onSaveSuccess={async (savedId: string, savedData?: any) => {
+              countries={initialCountries}
+              onSaveSuccess={(savedId: string, savedData?: any) => {
                 if (activeFetchSeqRef.current !== renderedVisit) return;
                 if (savedId) {
                   const cleanSavedId = sanitizeDocId(savedId);
-                  let freshData = savedData;
-                  if (cleanSavedId && (!savedData || !savedData.goods_details || !savedData.port_of_loading)) {
-                    try {
-                      const freshRes = await getShipmentInstructionAction(cleanSavedId, lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    } catch (e) {
-                      console.warn('[DocumentDraftWorkspace] Re-fetch SI onSaveSuccess warning:', e);
-                    }
-                  }
-                  const extracted = extractShipmentInstructionData(freshData) || (freshData && typeof freshData === 'object' ? freshData : {});
+                  const extracted = extractShipmentInstructionData(savedData) || {};
                   setShipmentInstructionData((prev: any) => ({
                     ...(prev || {}),
                     ...(savedData || {}),
@@ -6319,266 +5641,29 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={(formData) => runDraftMutation(async () => {
-                const activeDocId =
-                  canonicalShipmentInstructionId ||
-                  sanitizeDocId(
-                    shipmentInstructionData?.shipment_instruction_id ||
-                    shipmentInstructionData?.id ||
-                    getStepSelfId(getShipmentInstructionStep(steps, selectedStep)) ||
-                    extractStepRedirectId(getShipmentInstructionStep(steps, selectedStep)) ||
-                    canonicalProformaId ||
-                    canonicalContractId ||
-                    effectiveConfirmationId ||
-                    rootWorkflowId ||
-                    draftId
-                  );
-                const validEffectiveId =
-                  activeDocId &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
+              onSaveDraft={(payload) => runDraftMutation(() =>
+                saveWorkflowDraft(saveShipmentInstructionDraftAction, isShipmentInstructionStep, payload, canonicalShipmentInstructionId)
+              )}
+              onSubmitInstruction={(payload, passedId) => runDraftMutation(async () => {
+                const visit = activeFetchSeqRef.current;
+                const id = await resolveDocumentMutationId(isShipmentInstructionStep, canonicalShipmentInstructionId, passedId);
+                if (!id) return missingWorkflowDocumentId();
+                const result = await submitShipmentInstructionAction(payload, lang, id);
+                if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                if (typeof formData?.set === 'function') {
-                  if (validEffectiveId) {
-                    formData.set('id', validEffectiveId);
-                    formData.set('shipment_instruction_id', validEffectiveId);
-                  }
-                  if (!formData.get('proforma_id') && canonicalProformaId) formData.set('proforma_id', canonicalProformaId);
-                  if (!formData.get('contract_id') && canonicalContractId) formData.set('contract_id', canonicalContractId);
-                  if (!formData.get('confirmation_id') && (effectiveConfirmationId || rootWorkflowId)) {
-                    formData.set('confirmation_id', effectiveConfirmationId || rootWorkflowId);
-                  }
-
-                  const marksVal =
-                    formData.get('marking_brand') ||
-                    formData.get('marks_and_numbers') ||
-                    formData.get('container_marks') ||
-                    formData.get('markingBrand');
-                  if (marksVal) {
-                    const strMarks = String(marksVal).trim();
-                    if (strMarks && strMarks !== '[object Object]' && strMarks !== 'undefined' && strMarks !== 'null') {
-                      if (!formData.get('marking_brand')) formData.set('marking_brand', strMarks);
-                      if (!formData.get('marks_and_numbers')) formData.set('marks_and_numbers', strMarks);
-                      if (!formData.get('container_marks')) formData.set('container_marks', strMarks);
-                    }
-                  }
-
-                  const discVal =
-                    formData.get('disclaimer') ||
-                    formData.get('special_instruction') ||
-                    formData.get('specialInstruction') ||
-                    formData.get('special_note');
-                  if (discVal) {
-                    const strDisc = String(discVal).trim();
-                    if (strDisc && strDisc !== '[object Object]' && strDisc !== 'undefined' && strDisc !== 'null') {
-                      if (!formData.get('disclaimer')) formData.set('disclaimer', strDisc);
-                      if (!formData.get('special_instruction')) formData.set('special_instruction', strDisc);
-                    }
-                  }
+                const documentId = result.id || id;
+                setShipmentInstructionData((previous: any) => ({
+                  ...previous,
+                  status: 'COMPLETED',
+                  ...(documentId ? { id: documentId, shipment_instruction_id: documentId } : {}),
+                }));
+                if (documentId) {
+                  setPinnedWorkflowAnchorId(documentId);
+                  setPinnedWorkflowAnchorType('document');
                 }
-
-                const res = await saveShipmentInstructionDraftAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.shipment_instruction_id || validEffectiveId;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isShipmentInstructionStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                          : s
-                      )
-                    );
-                    const savedTcVal =
-                      formData.get('transit_clause_value') ||
-                      formData.get('transitClauseValue');
-                    const savedTcCountry =
-                      formData.get('transit_clause_country_id') ||
-                      formData.get('transit_clause_country') ||
-                      formData.get('transitClauseCountry');
-
-                    let freshData = res.data;
-                    try {
-                      const freshRes = await getShipmentInstructionAction(cleanNewId, lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    } catch (e) {
-                      console.warn('[DocumentDraftWorkspace] Re-fetch SI onSaveDraft warning:', e);
-                    }
-
-                    const extracted = extractShipmentInstructionData(freshData) || (freshData && typeof freshData === 'object' ? freshData : {});
-
-                    setShipmentInstructionData((prev: any) => ({
-                      ...(prev || {}),
-                      ...(res.data || {}),
-                      ...(extracted && typeof extracted === 'object' ? extracted : {}),
-                      ...(savedTcVal !== null && savedTcVal !== undefined ? { transit_clause_value: String(savedTcVal) } : {}),
-                      ...(savedTcCountry !== null && savedTcCountry !== undefined ? { transit_clause_country_id: String(savedTcCountry) } : {}),
-                      id: cleanNewId,
-                      shipment_instruction_id: cleanNewId,
-                    }));
-                    setPinnedWorkflowAnchorId(cleanNewId);
-                    setPinnedWorkflowAnchorType('document');
-                    if (typeof window !== 'undefined') {
-                      const url = new URL(window.location.href);
-                      url.searchParams.set('id', cleanNewId);
-                      url.searchParams.set('step', 'shipment');
-                      window.history.replaceState(null, '', url.toString());
-                    }
-                    return {
-                      ...res,
-                      data: freshData || res.data,
-                    };
-                  }
-                }
-                return res;
-              })}
-              onSubmitInstruction={(formData, passedId) => runDraftMutation(async () => {
-                const activeDocId =
-                  canonicalShipmentInstructionId ||
-                  sanitizeDocId(
-                    shipmentInstructionData?.shipment_instruction_id ||
-                    shipmentInstructionData?.id ||
-                    getStepSelfId(getShipmentInstructionStep(steps, selectedStep)) ||
-                    extractStepRedirectId(getShipmentInstructionStep(steps, selectedStep)) ||
-                    canonicalProformaId ||
-                    canonicalContractId ||
-                    effectiveConfirmationId ||
-                    rootWorkflowId ||
-                    draftId
-                  );
-                const validEffectiveId =
-                  activeDocId &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|step-\d+)$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                if (typeof formData?.set === 'function') {
-                  if (validEffectiveId) {
-                    formData.set('id', validEffectiveId);
-                    formData.set('shipment_instruction_id', validEffectiveId);
-                  }
-                  if (!formData.get('proforma_id') && canonicalProformaId) formData.set('proforma_id', canonicalProformaId);
-                  if (!formData.get('contract_id') && canonicalContractId) formData.set('contract_id', canonicalContractId);
-                  if (!formData.get('confirmation_id') && (effectiveConfirmationId || rootWorkflowId)) {
-                    formData.set('confirmation_id', effectiveConfirmationId || rootWorkflowId);
-                  }
-
-                  const marksVal =
-                    formData.get('marking_brand') ||
-                    formData.get('marks_and_numbers') ||
-                    formData.get('container_marks') ||
-                    formData.get('markingBrand');
-                  if (marksVal) {
-                    const strMarks = String(marksVal).trim();
-                    if (strMarks && strMarks !== '[object Object]' && strMarks !== 'undefined' && strMarks !== 'null') {
-                      if (!formData.get('marking_brand')) formData.set('marking_brand', strMarks);
-                      if (!formData.get('marks_and_numbers')) formData.set('marks_and_numbers', strMarks);
-                      if (!formData.get('container_marks')) formData.set('container_marks', strMarks);
-                    }
-                  }
-
-                  const discVal =
-                    formData.get('disclaimer') ||
-                    formData.get('special_instruction') ||
-                    formData.get('specialInstruction') ||
-                    formData.get('special_note');
-                  if (discVal) {
-                    const strDisc = String(discVal).trim();
-                    if (strDisc && strDisc !== '[object Object]' && strDisc !== 'undefined' && strDisc !== 'null') {
-                      if (!formData.get('disclaimer')) formData.set('disclaimer', strDisc);
-                      if (!formData.get('special_instruction')) formData.set('special_instruction', strDisc);
-                    }
-                  }
-                }
-
-                const res = await submitShipmentInstructionAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.shipment_instruction_id;
-                  if (newId) {
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isShipmentInstructionStep(s)
-                          ? { ...s, redirect_id: String(newId), redirectId: String(newId), status: 'completed' }
-                          : s
-                      )
-                    );
-                  }
-                  let freshData = res.data;
-                  try {
-                    if (newId) {
-                      const freshRes = await getShipmentInstructionAction(String(newId), lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    }
-                  } catch (e) {
-                    console.warn('[DocumentDraftWorkspace] Re-fetch shipment instruction after submit warning:', e);
-                  }
-                  setShipmentInstructionData((prev: any) => ({
-                    ...(prev || {}),
-                    ...(freshData || {}),
-                    status: 'COMPLETED',
-                    shipment_status: 'COMPLETED',
-                    ...(newId ? { id: String(newId), shipment_instruction_id: String(newId) } : {}),
-                  }));
-
-                  const nextDoc = getSubmittedNextDocument(res);
-                  const nextDocId = nextDoc && isBillOfLadingStep({ document_prefix: nextDoc.prefix }) ? nextDoc.id : '';
-                  if (nextDocId) {
-                    setBillOfLadingData((prev: any) => ({
-                      ...(prev || {}),
-                      id: nextDocId,
-                      bill_of_lading_id: nextDocId,
-                    }));
-                  }
-
-                  const siCompletedId = sanitizeDocId(newId || effectiveShipmentInstructionId || workflowAnchorId);
-                  let targetList = steps;
-                  try {
-                    setPinnedWorkflowAnchorId(siCompletedId);
-                    setPinnedWorkflowAnchorType('document');
-                    const stepperRes = await getStepperListAction({
-                      action: 'document',
-                      step: siCompletedId,
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0) {
-                      targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-submit shipment stepper error:', stepErr);
-                  }
-
-                  if (nextDocId) {
-                    targetList = targetList.map((s) =>
-                      isBillOfLadingStep(s)
-                        ? { ...s, redirect_id: nextDocId, redirectId: nextDocId, is_enabled: true, isEnabled: true }
-                        : isShipmentInstructionStep(s)
-                        ? { ...s, status: 'COMPLETED', is_enabled: true, isEnabled: true }
-                        : s
-                    );
-                  }
-                  setSteps(targetList);
-
-                  const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                    visibleList, nextDoc, isShipmentInstructionStep
-                  );
-                  if (nextStepToSelect && targetIdx >= 0) {
-                    setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStepToSelect) ? nextStepToSelect : step));
-                    handleSelectStep(nextStepToSelect, targetIdx, {
-                      skipEnabledCheck: true,
-                      workflowId: siCompletedId,
-                      workflowType: 'document',
-                    });
-                  }
-                }
-                return res;
+                await advanceSubmittedStep(result, isShipmentInstructionStep, documentId, visit,
+                  documentId ? { id: documentId, type: 'document' } : undefined);
+                return result;
               })}
             />
         </DraftFormPane>
@@ -6592,7 +5677,7 @@ export function DocumentDraftWorkspace({
             dataVersion={billOfLadingVersion}
             initialData={billOfLadingData || initialBillOfLadingData || null}
             billOfLadingId={canonicalBillOfLadingId || ''}
-            shipmentInstructionId={canonicalShipmentInstructionId}
+            shipmentInstructionId={billOfLadingShipmentId}
             customInvoiceId={canonicalCustomInvoiceId}
             proformaId={canonicalProformaId}
             contractId={canonicalContractId}
@@ -6601,10 +5686,10 @@ export function DocumentDraftWorkspace({
             selectedStep={selectedStep}
             onUpdateSteps={handleFormStepUpdate}
             onSelectStep={handleSelectStep}
-            sellers={stepContext?.sellers ?? initialSellers}
-            buyers={stepContext?.buyers ?? initialBuyers}
-            products={stepContext?.products ?? initialProducts}
-            currencies={stepContext?.currencies ?? initialCurrencies}
+            sellers={initialSellers}
+            buyers={initialBuyers}
+            products={initialProducts}
+            currencies={initialCurrencies}
             shippingTerms={shippingTerms}
             lang={lang}
             dict={dict}
@@ -6649,332 +5734,24 @@ export function DocumentDraftWorkspace({
                 }
               }
             }}
-            onSaveDraft={(formData) => runDraftMutation(async () => {
-              const ladingStep = getBillOfLadingStep(steps, selectedStep);
-              const parentIds = new Set(
-                [canonicalCustomInvoiceId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                  .map((x) => sanitizeDocId(x))
-                  .filter(Boolean)
-              );
-              const activeDocId =
-                canonicalBillOfLadingId ||
-                sanitizeDocId(
-                  billOfLadingData?.bill_of_lading_id ||
-                  ((billOfLadingData?._is_lading_loaded || billOfLadingData?.bl_number || billOfLadingData?.bl_no || billOfLadingData?.contract_number) ? billOfLadingData?.id : '')
-                ) ||
-                getStepSelfId(ladingStep) ||
-                extractStepRedirectId(ladingStep) ||
-                (ladingStep?.redirect_id) ||
-                (ladingStep as any)?.redirectId ||
-                extractLinkedBillOfLadingId(billOfLadingData);
+            onSaveDraft={(payload) => runDraftMutation(() =>
+              saveWorkflowDraft(saveBillOfLadingDraftAction, isBillOfLadingStep, payload, canonicalBillOfLadingId)
+            )}
+            onSubmitLading={(payload, passedId) => runDraftMutation(async () => {
+              const visit = activeFetchSeqRef.current;
+              const id = await resolveDocumentMutationId(isBillOfLadingStep, canonicalBillOfLadingId, passedId);
+              if (!id) return missingWorkflowDocumentId();
+              const result = await submitBillOfLadingAction(payload, lang, id);
+              if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-              const validEffectiveId =
-                activeDocId &&
-                !parentIds.has(activeDocId) &&
-                !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|lading|bill-of-lading|bl|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                  ? activeDocId
-                  : undefined;
-
-              if (typeof formData?.set === 'function') {
-                if (validEffectiveId) {
-                  formData.set('id', validEffectiveId);
-                  formData.set('bill_of_lading_id', validEffectiveId);
-                } else {
-                  formData.delete('id');
-                  formData.delete('bill_of_lading_id');
-                  formData.delete('lading_id');
-                  formData.delete('bl_id');
-                }
-                if (!formData.get('shipment_instruction_id') && canonicalShipmentInstructionId) {
-                  formData.set('shipment_instruction_id', canonicalShipmentInstructionId);
-                }
-                if (!formData.get('custom_invoice_id') && canonicalCustomInvoiceId) {
-                  formData.set('custom_invoice_id', canonicalCustomInvoiceId);
-                }
-                if (!formData.get('proforma_id') && canonicalProformaId) formData.set('proforma_id', canonicalProformaId);
-                if (!formData.get('contract_id') && canonicalContractId) formData.set('contract_id', canonicalContractId);
-                if (!formData.get('confirmation_id') && (effectiveConfirmationId || rootWorkflowId)) {
-                  formData.set('confirmation_id', effectiveConfirmationId || rootWorkflowId);
-                }
-              } else if (formData && typeof formData === 'object') {
-                if (validEffectiveId) {
-                  formData.id = validEffectiveId;
-                  formData.bill_of_lading_id = validEffectiveId;
-                } else {
-                  delete formData.id;
-                  delete formData.bill_of_lading_id;
-                  delete formData.lading_id;
-                  delete formData.bl_id;
-                }
-                if (!formData.shipment_instruction_id && canonicalShipmentInstructionId) {
-                  formData.shipment_instruction_id = canonicalShipmentInstructionId;
-                }
-                if (!formData.custom_invoice_id && canonicalCustomInvoiceId) {
-                  formData.custom_invoice_id = canonicalCustomInvoiceId;
-                }
-                if (!formData.proforma_id && canonicalProformaId) formData.proforma_id = canonicalProformaId;
-                if (!formData.contract_id && canonicalContractId) formData.contract_id = canonicalContractId;
-                if (!formData.confirmation_id && (effectiveConfirmationId || rootWorkflowId)) {
-                  formData.confirmation_id = effectiveConfirmationId || rootWorkflowId;
-                }
-              }
-
-              const res = await saveBillOfLadingDraftAction(formData, lang, validEffectiveId);
-              if (finalizeLeaveIfPending(res)) return res;
-              if (res?.success) {
-                const newId = res.id || res.data?.id || res.data?.bill_of_lading_id || res.data?.lading_id || validEffectiveId;
-                const savedPayload =
-                  formData && typeof formData === 'object' && typeof (formData as any).get !== 'function'
-                    ? formData
-                    : {};
-                const rawServerData =
-                  res.data?.data && typeof res.data.data === 'object'
-                    ? res.data.data
-                    : res.data && typeof res.data === 'object'
-                    ? res.data
-                    : {};
-                const cleanServerData: Record<string, any> = {};
-                for (const [k, v] of Object.entries(rawServerData)) {
-                  if (k === 'success' || k === 'status' || k === 'message' || k === 'data') continue;
-                  if (v !== undefined) cleanServerData[k] = v;
-                }
-                const cleanNewId = newId ? String(newId) : '';
-                if (cleanNewId) {
-                  setSteps((prevSteps) =>
-                    prevSteps.map((s) =>
-                      isBillOfLadingStep(s)
-                        ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                        : s
-                    )
-                  );
-                }
-                setBillOfLadingData((prev: any) => ({
-                  ...(prev || {}),
-                  ...savedPayload,
-                  ...cleanServerData,
-                  ...(cleanNewId ? { id: cleanNewId, bill_of_lading_id: cleanNewId } : {}),
-                  _is_lading_loaded: true,
-                }));
-                if (cleanNewId && typeof window !== 'undefined') {
-                  const url = new URL(window.location.href);
-                  url.searchParams.set('id', rootWorkflowId || cleanNewId);
-                  url.searchParams.set('step', 'bill-of-lading');
-                  window.history.replaceState(null, '', url.toString());
-                }
-              }
-              return res;
-            })}
-            onSubmitLading={(formData, id) => runDraftMutation(async () => {
-              const cleanPassed = sanitizeDocId(id);
-              const ladingStep = getBillOfLadingStep(steps, selectedStep);
-              const parentIds = new Set(
-                [canonicalCustomInvoiceId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                  .map((x) => sanitizeDocId(x))
-                  .filter(Boolean)
-              );
-              const activeDocId =
-                (cleanPassed && !parentIds.has(cleanPassed) ? cleanPassed : '') ||
-                canonicalBillOfLadingId ||
-                sanitizeDocId(
-                  billOfLadingData?.bill_of_lading_id ||
-                  ((billOfLadingData?._is_lading_loaded || billOfLadingData?.bl_number || billOfLadingData?.bl_no || billOfLadingData?.contract_number) ? billOfLadingData?.id : '')
-                ) ||
-                getStepSelfId(ladingStep) ||
-                extractStepRedirectId(ladingStep) ||
-                (ladingStep?.redirect_id) ||
-                (ladingStep as any)?.redirectId ||
-                extractLinkedBillOfLadingId(billOfLadingData);
-
-              const validEffectiveId =
-                activeDocId &&
-                !parentIds.has(activeDocId) &&
-                !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|lading|bill-of-lading|bl|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                  ? activeDocId
-                  : undefined;
-
-              const submitTargetId =
-                validEffectiveId ||
-                (cleanPassed && !parentIds.has(cleanPassed) && !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|lading|bill-of-lading|bl|step-\d+|null|undefined|nan|\[object object\])$/i.test(cleanPassed) ? cleanPassed : '') ||
-                undefined;
-
-              if (typeof formData?.set === 'function') {
-                if (validEffectiveId) {
-                  formData.set('id', validEffectiveId);
-                  formData.set('bill_of_lading_id', validEffectiveId);
-                } else {
-                  formData.delete('id');
-                  formData.delete('bill_of_lading_id');
-                  formData.delete('lading_id');
-                  formData.delete('bl_id');
-                }
-                if (!formData.get('shipment_instruction_id') && canonicalShipmentInstructionId) {
-                  formData.set('shipment_instruction_id', canonicalShipmentInstructionId);
-                }
-                if (!formData.get('custom_invoice_id') && canonicalCustomInvoiceId) {
-                  formData.set('custom_invoice_id', canonicalCustomInvoiceId);
-                }
-                if (!formData.get('proforma_id') && canonicalProformaId) formData.set('proforma_id', canonicalProformaId);
-                if (!formData.get('contract_id') && canonicalContractId) formData.set('contract_id', canonicalContractId);
-                if (!formData.get('confirmation_id') && (effectiveConfirmationId || rootWorkflowId)) {
-                  formData.set('confirmation_id', effectiveConfirmationId || rootWorkflowId);
-                }
-              } else if (formData && typeof formData === 'object') {
-                if (validEffectiveId) {
-                  formData.id = validEffectiveId;
-                  formData.bill_of_lading_id = validEffectiveId;
-                } else {
-                  delete formData.id;
-                  delete formData.bill_of_lading_id;
-                  delete formData.lading_id;
-                  delete formData.bl_id;
-                }
-                if (!formData.shipment_instruction_id && canonicalShipmentInstructionId) {
-                  formData.shipment_instruction_id = canonicalShipmentInstructionId;
-                }
-                if (!formData.custom_invoice_id && canonicalCustomInvoiceId) {
-                  formData.custom_invoice_id = canonicalCustomInvoiceId;
-                }
-                if (!formData.proforma_id && canonicalProformaId) formData.proforma_id = canonicalProformaId;
-                if (!formData.contract_id && canonicalContractId) formData.contract_id = canonicalContractId;
-                if (!formData.confirmation_id && (effectiveConfirmationId || rootWorkflowId)) {
-                  formData.confirmation_id = effectiveConfirmationId || rootWorkflowId;
-                }
-              }
-
-              const res = await submitBillOfLadingAction(formData, lang, submitTargetId);
-              if (finalizeLeaveIfPending(res)) return res;
-              if (res?.success) {
-                const newId = res.id || res.data?.id || res.data?.bill_of_lading_id || res.data?.lading_id;
-                const cleanNewId = newId ? String(newId) : validEffectiveId || '';
-                if (cleanNewId) {
-                  setSteps((prevSteps) =>
-                    prevSteps.map((s) =>
-                      isBillOfLadingStep(s)
-                        ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: 'completed' }
-                        : s
-                    )
-                  );
-                }
-                let freshData = res.data;
-                try {
-                  if (cleanNewId) {
-                    const freshRes = await getBillOfLadingAction(cleanNewId, lang);
-                    if (freshRes?.success && freshRes.data) {
-                      freshData = freshRes.data;
-                    }
-                  }
-                } catch (e) {
-                  console.warn('[DocumentDraftWorkspace] Re-fetch bill of lading after submit warning:', e);
-                }
-                const extractedLading =
-                  (freshData && typeof freshData === 'object' ? extractBillOfLadingData(freshData) : null) ||
-                  (freshData && typeof freshData === 'object' ? { ...freshData, _is_lading_loaded: true } : {});
-                setBillOfLadingData({
-                  ...extractedLading,
-                  _is_lading_loaded: true,
-                  status: 'COMPLETED',
-                  bill_of_lading_status: 'COMPLETED',
-                  ...(cleanNewId ? { id: cleanNewId, bill_of_lading_id: cleanNewId } : {}),
-                });
-                setBillOfLadingVersion((v) => v + 1);
-
-                const nextDoc = getSubmittedNextDocument(res);
-                const nextDocId = nextDoc?.id ? String(nextDoc.id) : '';
-
-                let targetList = steps;
-                try {
-                  const stepperParam = workflowAnchorId;
-                  const stepperRes = await getStepperListAction({
-                    action: workflowAnchorType,
-                    step: String(stepperParam),
-                    lang,
-                  });
-                  if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0) {
-                    targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                  }
-                } catch (stepErr) {
-                  console.error('[DocumentDraftWorkspace] Post-submit bill of lading stepper error:', stepErr);
-                }
-
-                const preVisibleList = targetList.filter(isVisibleWorkflowStep);
-                const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                  preVisibleList, nextDoc, isBillOfLadingStep
-                );
-
-                // Refresh Shipment Instruction data after BL submit so SI reflects latest API values without needing a page refresh
-                const siIdToRefresh = sanitizeDocId(
-                  canonicalShipmentInstructionId ||
-                  (nextStepToSelect && isShipmentInstructionStep(nextStepToSelect) ? nextDocId : '') ||
-                  getShipmentInstructionIdFromStepper(targetList, nextStepToSelect)
-                );
-                if (siIdToRefresh) {
-                  try {
-                    const siRes = await getShipmentInstructionAction(siIdToRefresh, lang);
-                    if (siRes?.success && siRes.data) {
-                      const extractedSi =
-                        extractShipmentInstructionData(siRes.data) ||
-                        { ...siRes.data, _is_shipment_loaded: true };
-                      if (extractedSi) {
-                        setShipmentInstructionData(extractedSi);
-                        setShipmentVersion((v) => v + 1);
-                      }
-                    }
-                  } catch (siErr) {
-                    console.warn('[DocumentDraftWorkspace] Post-BL submit SI refresh warning:', siErr);
-                  }
-                }
-
-                if (nextDocId && nextStepToSelect) {
-                  if (isCommercialInvoiceStep(nextStepToSelect)) {
-                    setCommercialInvoiceData((prev: any) => ({
-                      ...(prev || {}),
-                      ...(nextDoc && typeof nextDoc === 'object' ? nextDoc : {}),
-                      id: nextDocId,
-                      commercial_invoice_id: nextDocId,
-                    }));
-                    setCommercialInvoiceVersion((v) => v + 1);
-                  } else if (isCustomInvoiceStep(nextStepToSelect)) {
-                    setCustomInvoiceData((prev: any) => ({
-                      ...(sanitizeDocId(prev?.custom_invoice_id || prev?.id) === nextDocId ? prev : {}),
-                      id: nextDocId,
-                      custom_invoice_id: nextDocId,
-                    }));
-                  } else if (isPackingListStep(nextStepToSelect)) {
-                    setPackingListData((prev: any) => ({
-                      ...(prev || {}),
-                      id: nextDocId,
-                      packing_list_id: nextDocId,
-                    }));
-                  }
-                }
-
-                targetList = targetList.map((s) => {
-                  if (isBillOfLadingStep(s)) {
-                    return { ...s, status: 'COMPLETED', is_enabled: true, isEnabled: true };
-                  }
-                  if (nextStepToSelect && isSameWorkflowStep(s, nextStepToSelect)) {
-                    return {
-                      ...s,
-                      ...(nextDocId ? { redirect_id: nextDocId, redirectId: nextDocId } : {}),
-                      is_enabled: true,
-                      isEnabled: true,
-                    };
-                  }
-                  return s;
-                });
-                setSteps(targetList);
-
-                if (nextStepToSelect && targetIdx >= 0) {
-                  const enabledNextStep: StepperDocumentItem = {
-                    ...nextStepToSelect,
-                    ...(nextDocId ? { redirect_id: nextDocId, redirectId: nextDocId } : {}),
-                    is_enabled: true,
-                    isEnabled: true,
-                  };
-                  handleSelectStep(enabledNextStep, targetIdx, { skipEnabledCheck: true });
-                }
-              }
-              return res;
+              const documentId = result.id || id;
+              setBillOfLadingData((previous: any) => ({
+                ...previous,
+                status: 'COMPLETED',
+                ...(documentId ? { id: documentId, bill_of_lading_id: documentId } : {}),
+              }));
+              await advanceSubmittedStep(result, isBillOfLadingStep, documentId, visit);
+              return result;
             })}
           />
         </DraftFormPane>
@@ -6995,10 +5772,10 @@ export function DocumentDraftWorkspace({
               selectedStep={selectedStep}
               onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={stepContext?.sellers ?? initialSellers}
-              buyers={stepContext?.buyers ?? initialBuyers}
-              products={stepContext?.products ?? initialProducts}
-              currencies={stepContext?.currencies ?? initialCurrencies}
+              sellers={initialSellers}
+              buyers={initialBuyers}
+              products={initialProducts}
+              currencies={initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
@@ -7029,100 +5806,24 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={(formData) => runDraftMutation(async () => {
-                const res = await saveCustomInvoiceDraftAction(formData, lang);
-                finalizeLeaveIfPending(res);
-                return res;
-              })}
-              onSubmitInvoice={(formData, id) => runDraftMutation(async () => {
-                const submitVisit = activeFetchSeqRef.current;
-                const res = await submitCustomInvoiceAction(formData, lang, id);
-                if (activeFetchSeqRef.current !== submitVisit || finalizeLeaveIfPending(res)) return res;
-                if (res.success) {
-                  const newId = res.id;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isCustomInvoiceStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: 'completed' }
-                          : s
-                      )
-                    );
-                  }
-                  let freshData = res.data;
-                  try {
-                    if (newId || effectiveConfirmationId) {
-                      const freshRes = await getCustomInvoiceAction(newId || effectiveConfirmationId, lang, effectiveConfirmationId);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    }
-                  } catch (e) {
-                    console.warn('[DocumentDraftWorkspace] Re-fetch custom invoice after submit warning:', e);
-                  }
-                  if (activeFetchSeqRef.current !== submitVisit) return res;
-                  setCustomInvoiceData((prev: any) => ({
-                    ...(prev || {}),
-                    ...getSavedCustomInvoiceData(formData, freshData),
-                    status: 'COMPLETED',
-                    document_status: 'COMPLETED',
-                    ...(newId ? { id: String(newId), custom_invoice_id: String(newId) } : {}),
-                  }));
+              onSaveDraft={(payload) => runDraftMutation(() =>
+                saveWorkflowDraft(saveCustomInvoiceDraftAction, isCustomInvoiceStep, payload, canonicalCustomInvoiceId)
+              )}
+              onSubmitInvoice={(payload, passedId) => runDraftMutation(async () => {
+                const visit = activeFetchSeqRef.current;
+                const id = await resolveDocumentMutationId(isCustomInvoiceStep, canonicalCustomInvoiceId, passedId);
+                if (!id) return missingWorkflowDocumentId();
+                const result = await submitCustomInvoiceAction(payload, lang, id);
+                if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                  const nextDoc = getSubmittedNextDocument(res);
-                  const nextDocId = nextDoc && isCommercialInvoiceStep({ document_prefix: nextDoc.prefix }) ? nextDoc.id : '';
-                  if (nextDocId) {
-                    setCommercialInvoiceData((prev: any) => ({
-                      ...(prev || {}),
-                      id: nextDocId,
-                      commercial_invoice_id: nextDocId,
-                    }));
-                  }
-
-                  let targetList = steps;
-                  try {
-                    const stepperParam = workflowAnchorId;
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(stepperParam),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0) {
-                      targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-submit custom invoice stepper error:', stepErr);
-                  }
-
-                  if (activeFetchSeqRef.current !== submitVisit) return res;
-                  targetList = targetList.map((step) => {
-                    if (isCustomInvoiceStep(step)) {
-                      return {
-                        ...step,
-                        ...(newId ? { redirect_id: newId, redirectId: newId } : {}),
-                        status: 'COMPLETED',
-                        is_enabled: true,
-                        isEnabled: true,
-                      };
-                    }
-                    if (nextDocId && isCommercialInvoiceStep(step)) {
-                      return { ...step, redirect_id: nextDocId, redirectId: nextDocId, is_enabled: true, isEnabled: true };
-                    }
-                    return step;
-                  });
-                  setSteps(targetList);
-
-                  const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                    visibleList, nextDoc, isCustomInvoiceStep
-                  );
-                  if (nextStepToSelect && targetIdx >= 0) {
-                    setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStepToSelect) ? nextStepToSelect : step));
-                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
-                  }
-                }
-                return res;
+                const documentId = result.id || id;
+                setCustomInvoiceData((previous: any) => ({
+                  ...previous,
+                  status: 'COMPLETED',
+                  ...(documentId ? { id: documentId, custom_invoice_id: documentId } : {}),
+                }));
+                await advanceSubmittedStep(result, isCustomInvoiceStep, documentId, visit);
+                return result;
               })}
             />
         </DraftFormPane>
@@ -7145,11 +5846,11 @@ export function DocumentDraftWorkspace({
               selectedStep={selectedStep}
               onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={stepContext?.sellers ?? initialSellers}
-              buyers={stepContext?.buyers ?? initialBuyers}
-              products={stepContext?.products ?? initialProducts}
-              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
-              currencies={stepContext?.currencies ?? initialCurrencies}
+              sellers={initialSellers}
+              buyers={initialBuyers}
+              products={initialProducts}
+              paymentTerms={initialPaymentTerms}
+              currencies={initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
@@ -7182,182 +5883,24 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={(formData) => runDraftMutation(async () => {
-                const commercialStep = getCommercialInvoiceStep(steps, selectedStep);
-                const parentIds = new Set(
-                  [canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const explicitStepOrDataId = sanitizeDocId(
-                  canonicalCommercialInvoiceId ||
-                  commercialInvoiceData?.commercial_invoice_id ||
-                  (commercialInvoiceData?._is_commercial_invoice_loaded || commercialInvoiceData?.commercial_invoice_number ? commercialInvoiceData?.id : '') ||
-                  getStepSelfId(commercialStep) ||
-                  extractStepRedirectId(commercialStep) ||
-                  commercialStep?.redirect_id ||
-                  (commercialStep as any)?.redirectId ||
-                  extractLinkedCommercialInvoiceId(commercialInvoiceData)
-                );
-                const activeDocId =
-                  explicitStepOrDataId ||
-                  (isCommercialInvoice && rootWorkflowId && !parentIds.has(sanitizeDocId(rootWorkflowId)) ? sanitizeDocId(rootWorkflowId) : '');
+              onSaveDraft={(payload) => runDraftMutation(() =>
+                saveWorkflowDraft(saveCommercialInvoiceDraftAction, isCommercialInvoiceStep, payload, canonicalCommercialInvoiceId)
+              )}
+              onSubmitCommercialInvoice={(payload, passedId) => runDraftMutation(async () => {
+                const visit = activeFetchSeqRef.current;
+                const id = await resolveDocumentMutationId(isCommercialInvoiceStep, canonicalCommercialInvoiceId, passedId);
+                if (!id) return missingWorkflowDocumentId();
+                const result = await submitCommercialInvoiceAction(payload, lang, id);
+                if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                const isPlaceholderDocId = (val: string) =>
-                  /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(val);
-
-                const validEffectiveId =
-                  activeDocId &&
-                  !isPlaceholderDocId(activeDocId) &&
-                  (Boolean(explicitStepOrDataId) || !parentIds.has(activeDocId))
-                    ? activeDocId
-                    : undefined;
-
-                const res = await saveCommercialInvoiceDraftAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.commercial_invoice_id;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isCommercialInvoiceStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                          : s
-                      )
-                    );
-                    setCommercialInvoiceData((prev: any) => ({
-                      ...(prev || {}),
-                      ...(res.data || {}),
-                      id: cleanNewId,
-                      commercial_invoice_id: cleanNewId,
-                    }));
-                    if (typeof window !== 'undefined') {
-                      const url = new URL(window.location.href);
-                      url.searchParams.set('id', rootWorkflowId || cleanNewId);
-                      url.searchParams.set('step', 'commercial-invoice');
-                      window.history.replaceState(null, '', url.toString());
-                    }
-                  }
-                }
-                return res;
-              })}
-              onSubmitCommercialInvoice={(formData, id) => runDraftMutation(async () => {
-                const cleanPassed = sanitizeDocId(id);
-                const commercialStep = getCommercialInvoiceStep(steps, selectedStep);
-                const parentIds = new Set(
-                  [canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const explicitStepOrDataId = sanitizeDocId(
-                  (cleanPassed && !parentIds.has(cleanPassed) ? cleanPassed : '') ||
-                  canonicalCommercialInvoiceId ||
-                  commercialInvoiceData?.commercial_invoice_id ||
-                  (commercialInvoiceData?._is_commercial_invoice_loaded || commercialInvoiceData?.commercial_invoice_number ? commercialInvoiceData?.id : '') ||
-                  getStepSelfId(commercialStep) ||
-                  extractStepRedirectId(commercialStep) ||
-                  commercialStep?.redirect_id ||
-                  (commercialStep as any)?.redirectId ||
-                  extractLinkedCommercialInvoiceId(commercialInvoiceData)
-                );
-                const activeDocId =
-                  explicitStepOrDataId ||
-                  (isCommercialInvoice && rootWorkflowId && !parentIds.has(sanitizeDocId(rootWorkflowId)) ? sanitizeDocId(rootWorkflowId) : '');
-
-                const isPlaceholderDocId = (val: string) =>
-                  /^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(val);
-
-                const validEffectiveId =
-                  activeDocId &&
-                  !isPlaceholderDocId(activeDocId) &&
-                  (Boolean(explicitStepOrDataId) || !parentIds.has(activeDocId))
-                    ? activeDocId
-                    : undefined;
-
-                const submitTargetId =
-                  validEffectiveId ||
-                  (cleanPassed && !parentIds.has(cleanPassed) && !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(cleanPassed) ? cleanPassed : '') ||
-                  undefined;
-
-                const res = await submitCommercialInvoiceAction(formData, lang, submitTargetId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.commercial_invoice_id || validEffectiveId;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isCommercialInvoiceStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: 'completed' }
-                          : s
-                      )
-                    );
-                  }
-                  let freshData = res.data;
-                  try {
-                    if (newId) {
-                      const freshRes = await getCommercialInvoiceAction(String(newId), lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    }
-                  } catch (e) {
-                    console.warn('[DocumentDraftWorkspace] Re-fetch commercial invoice after submit warning:', e);
-                  }
-                  setCommercialInvoiceData((prev: any) => ({
-                    ...(prev || {}),
-                    ...(freshData || {}),
-                    status: 'COMPLETED',
-                    document_status: 'COMPLETED',
-                    ...(newId ? { id: String(newId), commercial_invoice_id: String(newId) } : {}),
-                  }));
-
-                  const nextDoc = getSubmittedNextDocument(res);
-                  const nextDocId = nextDoc && isPackingListStep({ document_prefix: nextDoc.prefix }) ? nextDoc.id : '';
-                  if (nextDocId) {
-                    setPackingListData((prev: any) => ({
-                      ...(prev || {}),
-                      id: nextDocId,
-                      packing_list_id: nextDocId,
-                    }));
-                  }
-
-                  let targetList = steps;
-                  try {
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(workflowAnchorId),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0) {
-                      targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-submit commercial invoice stepper error:', stepErr);
-                  }
-
-                  if (nextDocId) {
-                    targetList = targetList.map((s) =>
-                      isPackingListStep(s)
-                        ? { ...s, redirect_id: nextDocId, redirectId: nextDocId, is_enabled: true, isEnabled: true }
-                        : isCommercialInvoiceStep(s)
-                        ? { ...s, status: 'COMPLETED', is_enabled: true, isEnabled: true }
-                        : s
-                    );
-                  }
-                  setSteps(targetList);
-
-                  const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                    visibleList, nextDoc, isCommercialInvoiceStep
-                  );
-                  if (nextStepToSelect && targetIdx >= 0) {
-                    setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStepToSelect) ? nextStepToSelect : step));
-                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
-                  }
-                }
-                return res;
+                const documentId = result.id || id;
+                setCommercialInvoiceData((previous: any) => ({
+                  ...previous,
+                  status: 'COMPLETED',
+                  ...(documentId ? { id: documentId, commercial_invoice_id: documentId } : {}),
+                }));
+                await advanceSubmittedStep(result, isCommercialInvoiceStep, documentId, visit);
+                return result;
               })}
             />
         </DraftFormPane>
@@ -7388,11 +5931,11 @@ export function DocumentDraftWorkspace({
               selectedStep={selectedStep}
               onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={stepContext?.sellers ?? initialSellers}
-              buyers={stepContext?.buyers ?? initialBuyers}
-              products={stepContext?.products ?? initialProducts}
-              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
-              currencies={stepContext?.currencies ?? initialCurrencies}
+              sellers={initialSellers}
+              buyers={initialBuyers}
+              products={initialProducts}
+              paymentTerms={initialPaymentTerms}
+              currencies={initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
@@ -7425,182 +5968,24 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={(formData) => runDraftMutation(async () => {
-                const packingStep = getPackingListStep(steps, selectedStep);
-                const parentIds = new Set(
-                  [canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  canonicalPackingListId ||
-                  sanitizeDocId(
-                    packingListData?.packing_list_id ||
-                    (packingListData?.packing_list_number ? packingListData?.id : '')
-                  ) ||
-                  getStepSelfId(packingStep) ||
-                  extractStepRedirectId(packingStep) ||
-                  packingStep?.redirect_id ||
-                  (packingStep as any)?.redirectId ||
-                  extractLinkedPackingListId(packingListData);
+              onSaveDraft={(payload) => runDraftMutation(() =>
+                saveWorkflowDraft(savePackingListDraftAction, isPackingListStep, payload, canonicalPackingListId)
+              )}
+              onSubmitPackingList={(payload, passedId) => runDraftMutation(async () => {
+                const visit = activeFetchSeqRef.current;
+                const id = await resolveDocumentMutationId(isPackingListStep, canonicalPackingListId, passedId);
+                if (!id) return missingWorkflowDocumentId();
+                const result = await submitPackingListAction(payload, lang, id);
+                if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const res = await savePackingListDraftAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const isFd = typeof FormData !== 'undefined' && formData instanceof FormData;
-                  const submittedFields: Record<string, any> = isFd
-                    ? {
-                        ...(formData.get('pdf_title') !== null ? { pdf_title: String(formData.get('pdf_title')), document_title: String(formData.get('pdf_title')) } : {}),
-                        ...(formData.get('header_enabled') !== null ? { header_enabled: formData.get('header_enabled') !== 'false' } : {}),
-                        ...(formData.get('is_watermark_enabled') !== null ? { is_watermark_enabled: formData.get('is_watermark_enabled') !== 'false' } : {}),
-                        ...(formData.get('seller_signature_label') !== null ? { seller_signature_label: String(formData.get('seller_signature_label')) } : {}),
-                        ...(formData.get('comment_label') !== null ? { comment_label: String(formData.get('comment_label')) } : {}),
-                        ...(formData.get('comment_value') !== null ? { comment_value: String(formData.get('comment_value')) } : {}),
-                      }
-                    : {};
-                  const newId = res.id || res.data?.id || res.data?.packing_list_id;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isPackingListStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                          : s
-                      )
-                    );
-                    setPackingListData((prev: any) => ({
-                      ...(prev || {}),
-                      ...submittedFields,
-                      ...(res.data || {}),
-                      id: cleanNewId,
-                      packing_list_id: cleanNewId,
-                    }));
-                    if (typeof window !== 'undefined') {
-                      const url = new URL(window.location.href);
-                      url.searchParams.set('id', rootWorkflowId || cleanNewId);
-                      url.searchParams.set('step', 'packing-list');
-                      window.history.replaceState(null, '', url.toString());
-                    }
-                  } else if (Object.keys(submittedFields).length > 0) {
-                    setPackingListData((prev: any) => ({
-                      ...(prev || {}),
-                      ...submittedFields,
-                      ...(res.data || {}),
-                    }));
-                  }
-                }
-                return res;
-              })}
-              onSubmitPackingList={(formData, id) => runDraftMutation(async () => {
-                const cleanPassed = sanitizeDocId(id);
-                const packingStep = getPackingListStep(steps, selectedStep);
-                const parentIds = new Set(
-                  [canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  (cleanPassed && !parentIds.has(cleanPassed) ? cleanPassed : '') ||
-                  canonicalPackingListId ||
-                  sanitizeDocId(
-                    packingListData?.packing_list_id ||
-                    (packingListData?.packing_list_number ? packingListData?.id : '')
-                  ) ||
-                  getStepSelfId(packingStep) ||
-                  extractStepRedirectId(packingStep) ||
-                  packingStep?.redirect_id ||
-                  (packingStep as any)?.redirectId ||
-                  extractLinkedPackingListId(packingListData);
-
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const submitTargetId =
-                  validEffectiveId ||
-                  (cleanPassed && !parentIds.has(cleanPassed) && !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(cleanPassed) ? cleanPassed : '') ||
-                  undefined;
-
-                const res = await submitPackingListAction(formData, lang, submitTargetId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.packing_list_id || validEffectiveId;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isPackingListStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: 'completed' }
-                          : s
-                      )
-                    );
-                  }
-                  let freshData = res.data;
-                  try {
-                    if (newId) {
-                      const freshRes = await getPackingListAction(String(newId), lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    }
-                  } catch (e) {
-                    console.warn('[DocumentDraftWorkspace] Re-fetch packing list after submit warning:', e);
-                  }
-                  setPackingListData((prev: any) => ({
-                    ...(prev || {}),
-                    ...(freshData || {}),
-                    status: 'COMPLETED',
-                    document_status: 'COMPLETED',
-                    ...(newId ? { id: String(newId), packing_list_id: String(newId) } : {}),
-                  }));
-
-                  const nextDoc = getSubmittedNextDocument(res);
-                  const nextDocId = nextDoc && isPhytoCertificateStep({ document_prefix: nextDoc.prefix }) ? nextDoc.id : '';
-                  let targetList = steps;
-                  try {
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(workflowAnchorId),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0 && isRealStepperList(stepperRes.data)) {
-                      targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-submit packing list stepper error:', stepErr);
-                  }
-
-                  if (nextDocId) {
-                    targetList = targetList.map((s) =>
-                      isPhytoCertificateStep(s)
-                        ? { ...s, redirect_id: nextDocId, redirectId: nextDocId, is_enabled: true, isEnabled: true }
-                        : isPackingListStep(s)
-                        ? { ...s, status: 'COMPLETED', is_enabled: true, isEnabled: true }
-                        : s
-                    );
-                  }
-                  setSteps(targetList);
-
-                  const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                    visibleList, nextDoc, isPackingListStep
-                  );
-                  if (nextStepToSelect && targetIdx >= 0) {
-                    setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStepToSelect) ? nextStepToSelect : step));
-                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
-                  }
-                }
-                return res;
+                const documentId = result.id || id;
+                setPackingListData((previous: any) => ({
+                  ...previous,
+                  status: 'COMPLETED',
+                  ...(documentId ? { id: documentId, packing_list_id: documentId } : {}),
+                }));
+                await advanceSubmittedStep(result, isPackingListStep, documentId, visit);
+                return result;
               })}
             />
         </DraftFormPane>
@@ -7632,11 +6017,11 @@ export function DocumentDraftWorkspace({
               selectedStep={selectedStep}
               onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={stepContext?.sellers ?? initialSellers}
-              buyers={stepContext?.buyers ?? initialBuyers}
-              products={stepContext?.products ?? initialProducts}
-              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
-              currencies={stepContext?.currencies ?? initialCurrencies}
+              sellers={initialSellers}
+              buyers={initialBuyers}
+              products={initialProducts}
+              paymentTerms={initialPaymentTerms}
+              currencies={initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
@@ -7669,158 +6054,24 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={(formData) => runDraftMutation(async () => {
-                const phytoStep = getPhytoCertificateStep(steps, selectedStep);
-                const parentIds = new Set(
-                  [canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  canonicalPhytoCertificateId ||
-                  sanitizeDocId(
-                    phytoCertificateData?.phyto_certificate_id ||
-                    (phytoCertificateData?.phyto_certificate_number ? phytoCertificateData?.id : '')
-                  ) ||
-                  getStepSelfId(phytoStep) ||
-                  extractStepRedirectId(phytoStep) ||
-                  phytoStep?.redirect_id ||
-                  (phytoStep as any)?.redirectId ||
-                  extractLinkedPhytoCertificateId(phytoCertificateData);
+              onSaveDraft={(payload) => runDraftMutation(() =>
+                saveWorkflowDraft(savePhytoCertificateDraftAction, isPhytoCertificateStep, payload, canonicalPhytoCertificateId)
+              )}
+              onSubmitPhytoCertificate={(payload, passedId) => runDraftMutation(async () => {
+                const visit = activeFetchSeqRef.current;
+                const id = await resolveDocumentMutationId(isPhytoCertificateStep, canonicalPhytoCertificateId, passedId);
+                if (!id) return missingWorkflowDocumentId();
+                const result = await submitPhytoCertificateAction(payload, lang, id);
+                if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|phyto|phyto-certificate|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const res = await savePhytoCertificateDraftAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.phyto_certificate_id;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isPhytoCertificateStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                          : s
-                      )
-                    );
-                    setPhytoCertificateData((prev: any) => ({
-                      ...(prev || {}),
-                      ...(res.data || {}),
-                      id: cleanNewId,
-                      phyto_certificate_id: cleanNewId,
-                    }));
-                    if (typeof window !== 'undefined') {
-                      const url = new URL(window.location.href);
-                      url.searchParams.set('id', rootWorkflowId || cleanNewId);
-                      url.searchParams.set('step', 'phyto-certificate');
-                      window.history.replaceState(null, '', url.toString());
-                    }
-                  }
-                }
-                return res;
-              })}
-              onSubmitPhytoCertificate={(formData, id) => runDraftMutation(async () => {
-                const cleanPassed = sanitizeDocId(id);
-                const phytoStep = getPhytoCertificateStep(steps, selectedStep);
-                const parentIds = new Set(
-                  [canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  (cleanPassed && !parentIds.has(cleanPassed) ? cleanPassed : '') ||
-                  canonicalPhytoCertificateId ||
-                  sanitizeDocId(
-                    phytoCertificateData?.phyto_certificate_id ||
-                    (phytoCertificateData?.phyto_certificate_number ? phytoCertificateData?.id : '')
-                  ) ||
-                  getStepSelfId(phytoStep) ||
-                  extractStepRedirectId(phytoStep) ||
-                  phytoStep?.redirect_id ||
-                  (phytoStep as any)?.redirectId ||
-                  extractLinkedPhytoCertificateId(phytoCertificateData);
-
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|phyto|phyto-certificate|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const submitTargetId =
-                  validEffectiveId ||
-                  (cleanPassed && !parentIds.has(cleanPassed) && !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|phyto|phyto-certificate|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(cleanPassed) ? cleanPassed : '') ||
-                  undefined;
-
-                const res = await submitPhytoCertificateAction(formData, lang, submitTargetId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.phyto_certificate_id || validEffectiveId;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isPhytoCertificateStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: 'completed' }
-                          : s
-                      )
-                    );
-                  }
-                  let freshData = res.data;
-                  try {
-                    if (newId) {
-                      const freshRes = await getPhytoCertificateAction(String(newId), lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    }
-                  } catch (e) {
-                    console.warn('[DocumentDraftWorkspace] Re-fetch phyto certificate after submit warning:', e);
-                  }
-                  setPhytoCertificateData((prev: any) => ({
-                    ...(prev || {}),
-                    ...(freshData || {}),
-                    status: 'COMPLETED',
-                    document_status: 'COMPLETED',
-                    ...(newId ? { id: String(newId), phyto_certificate_id: String(newId) } : {}),
-                  }));
-
-                  let targetList = steps;
-                  try {
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(workflowAnchorId),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0 && isRealStepperList(stepperRes.data)) {
-                      targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-submit phyto certificate stepper error:', stepErr);
-                  }
-
-                  targetList = targetList.map((s) =>
-                    isPhytoCertificateStep(s)
-                      ? { ...s, status: 'COMPLETED', is_enabled: true, isEnabled: true }
-                      : s
-                  );
-                  setSteps(targetList);
-
-                  const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                    visibleList, getSubmittedNextDocument(res), isPhytoCertificateStep
-                  );
-                  if (nextStepToSelect && targetIdx >= 0) {
-                    setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStepToSelect) ? nextStepToSelect : step));
-                    handleSelectStep(nextStepToSelect, targetIdx, { skipEnabledCheck: true });
-                  }
-                }
-                return res;
+                const documentId = result.id || id;
+                setPhytoCertificateData((previous: any) => ({
+                  ...previous,
+                  status: 'COMPLETED',
+                  ...(documentId ? { id: documentId, phyto_certificate_id: documentId } : {}),
+                }));
+                await advanceSubmittedStep(result, isPhytoCertificateStep, documentId, visit);
+                return result;
               })}
             />
         </DraftFormPane>
@@ -7853,11 +6104,11 @@ export function DocumentDraftWorkspace({
               selectedStep={selectedStep}
               onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={stepContext?.sellers ?? initialSellers}
-              buyers={stepContext?.buyers ?? initialBuyers}
-              products={stepContext?.products ?? initialProducts}
-              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
-              currencies={stepContext?.currencies ?? initialCurrencies}
+              sellers={initialSellers}
+              buyers={initialBuyers}
+              products={initialProducts}
+              paymentTerms={initialPaymentTerms}
+              currencies={initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
@@ -7890,169 +6141,24 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={(formData: any) => runDraftMutation(async () => {
-                const fumigationStep = steps.find(isFumigationCertificateStep);
-                const parentIds = new Set(
-                  [canonicalPhytoCertificateId, canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  canonicalFumigationCertificateId ||
-                  sanitizeDocId(
-                    fumigationCertificateData?.fumigation_certificate_id ||
-                    (fumigationCertificateData?.fumigation_certificate_number ? fumigationCertificateData?.id : '')
-                  ) ||
-                  getStepSelfId(fumigationStep) ||
-                  extractStepRedirectId(fumigationStep) ||
-                  fumigationStep?.redirect_id ||
-                  (fumigationStep as any)?.redirectId ||
-                  extractLinkedFumigationCertificateId(fumigationCertificateData);
+              onSaveDraft={(payload) => runDraftMutation(() =>
+                saveWorkflowDraft(saveFumigationCertificateDraftAction, isFumigationCertificateStep, payload, canonicalFumigationCertificateId)
+              )}
+              onSubmitFumigationCertificate={(payload, passedId) => runDraftMutation(async () => {
+                const visit = activeFetchSeqRef.current;
+                const id = await resolveDocumentMutationId(isFumigationCertificateStep, canonicalFumigationCertificateId, passedId);
+                if (!id) return missingWorkflowDocumentId();
+                const result = await submitFumigationCertificateAction(payload, lang, id);
+                if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|phyto|phyto-certificate|fumigation|fumigation-certificate|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const res = await saveFumigationCertificateDraftAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.fumigation_certificate_id;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isFumigationCertificateStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                          : s
-                      )
-                    );
-                    setFumigationCertificateData((prev: any) => ({
-                      ...(prev || {}),
-                      ...(res.data || {}),
-                      id: cleanNewId,
-                      fumigation_certificate_id: cleanNewId,
-                    }));
-                    if (typeof window !== 'undefined') {
-                      const url = new URL(window.location.href);
-                      url.searchParams.set('id', rootWorkflowId || cleanNewId);
-                      url.searchParams.set('step', 'fumigation-certificate');
-                      window.history.replaceState(null, '', url.toString());
-                    }
-                  }
-                }
-                return res;
-              })}
-              onSubmitFumigationCertificate={(formData: any, id?: string, passedNextStep?: StepperDocumentItem | null) => runDraftMutation(async () => {
-                const cleanPassed = sanitizeDocId(id);
-                const fumigationStep = steps.find(isFumigationCertificateStep);
-                const parentIds = new Set(
-                  [canonicalPhytoCertificateId, canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  (cleanPassed && !parentIds.has(cleanPassed) ? cleanPassed : '') ||
-                  canonicalFumigationCertificateId ||
-                  sanitizeDocId(
-                    fumigationCertificateData?.fumigation_certificate_id ||
-                    (fumigationCertificateData?.fumigation_certificate_number ? fumigationCertificateData?.id : '')
-                  ) ||
-                  getStepSelfId(fumigationStep) ||
-                  extractStepRedirectId(fumigationStep) ||
-                  fumigationStep?.redirect_id ||
-                  (fumigationStep as any)?.redirectId ||
-                  extractLinkedFumigationCertificateId(fumigationCertificateData);
-
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|phyto|phyto-certificate|fumigation|fumigation-certificate|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const submitTargetId = validEffectiveId || undefined;
-
-                const res = await submitFumigationCertificateAction(formData, lang, submitTargetId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.fumigation_certificate_id || validEffectiveId;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isFumigationCertificateStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: 'completed' }
-                          : s
-                      )
-                    );
-                  }
-                  let freshData = res.data;
-                  try {
-                    if (newId) {
-                      const freshRes = await getFumigationCertificateAction(String(newId), lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    }
-                  } catch (e) {
-                    console.warn('[DocumentDraftWorkspace] Re-fetch fumigation certificate after submit warning:', e);
-                  }
-                  setFumigationCertificateData((prev: any) => ({
-                    ...(prev || {}),
-                    ...(freshData || {}),
-                    status: 'COMPLETED',
-                    document_status: 'COMPLETED',
-                    ...(newId ? { id: String(newId), fumigation_certificate_id: String(newId) } : {}),
-                  }));
-
-                  let targetList = steps;
-                  try {
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(workflowAnchorId),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0 && isRealStepperList(stepperRes.data)) {
-                      targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-submit fumigation certificate stepper error:', stepErr);
-                  }
-
-                  targetList = targetList.map((s) =>
-                    isFumigationCertificateStep(s)
-                      ? { ...s, status: 'COMPLETED', is_enabled: true, isEnabled: true }
-                      : s
-                  );
-                  setSteps(targetList);
-
-                  const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const nextDocument = getSubmittedNextDocument(res);
-                  let { nextStepToSelect, targetIdx } = nextDocument
-                    ? resolveSubmittedNextStep(visibleList, nextDocument, isFumigationCertificateStep)
-                    : { nextStepToSelect: null, targetIdx: -1 };
-
-                  if (!nextStepToSelect) {
-                    targetIdx = visibleList.findIndex((step) =>
-                      !isFumigationCertificateStep(step) && isSameWorkflowStep(step, passedNextStep)
-                    );
-                    if (targetIdx < 0) {
-                      const currentIdx = visibleList.findIndex(isFumigationCertificateStep);
-                      if (currentIdx >= 0) targetIdx = currentIdx + 1;
-                    }
-                    nextStepToSelect = visibleList[targetIdx] ?? null;
-                  }
-
-                  if (nextStepToSelect && targetIdx >= 0) {
-                    const nextStep = nextStepToSelect;
-                    setSteps((current) => current.map((step) => isSameWorkflowStep(step, nextStep) ? nextStep : step));
-                    handleSelectStep(nextStep, targetIdx, { skipEnabledCheck: true });
-                  }
-                }
-                return res;
+                const documentId = result.id || id;
+                setFumigationCertificateData((previous: any) => ({
+                  ...previous,
+                  status: 'COMPLETED',
+                  ...(documentId ? { id: documentId, fumigation_certificate_id: documentId } : {}),
+                }));
+                await advanceSubmittedStep(result, isFumigationCertificateStep, documentId, visit);
+                return result;
               })}
             />
         </DraftFormPane>
@@ -8086,11 +6192,11 @@ export function DocumentDraftWorkspace({
               selectedStep={selectedStep}
               onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={stepContext?.sellers ?? initialSellers}
-              buyers={stepContext?.buyers ?? initialBuyers}
-              products={stepContext?.products ?? initialProducts}
-              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
-              currencies={stepContext?.currencies ?? initialCurrencies}
+              sellers={initialSellers}
+              buyers={initialBuyers}
+              products={initialProducts}
+              paymentTerms={initialPaymentTerms}
+              currencies={initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
@@ -8126,191 +6232,24 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={(formData: any) => runDraftMutation(async () => {
-                const originStep = steps.find(isCertificateOfOriginStep);
-                const parentIds = new Set(
-                  [canonicalFumigationCertificateId, canonicalPhytoCertificateId, canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  canonicalCertificateOfOriginId ||
-                  sanitizeDocId(
-                    certificateOfOriginData?.certificate_of_origin_id ||
-                    (certificateOfOriginData?.certificate_of_origin_number ? certificateOfOriginData?.id : '')
-                  ) ||
-                  getStepSelfId(originStep) ||
-                  extractStepRedirectId(originStep) ||
-                  originStep?.redirect_id ||
-                  (originStep as any)?.redirectId ||
-                  extractLinkedCertificateOfOriginId(certificateOfOriginData) ||
-                  effectiveConfirmationId ||
-                  canonicalContractId ||
-                  rootWorkflowId;
+              onSaveDraft={(payload) => runDraftMutation(() =>
+                saveWorkflowDraft(saveCertificateOfOriginDraftAction, isCertificateOfOriginStep, payload, canonicalCertificateOfOriginId)
+              )}
+              onSubmitCertificateOfOrigin={(payload, passedId) => runDraftMutation(async () => {
+                const visit = activeFetchSeqRef.current;
+                const id = await resolveDocumentMutationId(isCertificateOfOriginStep, canonicalCertificateOfOriginId, passedId);
+                if (!id) return missingWorkflowDocumentId();
+                const result = await submitCertificateOfOriginAction(payload, lang, id);
+                if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|phyto|phyto-certificate|fumigation|fumigation-certificate|certificate-of-origin|certificate_of_origin|origin|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const res = await saveCertificateOfOriginDraftAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.certificate_of_origin_id;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isCertificateOfOriginStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                          : s
-                      )
-                    );
-
-                    let freshData = res.data;
-                    try {
-                      const freshRes = await getCertificateOfOriginAction(cleanNewId, lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    } catch {
-                      // fallback
-                    }
-
-                    setCertificateOfOriginData((prev: any) => ({
-                      ...(prev || {}),
-                      ...(formData || {}),
-                      ...(freshData || {}),
-                      id: cleanNewId,
-                      certificate_of_origin_id: cleanNewId,
-                      _is_certificate_of_origin_loaded: true,
-                    }));
-                    if (typeof window !== 'undefined') {
-                      const url = new URL(window.location.href);
-                      url.searchParams.set('id', rootWorkflowId || cleanNewId);
-                      url.searchParams.set('step', 'certificate-of-origin');
-                      window.history.replaceState(null, '', url.toString());
-                    }
-                  }
-                }
-                return res;
-              })}
-              onSubmitCertificateOfOrigin={(formData: any, id?: string) => runDraftMutation(async () => {
-                const cleanPassed = sanitizeDocId(id);
-                const originStep = steps.find(isCertificateOfOriginStep);
-                const parentIds = new Set(
-                  [canonicalFumigationCertificateId, canonicalPhytoCertificateId, canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  (cleanPassed && !parentIds.has(cleanPassed) ? cleanPassed : '') ||
-                  canonicalCertificateOfOriginId ||
-                  sanitizeDocId(
-                    certificateOfOriginData?.certificate_of_origin_id ||
-                    (certificateOfOriginData?.certificate_of_origin_number ? certificateOfOriginData?.id : '')
-                  ) ||
-                  getStepSelfId(originStep) ||
-                  extractStepRedirectId(originStep) ||
-                  originStep?.redirect_id ||
-                  (originStep as any)?.redirectId ||
-                  extractLinkedCertificateOfOriginId(certificateOfOriginData);
-
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|phyto|phyto-certificate|fumigation|fumigation-certificate|certificate-of-origin|certificate_of_origin|origin|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const submitTargetId = validEffectiveId || undefined;
-
-                const res = await submitCertificateOfOriginAction(formData, lang, submitTargetId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.certificate_of_origin_id || validEffectiveId;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isCertificateOfOriginStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: 'completed' }
-                          : s
-                      )
-                    );
-                  }
-                  let freshData = res.data;
-                  try {
-                    if (newId) {
-                      const freshRes = await getCertificateOfOriginAction(String(newId), lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    }
-                  } catch (e) {
-                    console.warn('[DocumentDraftWorkspace] Re-fetch certificate of origin after submit warning:', e);
-                  }
-                  if (freshData) {
-                    setCertificateOfOriginData(freshData);
-                  }
-
-                  let targetList = steps;
-                  try {
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(workflowAnchorId),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0 && isRealStepperList(stepperRes.data)) {
-                      targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-submit certificate of origin stepper error:', stepErr);
-                  }
-
-                  const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                    visibleList, getSubmittedNextDocument(res), isCertificateOfOriginStep
-                  );
-
-                  targetList = targetList.map((s) => {
-                    if (isCertificateOfOriginStep(s)) {
-                      return {
-                        ...s,
-                        status: 'completed',
-                        is_enabled: true,
-                        isEnabled: true,
-                        is_locked: false,
-                        locked: false,
-                      };
-                    }
-                    if (nextStepToSelect && isSameWorkflowStep(s, nextStepToSelect)) {
-                      return {
-                        ...s,
-                        is_enabled: true,
-                        isEnabled: true,
-                        is_locked: false,
-                        locked: false,
-                      };
-                    }
-                    return s;
-                  });
-                  setSteps(targetList);
-
-                  if (nextStepToSelect && targetIdx >= 0) {
-                    const enabledNextStep: StepperDocumentItem = {
-                      ...nextStepToSelect,
-                      is_enabled: true,
-                      isEnabled: true,
-                      is_locked: false,
-                      locked: false,
-                    };
-                    handleSelectStep(enabledNextStep, targetIdx, { skipEnabledCheck: true });
-                  }
-                }
-                return res;
+                const documentId = result.id || id;
+                setCertificateOfOriginData((previous: any) => ({
+                  ...previous,
+                  status: 'COMPLETED',
+                  ...(documentId ? { id: documentId, certificate_of_origin_id: documentId } : {}),
+                }));
+                await advanceSubmittedStep(result, isCertificateOfOriginStep, documentId, visit);
+                return result;
               })}
             />
         </DraftFormPane>
@@ -8344,11 +6283,11 @@ export function DocumentDraftWorkspace({
               selectedStep={selectedStep}
               onUpdateSteps={handleFormStepUpdate}
               onSelectStep={handleSelectStep}
-              sellers={stepContext?.sellers ?? initialSellers}
-              buyers={stepContext?.buyers ?? initialBuyers}
-              products={stepContext?.products ?? initialProducts}
-              paymentTerms={stepContext?.paymentTerms ?? initialPaymentTerms}
-              currencies={stepContext?.currencies ?? initialCurrencies}
+              sellers={initialSellers}
+              buyers={initialBuyers}
+              products={initialProducts}
+              paymentTerms={initialPaymentTerms}
+              currencies={initialCurrencies}
               shippingTerms={shippingTerms}
               lang={lang}
               dict={dict}
@@ -8384,191 +6323,24 @@ export function DocumentDraftWorkspace({
                   }
                 }
               }}
-              onSaveDraft={(formData: any) => runDraftMutation(async () => {
-                const wqStep = steps.find(isWqCertificateStep);
-                const parentIds = new Set(
-                  [canonicalCertificateOfOriginId, canonicalFumigationCertificateId, canonicalPhytoCertificateId, canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  canonicalWqCertificateId ||
-                  sanitizeDocId(
-                    wqCertificateData?.wq_certificate_id ||
-                    (wqCertificateData?.wq_certificate_number ? wqCertificateData?.id : '')
-                  ) ||
-                  getStepSelfId(wqStep) ||
-                  extractStepRedirectId(wqStep) ||
-                  wqStep?.redirect_id ||
-                  (wqStep as any)?.redirectId ||
-                  extractLinkedWqCertificateId(wqCertificateData) ||
-                  effectiveConfirmationId ||
-                  canonicalContractId ||
-                  rootWorkflowId;
+              onSaveDraft={(payload) => runDraftMutation(() =>
+                saveWorkflowDraft(saveWqCertificateDraftAction, isWqCertificateStep, payload, canonicalWqCertificateId)
+              )}
+              onSubmitWqCertificate={(payload, passedId) => runDraftMutation(async () => {
+                const visit = activeFetchSeqRef.current;
+                const id = await resolveDocumentMutationId(isWqCertificateStep, canonicalWqCertificateId, passedId);
+                if (!id) return missingWorkflowDocumentId();
+                const result = await submitWqCertificateAction(payload, lang, id);
+                if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|phyto|phyto-certificate|fumigation|fumigation-certificate|certificate-of-origin|certificate_of_origin|origin|wq|wq-certificate|wq_certificate|weight|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const res = await saveWqCertificateDraftAction(formData, lang, validEffectiveId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.wq_certificate_id;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isWqCertificateStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: s.status || 'draft' }
-                          : s
-                      )
-                    );
-
-                    let freshData = res.data;
-                    try {
-                      const freshRes = await getWqCertificateAction(cleanNewId, lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    } catch {
-                      // fallback
-                    }
-
-                    setWqCertificateData((prev: any) => ({
-                      ...(prev || {}),
-                      ...(formData || {}),
-                      ...(freshData || {}),
-                      id: cleanNewId,
-                      wq_certificate_id: cleanNewId,
-                      _is_wq_certificate_loaded: true,
-                    }));
-                    if (typeof window !== 'undefined') {
-                      const url = new URL(window.location.href);
-                      url.searchParams.set('id', rootWorkflowId || cleanNewId);
-                      url.searchParams.set('step', 'wq-certificate');
-                      window.history.replaceState(null, '', url.toString());
-                    }
-                  }
-                }
-                return res;
-              })}
-              onSubmitWqCertificate={(formData: any, id?: string) => runDraftMutation(async () => {
-                const cleanPassed = sanitizeDocId(id);
-                const wqStep = steps.find(isWqCertificateStep);
-                const parentIds = new Set(
-                  [canonicalCertificateOfOriginId, canonicalFumigationCertificateId, canonicalPhytoCertificateId, canonicalPackingListId, canonicalCommercialInvoiceId, canonicalCustomInvoiceId, canonicalBillOfLadingId, canonicalShipmentInstructionId, canonicalProformaId, canonicalContractId, effectiveConfirmationId, rootWorkflowId]
-                    .map((x) => sanitizeDocId(x))
-                    .filter(Boolean)
-                );
-                const activeDocId =
-                  (cleanPassed && !parentIds.has(cleanPassed) ? cleanPassed : '') ||
-                  canonicalWqCertificateId ||
-                  sanitizeDocId(
-                    wqCertificateData?.wq_certificate_id ||
-                    (wqCertificateData?.wq_certificate_number ? wqCertificateData?.id : '')
-                  ) ||
-                  getStepSelfId(wqStep) ||
-                  extractStepRedirectId(wqStep) ||
-                  wqStep?.redirect_id ||
-                  (wqStep as any)?.redirectId ||
-                  extractLinkedWqCertificateId(wqCertificateData);
-
-                const validEffectiveId =
-                  activeDocId &&
-                  !parentIds.has(activeDocId) &&
-                  !/^(contract|confirmation|new-confirmation|sales-contract|trade-confirmation|proforma|shipment|shipment-instruction|custom|custom-invoice|commercial|commercial-invoice|packing|packing-list|phyto|phyto-certificate|fumigation|fumigation-certificate|certificate-of-origin|certificate_of_origin|origin|wq|wq-certificate|wq_certificate|weight|invoice|step-\d+|null|undefined|nan|\[object object\])$/i.test(activeDocId)
-                    ? activeDocId
-                    : undefined;
-
-                const submitTargetId = validEffectiveId || undefined;
-
-                const res = await submitWqCertificateAction(formData, lang, submitTargetId);
-                if (finalizeLeaveIfPending(res)) return res;
-                if (res?.success) {
-                  const newId = res.id || res.data?.id || res.data?.wq_certificate_id || validEffectiveId;
-                  if (newId) {
-                    const cleanNewId = String(newId);
-                    setSteps((prevSteps) =>
-                      prevSteps.map((s) =>
-                        isWqCertificateStep(s)
-                          ? { ...s, redirect_id: cleanNewId, redirectId: cleanNewId, status: 'completed' }
-                          : s
-                      )
-                    );
-                  }
-                  let freshData = res.data;
-                  try {
-                    if (newId) {
-                      const freshRes = await getWqCertificateAction(String(newId), lang);
-                      if (freshRes?.success && freshRes.data) {
-                        freshData = freshRes.data;
-                      }
-                    }
-                  } catch (e) {
-                    console.warn('[DocumentDraftWorkspace] Re-fetch W & Q certificate after submit warning:', e);
-                  }
-                  if (freshData) {
-                    setWqCertificateData(freshData);
-                  }
-
-                  let targetList = steps;
-                  try {
-                    const stepperRes = await getStepperListAction({
-                      action: workflowAnchorType,
-                      step: String(workflowAnchorId),
-                      lang,
-                    });
-                    if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0 && isRealStepperList(stepperRes.data)) {
-                      targetList = mergeStepperWithHidden(stepperRes.data, steps);
-                    }
-                  } catch (stepErr) {
-                    console.error('[DocumentDraftWorkspace] Post-submit W & Q certificate stepper error:', stepErr);
-                  }
-
-                  const visibleList = targetList.filter(isVisibleWorkflowStep);
-                  const { nextStepToSelect, targetIdx } = resolveSubmittedNextStep(
-                    visibleList, getSubmittedNextDocument(res), isWqCertificateStep
-                  );
-
-                  targetList = targetList.map((s) => {
-                    if (isWqCertificateStep(s)) {
-                      return {
-                        ...s,
-                        status: 'completed',
-                        is_enabled: true,
-                        isEnabled: true,
-                        is_locked: false,
-                        locked: false,
-                      };
-                    }
-                    if (nextStepToSelect && isSameWorkflowStep(s, nextStepToSelect)) {
-                      return {
-                        ...s,
-                        is_enabled: true,
-                        isEnabled: true,
-                        is_locked: false,
-                        locked: false,
-                      };
-                    }
-                    return s;
-                  });
-                  setSteps(targetList);
-
-                  if (nextStepToSelect && targetIdx >= 0) {
-                    const enabledNextStep: StepperDocumentItem = {
-                      ...nextStepToSelect,
-                      is_enabled: true,
-                      isEnabled: true,
-                      is_locked: false,
-                      locked: false,
-                    };
-                    handleSelectStep(enabledNextStep, targetIdx, { skipEnabledCheck: true });
-                  }
-                }
-                return res;
+                const documentId = result.id || id;
+                setWqCertificateData((previous: any) => ({
+                  ...previous,
+                  status: 'COMPLETED',
+                  ...(documentId ? { id: documentId, wq_certificate_id: documentId } : {}),
+                }));
+                await advanceSubmittedStep(result, isWqCertificateStep, documentId, visit);
+                return result;
               })}
             />
         </DraftFormPane>

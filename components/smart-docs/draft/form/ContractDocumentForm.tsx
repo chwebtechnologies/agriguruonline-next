@@ -33,7 +33,6 @@ import {
   downloadDocPdfAction,
   saveContractDraftAction,
   submitContractAction,
-  getStepperListAction,
   saveSellerAction,
   updateSellerAction,
   getSellerByIdAction,
@@ -6035,12 +6034,10 @@ export function ContractDocumentForm({
       letterhead_space: Boolean(letterhead),
       is_watermark_enabled: Boolean(watermark),
       party_header_label: partiesHeader !== undefined && partiesHeader !== null ? partiesHeader.trim() : '',
-      parties_header: partiesHeader !== undefined && partiesHeader !== null ? partiesHeader.trim() : '',
       seller_instruction_id: sellerId,
       seller_instruction: sellerInstruction.trim(),
       buyer_instruction_id: buyerId,
       buyer_instruction: buyerInstruction.trim(),
-      shipping_instruction: shippingInstruction.trim(),
       terms_and_condition: shippingInstruction.trim(),
       product_id: productId,
       hsn_code: hsnCode,
@@ -6049,7 +6046,6 @@ export function ContractDocumentForm({
       shipment_start_date: shipmentRange.start ? shipmentRange.start.toISOString().split('T')[0] : undefined,
       shipment_end_date: shipmentRange.end ? shipmentRange.end.toISOString().split('T')[0] : undefined,
       payment_term_id: paymentTerm,
-      fcl_type: normalizeFclType(fclType) || fclType,
       ship_by: normalizeFclType(fclType) || fclType,
       packing_type_id: packing,
       marking_brand: markingBrand.trim(),
@@ -6070,42 +6066,15 @@ export function ContractDocumentForm({
       total_value: totalValue ? Number(totalValue) : undefined,
       inspection: inspection.trim(),
       shipping_term: cleanInco,
-      incoterm: cleanInco,
       insurance: effectiveInsurance || insurance,
       is_partial: isPartialAllowed,
-      partial_shipment_allowed: isPartialAllowed,
-      is_partial_allowed: isPartialAllowed,
       split_count: isPartialAllowed && splitCount ? Math.min(Number(splitCount), 30) : undefined,
-      partial_count: isPartialAllowed && splitCount ? Math.min(Number(splitCount), 30) : undefined,
       splits: breakdown,
-      partial_breakdown: breakdown,
-      partial_quantities: breakdown.length ? breakdown.map((row) => row[quantityField]) : undefined,
       transhipment: Boolean(isTranshipmentAllowed),
-      transhipment_allowed: isTranshipmentAllowed !== null ? isTranshipmentAllowed : undefined,
       transit_clause: Boolean(isTransitClauseAllowed),
-      transit_clause_allowed: isTransitClauseAllowed !== null ? isTransitClauseAllowed : undefined,
       any_advance: Boolean(hasAdvance === true && advanceType),
       advance_payment_type: hasAdvance === true && advanceType ? (advanceType === 'PERCENTAGE' ? 'PERCENTAGE' : 'AMOUNT') : undefined,
-      advance_type: hasAdvance === true && advanceType ? (advanceType === 'PERCENTAGE' ? 'PERCENTAGE' : 'AMOUNT') : undefined,
       advance_payment_amt: hasAdvance === true && advanceType
-        ? advanceType === 'AMOUNT'
-          ? (parseFloat(String(advanceAmount).replace(/[^\d.]/g, '')) || 0).toFixed(2)
-          : (
-              effectiveContractTotalValue > 0 && advancePercentage
-                ? (effectiveContractTotalValue * (parseFloat(String(advancePercentage).replace(/[^\d.]/g, '')) || 0)) / 100
-                : parseFloat(String(calculatedAdvanceAmount).replace(/[^\d.]/g, '')) || 0
-            ).toFixed(2)
-        : null,
-      advance_amount: hasAdvance === true && advanceType
-        ? advanceType === 'AMOUNT'
-          ? (parseFloat(String(advanceAmount).replace(/[^\d.]/g, '')) || 0).toFixed(2)
-          : (
-              effectiveContractTotalValue > 0 && advancePercentage
-                ? (effectiveContractTotalValue * (parseFloat(String(advancePercentage).replace(/[^\d.]/g, '')) || 0)) / 100
-                : parseFloat(String(calculatedAdvanceAmount).replace(/[^\d.]/g, '')) || 0
-            ).toFixed(2)
-        : null,
-      advance_payment: hasAdvance === true && advanceType
         ? advanceType === 'AMOUNT'
           ? (parseFloat(String(advanceAmount).replace(/[^\d.]/g, '')) || 0).toFixed(2)
           : (
@@ -6123,51 +6092,22 @@ export function ContractDocumentForm({
                 : 0
             ).toFixed(2)
         : null,
-      advance_percentage: hasAdvance === true && advanceType
-        ? advanceType === 'PERCENTAGE'
-          ? Math.min(parseFloat(String(advancePercentage).replace(/[^\d.]/g, '')) || 0, 100).toFixed(2)
-          : (
-              effectiveContractTotalValue > 0 && advanceAmount
-                ? Math.min(((parseFloat(String(advanceAmount).replace(/[^\d.]/g, '')) || 0) / effectiveContractTotalValue) * 100, 100)
-                : 0
-            ).toFixed(2)
-        : null,
-      advance_pct: hasAdvance === true && advanceType
-        ? advanceType === 'PERCENTAGE'
-          ? Math.min(parseFloat(String(advancePercentage).replace(/[^\d.]/g, '')) || 0, 100).toFixed(2)
-          : (
-              effectiveContractTotalValue > 0 && advanceAmount
-                ? Math.min(((parseFloat(String(advanceAmount).replace(/[^\d.]/g, '')) || 0) / effectiveContractTotalValue) * 100, 100)
-                : 0
-            ).toFixed(2)
-        : null,
       is_broker: Boolean(isSalesBrokerAllowed === true && brokerCommissionType),
-      sales_broker_allowed: Boolean(isSalesBrokerAllowed === true && brokerCommissionType),
       broker_commission_type: Boolean(isSalesBrokerAllowed === true && brokerCommissionType) ? brokerCommissionType : null,
       broker_commission: Boolean(isSalesBrokerAllowed === true && brokerCommissionType) && brokerCommission ? Number(brokerCommission) : null,
       broker_commission_amt: Boolean(isSalesBrokerAllowed === true && brokerCommissionType) && (calculatedBrokerCommission || brokerCommissionAmt) ? (parseFloat(String(calculatedBrokerCommission || brokerCommissionAmt).replace(/[^\d.]/g, '')) || 0).toFixed(2) : null,
-      broker_commission_amount: Boolean(isSalesBrokerAllowed === true && brokerCommissionType) && (calculatedBrokerCommission || brokerCommissionAmt) ? (parseFloat(String(calculatedBrokerCommission || brokerCommissionAmt).replace(/[^\d.]/g, '')) || 0).toFixed(2) : null,
       broker_name: Boolean(isSalesBrokerAllowed === true && brokerCommissionType) && brokerName.trim() ? brokerName.trim() : null,
-      sales_broker_type: Boolean(isSalesBrokerAllowed === true && brokerCommissionType) ? brokerCommissionType : null,
-      sales_broker_commission: Boolean(isSalesBrokerAllowed === true && brokerCommissionType) && brokerCommission ? Number(brokerCommission) : null,
-      sales_broker_amount: Boolean(isSalesBrokerAllowed === true && brokerCommissionType) && (calculatedBrokerCommission || brokerCommissionAmt) ? (parseFloat(String(calculatedBrokerCommission || brokerCommissionAmt).replace(/[^\d.]/g, '')) || 0).toFixed(2) : null,
-      sales_broker_name: Boolean(isSalesBrokerAllowed === true && brokerCommissionType) && brokerName.trim() ? brokerName.trim() : null,
       ectn_field: ectnField,
       coc_fields: cocFields,
       free_days: freeDays.trim(),
       empty_bags: emptyBags.trim(),
       comment: additionalComment.trim(),
-      additional_comment: additionalComment.trim(),
       comment_label: commentLabel.trim().slice(0, 20),
       comment_value: commentValue.trim(),
-      other_terms: otherTermsPayment.trim(),
       other_terms_1: otherTermsPayment.trim(),
       documents_required: effectiveDocs,
-      required_documents: effectiveDocs,
-      documents: effectiveDocs,
       shipping_line: shippingLine.trim(),
       arbitration: arbitration.trim(),
-      container_terms: containerStandards.trim(),
       other_terms_2: containerStandards.trim(),
       force_majeur: forceMajeur.trim(),
       confidentiality: confidentiality.trim(),
@@ -6176,40 +6116,19 @@ export function ContractDocumentForm({
       // Signature fields for contract API (seller_signature_field, broker_signature_field, buyer_signature_field)
       seller_signature_field: exporterTitle.trim(),
       seller_signature_label: exporterAuthorityTitle.trim(),
-      seller_signature: exporterSignature ? normalizeSignaturePayload(exporterSignature) : null,
       seller_signature_url: exporterSignature ? normalizeSignaturePayload(exporterSignature) : null,
       remove_seller_signature: !exporterSignature,
-      remove_exporter_signature: !exporterSignature,
 
       broker_signature_field: isSalesBrokerAllowed === true && brokerCommissionType ? brokerTitle.trim() : null,
       broker_signature_label: isSalesBrokerAllowed === true && brokerCommissionType ? brokerAuthorityTitle.trim() : null,
       broker_signature: isSalesBrokerAllowed === true && brokerCommissionType && brokerSignature ? normalizeSignaturePayload(brokerSignature) : null,
-      broker_signature_url: isSalesBrokerAllowed === true && brokerCommissionType && brokerSignature ? normalizeSignaturePayload(brokerSignature) : null,
       remove_broker_signature: isSalesBrokerAllowed !== true || !brokerCommissionType || !brokerSignature,
-      remove_sales_broker_signature: isSalesBrokerAllowed !== true || !brokerCommissionType || !brokerSignature,
 
       buyer_signature_field: importerTitle.trim(),
       buyer_signature_label: importerAuthorityTitle.trim(),
-      buyer_signature: importerSignature ? normalizeSignaturePayload(importerSignature) : null,
       buyer_signature_url: importerSignature ? normalizeSignaturePayload(importerSignature) : null,
       remove_buyer_signature: !importerSignature,
-      remove_importer_signature: !importerSignature,
 
-      // Retain legacy keys for backward compatibility
-      importer_title: importerTitle.trim(),
-      importer_signature: importerSignature ? normalizeSignaturePayload(importerSignature) : null,
-      importer_signature_url: importerSignature ? normalizeSignaturePayload(importerSignature) : null,
-      importer_authority_title: importerAuthorityTitle.trim(),
-      broker_title: isSalesBrokerAllowed === true && brokerCommissionType ? brokerTitle.trim() : null,
-      broker_authority_title: isSalesBrokerAllowed === true && brokerCommissionType ? brokerAuthorityTitle.trim() : null,
-      sales_broker_title: isSalesBrokerAllowed === true && brokerCommissionType ? brokerTitle.trim() : null,
-      sales_broker_signature: isSalesBrokerAllowed === true && brokerCommissionType && brokerSignature ? normalizeSignaturePayload(brokerSignature) : null,
-      sales_broker_signature_url: isSalesBrokerAllowed === true && brokerCommissionType && brokerSignature ? normalizeSignaturePayload(brokerSignature) : null,
-      sales_broker_authority_title: isSalesBrokerAllowed === true && brokerCommissionType ? brokerAuthorityTitle.trim() : null,
-      exporter_title: exporterTitle.trim(),
-      exporter_signature: exporterSignature ? normalizeSignaturePayload(exporterSignature) : null,
-      exporter_signature_url: exporterSignature ? normalizeSignaturePayload(exporterSignature) : null,
-      exporter_authority_title: exporterAuthorityTitle.trim(),
     };
   };
 
@@ -6511,23 +6430,7 @@ export function ContractDocumentForm({
           }
         }
 
-        // Concurrently refresh stepper list from backend so all steps stay fresh
-        try {
-          const stepperAction = confirmationId ? 'confirmation' : 'contract';
-          const stepperParam = confirmationId || newId || 'new-confirmation';
-          const stepperRes = await getStepperListAction({
-            action: stepperAction,
-            step: stepperParam,
-            lang,
-          });
-          if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0) {
-            if (onUpdateSteps) {
-              onUpdateSteps(stepperRes.data);
-            }
-          }
-        } catch (postSyncErr) {
-          console.error('[ContractDocumentForm] Post-save stepper update error:', postSyncErr);
-        }
+
       }
     } catch (err: any) {
       console.error('[ContractDocumentForm] handleSaveDraft error:', err);
@@ -6581,25 +6484,9 @@ export function ContractDocumentForm({
       const jsonPayload = getContractPayload();
       const cleanConfId = sanitizeDocId(confirmationId);
       const cleanEffectiveId = getEffectiveContractId();
-      let effectiveId =
+      const effectiveId =
         (cleanEffectiveId && cleanEffectiveId !== cleanConfId ? cleanEffectiveId : undefined) ||
         (draftId && !/^(contract|confirmation|new-confirmation|sales-contract|step-\d+)$/i.test(draftId) && draftId !== cleanConfId ? draftId : undefined);
-
-      if (!effectiveId && onSaveDraft) {
-        try {
-          const saveRes = await onSaveDraft(jsonPayload);
-          if (saveRes?.success) {
-            const newId = sanitizeDocId(saveRes.contract_id || saveRes.id);
-            if (newId && newId !== cleanConfId) {
-              effectiveId = String(newId);
-              setDraftId(effectiveId);
-              lastLoadedDocIdRef.current = effectiveId;
-            }
-          }
-        } catch (autoSaveErr) {
-          console.warn('[ContractDocumentForm] Auto-save draft before submit failed:', autoSaveErr);
-        }
-      }
 
       let res: any = null;
       if (onSubmitContract) {

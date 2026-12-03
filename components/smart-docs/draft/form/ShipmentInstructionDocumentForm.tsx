@@ -2787,7 +2787,6 @@ export function ShipmentInstructionDocumentForm({
     if (cleanConfId) fd.append('confirmation_id', cleanConfId);
     if (effectiveBuyerInstructionId) fd.append('buyer_instruction_id', effectiveBuyerInstructionId);
 
-    fd.append('document_title', documentTitle);
     fd.append('pdf_title', documentTitle);
     fd.append('is_watermark_enabled', String(watermark));
 
@@ -2806,11 +2805,7 @@ export function ShipmentInstructionDocumentForm({
       const finalConsigneeId = effConsigneeId || 'custom';
       const finalConsigneeDetails = effConsigneeDetails || effConsigneeName || finalConsigneeId;
       fd.append('consignee_details_id', finalConsigneeId);
-      fd.append('consignee_id', finalConsigneeId);
       fd.append('consignee_details', finalConsigneeDetails);
-      if (effConsigneeName) {
-        fd.append('consignee_name', effConsigneeName);
-      }
     }
 
     // Notify Party 1: Dropdown ID is notify_party_1_id, Textarea is notify_party_1 (must both be provided or both omitted)
@@ -2832,7 +2827,6 @@ export function ShipmentInstructionDocumentForm({
 
       fd.append('notify_party_1_id', finalNotify1Id);
       fd.append('notify_party_1', finalNotify1Details);
-      fd.append('notify_party_1_details', finalNotify1Details);
     }
 
     // Notify Party 2: Dropdown ID is notify_party_2_id, Textarea is notify_party_2 (must both be provided or both omitted)
@@ -2856,7 +2850,6 @@ export function ShipmentInstructionDocumentForm({
 
       fd.append('notify_party_2_id', finalNotify2Id);
       fd.append('notify_party_2', finalNotify2Details);
-      fd.append('notify_party_2_details', finalNotify2Details);
     }
 
     // Additional Notify Parties (03 to 06: up to 4 extra)
@@ -2880,7 +2873,6 @@ export function ShipmentInstructionDocumentForm({
 
         fd.append(`notify_party_${partyNum}_id`, finalExtraId);
         fd.append(`notify_party_${partyNum}`, finalExtraDetails);
-        fd.append(`notify_party_${partyNum}_details`, finalExtraDetails);
       }
     });
 
@@ -2908,7 +2900,6 @@ export function ShipmentInstructionDocumentForm({
     ];
     if (allNotifyPartiesList.length > 0) {
       fd.append('notify_parties', JSON.stringify(allNotifyPartiesList));
-      fd.append('notify_parties_json', JSON.stringify(allNotifyPartiesList));
     }
 
     // Logistics Route
@@ -2922,20 +2913,9 @@ export function ShipmentInstructionDocumentForm({
     // Goods & Containers: Marks & Numbers / Marking Brand / Container Marks
     const cleanMarks = safeString(marksAndNumbers).trim();
     if (cleanMarks) {
-      fd.append('marks_and_numbers', cleanMarks);
       fd.append('marking_brand', cleanMarks);
-      fd.append('container_marks', cleanMarks);
-      fd.append('markingBrand', cleanMarks);
-      fd.append('brand', cleanMarks);
-      fd.append('marking', cleanMarks);
-      fd.append('marks_numbers', cleanMarks);
-      fd.append('marks', cleanMarks);
-      fd.append('container_marks_numbers', cleanMarks);
-      fd.append('container_marks_and_numbers', cleanMarks);
     } else {
-      fd.append('marks_and_numbers', '');
       fd.append('marking_brand', '');
-      fd.append('container_marks', '');
     }
 
     if (marksImageFileRef.current) {
@@ -2949,14 +2929,8 @@ export function ShipmentInstructionDocumentForm({
     } else if (marksImageUrl && !marksImageUrl.startsWith('blob:')) {
       // Existing server URL from response
       fd.append('bag_photo', marksImageUrl);
-      fd.append('bag_photo_url', marksImageUrl);
-      fd.append('container_marks_image', marksImageUrl);
-      fd.append('marks_image', marksImageUrl);
     } else if (!marksImageUrl) {
       fd.append('bag_photo', '');
-      fd.append('bag_photo_url', '');
-      fd.append('container_marks_image', '');
-      fd.append('marks_image', '');
     }
 
     if (productName && productName.trim()) fd.append('product_name', productName.trim());
@@ -2991,13 +2965,11 @@ export function ShipmentInstructionDocumentForm({
 
     // COC field & value
     if (isCocField) {
-      fd.append('coc_field', 'true');
       fd.append('coc_fields', 'true');
       if (cocFieldsValue) {
         fd.append('coc_fields_value', cocFieldsValue);
       }
     } else if (initialData?.coc_field !== undefined || initialData?.coc_fields !== undefined) {
-      fd.append('coc_field', String(Boolean(initialData.coc_field ?? initialData.coc_fields)));
       fd.append('coc_fields', String(Boolean(initialData.coc_field ?? initialData.coc_fields)));
     }
 
@@ -3009,25 +2981,21 @@ export function ShipmentInstructionDocumentForm({
 
     if (shouldIncludeTransit) {
       fd.append('transit_clause', 'true');
-      fd.append('transit_clause_allowed', 'true');
       if (transitClauseValue !== undefined && transitClauseValue !== null) {
         fd.append('transit_clause_value', transitClauseValue.trim());
       }
       if (transitClauseCountry && transitClauseCountry.trim()) {
         fd.append('transit_clause_country_id', transitClauseCountry.trim());
-        fd.append('transit_clause_country', transitClauseCountry.trim());
       }
     } else if (initialData?.transit_clause !== undefined || initialData?.transit_clause_allowed !== undefined) {
       const initBool = Boolean(initialData.transit_clause ?? initialData.transit_clause_allowed);
       fd.append('transit_clause', String(initBool));
-      fd.append('transit_clause_allowed', String(initBool));
     }
 
     if (freeDays && freeDays.trim()) fd.append('free_days', freeDays.trim());
     if (emptyBags && emptyBags.trim()) fd.append('empty_bags', emptyBags.trim());
     if (specialInstruction && specialInstruction.trim()) {
       fd.append('disclaimer', specialInstruction.trim());
-      fd.append('special_instruction', specialInstruction.trim());
     }
     if (grossWeight && grossWeight.trim()) fd.append('gross_weight', grossWeight.trim());
 
@@ -3036,14 +3004,10 @@ export function ShipmentInstructionDocumentForm({
     if (totalWeight && totalWeight.trim()) fd.append('total_weight', totalWeight.trim());
     if (remarksTitle && remarksTitle.trim()) {
       const safeTitle = remarksTitle.trim().slice(0, 20);
-      fd.append('remarks_title', safeTitle);
-      fd.append('comment_title', safeTitle);
       fd.append('comment_label', safeTitle);
     }
     if (remarksComment && remarksComment.trim()) {
-      fd.append('remarks_comment', remarksComment.trim());
       fd.append('comment_value', remarksComment.trim());
-      fd.append('comment_text', remarksComment.trim());
     }
 
     return fd;

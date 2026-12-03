@@ -867,26 +867,16 @@ export function CertificateOfOriginDocumentForm({
       contract_id: contractId || undefined,
       confirmation_id: confirmationId || undefined,
 
-      document_title: documentTitle.trim() || 'CERTIFICATE OF ORIGIN',
       pdf_title: documentTitle.trim() || 'CERTIFICATE OF ORIGIN',
-      watermark: watermark,
       is_watermark_enabled: watermark,
-      watermark_enabled: watermark,
 
       // Exporter
       seller_name: sellerName.trim() || (sellerDetails ? sellerDetails.split('\n')[0]?.trim() : ''),
-      seller_company_name: sellerName.trim() || (sellerDetails ? sellerDetails.split('\n')[0]?.trim() : ''),
-      exporter: sellerName.trim() || (sellerDetails ? sellerDetails.split('\n')[0]?.trim() : ''),
       seller_details: sellerDetails.trim(),
-      seller_instruction: sellerDetails.trim(),
-      seller_address: sellerDetails.trim(),
-      exporter_address: sellerDetails.trim(),
 
       // Consignee
       consignee_name: consigneeName.trim() || (consigneeDetails ? consigneeDetails.split('\n')[0]?.trim() : ''),
-      consignee: consigneeName.trim() || (consigneeDetails ? consigneeDetails.split('\n')[0]?.trim() : ''),
       consignee_details: consigneeDetails.trim(),
-      consignee_address: consigneeDetails.trim(),
 
       // Notify Parties
       notify_party_1: notifyParty1 !== '-' ? notifyParty1.trim() : '',
@@ -894,11 +884,8 @@ export function CertificateOfOriginDocumentForm({
       notify_party_3: notifyParty3 !== '-' ? notifyParty3.trim() : '',
 
       // Product & Shipment
-      product: productName.trim(),
       product_name: productName.trim(),
-      goods_description: productName.trim(),
       hsn_code: hsnCode.trim(),
-      origin: originCountry.trim(),
       country_of_origin: originCountry.trim(),
       fcl_type: fclType.trim(),
       ship_by: initialData?.ship_by || fclType.trim(),
@@ -910,9 +897,7 @@ export function CertificateOfOriginDocumentForm({
       fcl_quantity: fclQuantity.trim(),
       fcl_capacity: fclCapacity.trim(),
       mt_qty: mtQty.trim(),
-      bag_qty: bagQty.trim(),
       bag_quantity: bagQty.trim(),
-      total_bags: bagQty.trim(),
 
       // Marks & Details (Images 2 & 3)
       marking_brand: markingBrand.trim(),
@@ -923,23 +908,13 @@ export function CertificateOfOriginDocumentForm({
       invoice_date: invoiceDate.trim(),
       bl_number: blNumber.trim(),
       shipping_bill_no: shippingBillNo.trim(),
-      shipping_bill_number: shippingBillNo.trim(),
       net_weight: netWeight.trim(),
       gross_weight: grossWeight.trim(),
       transit_clause: transitClause.trim(),
 
       // Comments (Image 3)
       comment_label: commentLabel.trim().slice(0, 20),
-      comment_title: commentLabel.trim().slice(0, 20),
-      notes_title: commentLabel.trim().slice(0, 20),
       comment_value: commentValue.trim(),
-      comment_text: commentValue.trim(),
-      notes_comment: commentValue.trim(),
-      comment: commentValue.trim(),
-      notes:
-        commentLabel.trim() || commentValue.trim()
-          ? [{ id: '1', title: commentLabel.trim().slice(0, 20), comment: commentValue.trim() }]
-          : [],
     };
 
     return payload;

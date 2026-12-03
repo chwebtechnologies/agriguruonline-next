@@ -1898,7 +1898,6 @@ export function CommercialInvoiceDocumentForm({
     formData.append('advance_payment', advanceValueForPayload);
     formData.append('balance_payment', balanceValueForPayload);
     formData.append('total_value', totalValueForPayload);
-    formData.append('total_amount', totalValueForPayload);
 
     // Bank Account (editable)
     if (
@@ -1913,12 +1912,7 @@ export function CommercialInvoiceDocumentForm({
     const cleanCommentLabel = safeString(commentLabel).trim().slice(0, 20);
     const cleanCommentValue = safeString(commentValue).trim();
     formData.append('comment_label', cleanCommentLabel);
-    formData.append('comment_title', cleanCommentLabel);
-    formData.append('notes_title', cleanCommentLabel);
     formData.append('comment_value', cleanCommentValue);
-    formData.append('comment_text', cleanCommentValue);
-    formData.append('notes_comment', cleanCommentValue);
-    formData.append('comment', cleanCommentValue);
 
     // Seller Logo (only when explicitly uploaded)
     if (logoFile) {
@@ -1927,7 +1921,6 @@ export function CommercialInvoiceDocumentForm({
     } else if (hasUserClearedLogoRef.current) {
       formData.append('remove_seller_logo', 'true');
       formData.append('seller_logo', '');
-      formData.append('seller_logo_url', '');
     }
 
     // Seller Signature & Label (editable)
@@ -1951,7 +1944,6 @@ export function CommercialInvoiceDocumentForm({
     } else if (hasUserClearedSignatureRef.current) {
       formData.append('remove_seller_signature', 'true');
       formData.append('seller_signature', '');
-      formData.append('seller_signature_url', '');
     }
 
     return formData;
@@ -2154,32 +2146,7 @@ export function CommercialInvoiceDocumentForm({
     setIsSubmitting(true);
     setErrors({});
     try {
-      let activeId = getEffectiveCommercialInvoiceId();
-      if (!activeId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
-        try {
-          const payloadToSave = getCommercialInvoiceFormData();
-          let saveRes: any;
-          if (onSaveDraft) {
-            saveRes = await onSaveDraft(payloadToSave);
-          } else {
-            saveRes = await saveCommercialInvoiceDraftAction(payloadToSave, lang, activeId || undefined);
-          }
-          if (saveRes?.success) {
-            const newId = saveRes.id || saveRes.data?.id || saveRes.data?.commercial_invoice_id || saveRes.data?.invoice_id;
-            if (newId) {
-              const cleanNewId = String(newId);
-              setDraftId(cleanNewId);
-              activeId = cleanNewId;
-              isDraftSavedToBackendRef.current = true;
-              markDraftSaved();
-              if (onSaveSuccess) onSaveSuccess(cleanNewId, saveRes.data);
-            }
-          }
-        } catch (saveErr) {
-          console.warn('[CommercialInvoiceDocumentForm] Auto-save before submit warning:', saveErr);
-        }
-      }
-
+      const activeId = getEffectiveCommercialInvoiceId();
       const formDataPayload = getCommercialInvoiceFormData();
       let res: any;
       if (onSubmitCommercialInvoice) {

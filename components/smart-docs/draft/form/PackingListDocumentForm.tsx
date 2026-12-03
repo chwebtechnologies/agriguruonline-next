@@ -1361,12 +1361,8 @@ export function PackingListDocumentForm({
     if (confirmationId) fd.append('confirmation_id', confirmationId);
 
     fd.append('pdf_title', documentTitle.trim() || 'PACKING LIST');
-    fd.append('document_title', documentTitle.trim() || 'PACKING LIST');
     fd.append('header_enabled', String(letterhead));
-    fd.append('letterhead', String(letterhead));
     fd.append('is_watermark_enabled', String(watermark));
-    fd.append('watermark_enabled', String(watermark));
-    fd.append('watermark', String(watermark));
 
     if (invoiceNumber.trim()) {
       fd.append('packing_list_number', invoiceNumber.trim());
@@ -1409,8 +1405,6 @@ export function PackingListDocumentForm({
     // Signature & Authority Label
     const cleanAuthTitle = safeString(authoritySignatureTitle).trim() || 'AUTHORITY SIGNATURE';
     fd.append('seller_signature_label', cleanAuthTitle);
-    fd.append('authority_signature_title', cleanAuthTitle);
-    fd.append('authorised_signature_title', cleanAuthTitle);
     fd.append('seller_signature_field', safeString(companyName, 'SELLER / EXPORTER'));
 
     if (stampImageUrl && !hasUserClearedSignatureRef.current) {
@@ -1418,20 +1412,17 @@ export function PackingListDocumentForm({
         const sigFile = smartDocsImageFile(stampImageUrl, 'seller_signature.png');
         if (sigFile) {
           fd.append('seller_signature', sigFile);
-          fd.append('signature', sigFile);
         }
       } else {
         const relUrl = normalizeSignaturePayload(stampImageUrl) || stampImageUrl;
         if (relUrl) {
           fd.append('seller_signature_url', relUrl);
           fd.append('seller_signature', relUrl);
-          fd.append('signature', relUrl);
         }
       }
       fd.append('remove_seller_signature', 'false');
     } else {
       fd.append('remove_seller_signature', 'true');
-      fd.append('remove_exporter_signature', 'true');
       fd.append('seller_signature', '');
       fd.append('seller_signature_url', '');
     }
@@ -1600,46 +1591,7 @@ export function PackingListDocumentForm({
     setErrors({});
 
     try {
-      let currentId = getOwnPackingListId() || getEffectivePackingListId();
-      if (!currentId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
-        try {
-          const payloadToSave = getPackingListFormData();
-          let saveRes: any;
-          if (onSaveDraft) {
-            saveRes = await onSaveDraft(payloadToSave);
-          } else {
-            saveRes = await savePackingListDraftAction(payloadToSave, lang, currentId || undefined);
-          }
-          if (saveRes?.success) {
-            const newId = saveRes.id || saveRes.data?.id || saveRes.data?.packing_list_id;
-            if (newId) {
-              const cleanNewId = String(newId);
-              setDraftId(cleanNewId);
-              currentId = cleanNewId;
-              isDraftSavedToBackendRef.current = true;
-              markDraftSaved();
-              if (onSaveSuccess) {
-                const cleanCLabel = safeString(commentLabel).trim().slice(0, 20);
-                const cleanCVal = safeString(commentValue).trim();
-                onSaveSuccess(cleanNewId, {
-                  ...(documentTitle.trim() ? { pdf_title: documentTitle.trim(), document_title: documentTitle.trim() } : {}),
-                  header_enabled: letterhead,
-                  is_watermark_enabled: watermark,
-                  ...(safeString(authoritySignatureTitle).trim() ? { seller_signature_label: safeString(authoritySignatureTitle).trim() } : {}),
-                  comment_label: cleanCLabel,
-                  comment_value: cleanCVal,
-                  ...(typeof saveRes.data === 'object' && saveRes.data !== null ? saveRes.data : {}),
-                  id: cleanNewId,
-                  packing_list_id: cleanNewId,
-                });
-              }
-            }
-          }
-        } catch (saveErr) {
-          console.warn('[PackingListDocumentForm] Auto-save before submit warning:', saveErr);
-        }
-      }
-
+      const currentId = getOwnPackingListId() || getEffectivePackingListId();
       const payload = getPackingListFormData();
 
       let res: any;

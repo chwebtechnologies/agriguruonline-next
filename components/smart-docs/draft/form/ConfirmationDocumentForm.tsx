@@ -4493,24 +4493,10 @@ export function ConfirmationDocumentForm({
           }
         }
 
-        // Concurrently trigger required post-save API workflow:
-        // Update stepper via GET /dms/stepper-list/confirmation/:id?lang_code=en&source=web
         if (onSaveSuccess) await onSaveSuccess(cleanId, returnData);
-        try {
-          const stepperRes = await getStepperListAction({
-            action: 'confirmation',
-            step: cleanId,
-            lang,
-          });
-
-          if (stepperRes?.success && stepperRes.data && stepperRes.data.length > 0) {
-            if (onUpdateSteps) {
-              onUpdateSteps(stepperRes.data);
-            }
-          }
-
-        } catch (postSyncErr) {
-          console.error('[ConfirmationDocumentForm] Post-save API sync error:', postSyncErr);
+        if (!payload.id && onUpdateSteps) {
+          const stepper = await getStepperListAction({ action: 'confirmation', step: cleanId, lang });
+          if (stepper.success && stepper.data.length > 0) onUpdateSteps(stepper.data);
         }
       } else if (onSaveSuccess && draftId) {
         await onSaveSuccess(draftId, returnData);
@@ -4656,21 +4642,7 @@ export function ConfirmationDocumentForm({
       // Success workflow:
       setDocStatus('COMPLETED');
       markDraftSaved();
-      const cleanId = toCleanId(
-        result.confirmation_id ||
-        result.data?.confirmation_id ||
-        (result.id && result.id !== result.data?.contract_id ? result.id : null) ||
-        result.data?.id ||
-        result.data?._id ||
-        result.data?.confirmation?.id ||
-        result.data?.confirmation?._id ||
-        result.data?.record?.id ||
-        result.data?.record?._id ||
-        result.data?.data?.id ||
-        result.data?.data?._id ||
-        payload.id ||
-        draftId
-      );
+      const cleanId = toCleanId(result.confirmation_id || payload.id || draftId);
 
       const submitConfNum =
         result?.data?.confirmation_number ||
@@ -4683,21 +4655,16 @@ export function ConfirmationDocumentForm({
         setConfirmationNumber(submitConfNum.trim());
       }
 
-      const submitReturnData = {
-        ...payload,
-        ...(result?.data || result?.raw?.data || result || {}),
-        ...(submitConfNum ? { confirmation_number: submitConfNum } : {}),
-      };
-
       if (cleanId) {
         setDraftId(cleanId);
         lastLoadedDocIdRef.current = cleanId;
-        if (onSaveSuccess) {
-          onSaveSuccess(cleanId, submitReturnData);
+        if (!onSubmitContract) {
+          onSaveSuccess?.(cleanId, {
+            ...payload,
+            ...(submitConfNum ? { confirmation_number: submitConfNum } : {}),
+          });
         }
       }
-
-      // Preserve Confirmation document form and title intact (Confirmation must never morph or display as CONTRACT)
 
       const successText = getWorkflowSubmitToastMessage({
         currentDocName: 'Confirmation',

@@ -31,6 +31,7 @@ import {
   getWorkflowSubmitButtonInfo,
   isSameWorkflowStep,
   isValidCuidOrId,
+  isBillOfLadingSubmitted,
   normalizeStepStatus,
 } from '@/lib/api/smart-docs.service';
 import { extractPortDisplayName } from './ProformaDocumentForm';
@@ -162,58 +163,6 @@ function formatPartyBlock(party: any): { name: string; lines: string[] } {
 }
 
 /**
- * Resolves initial shipping line value safely across BL API keys only
- * and ensures contract clauses like "SHIPMENT IN CONTAINERS ( DO NOT USE NVOCC & IRANIAN SHIPPING LINE )"
- * are never mistaken for the actual shipping line carrier.
- */
-export function extractShippingLineValue(data: any): string {
-  if (!data || typeof data !== 'object') return '';
-
-  const blObj = data?.bill_of_lading || data?.lading || data?.billOfLading || {};
-
-  const candidates = [
-    blObj?.shipping_line,
-    blObj?.shipping_company,
-    blObj?.shipping_company_name,
-    blObj?.shipping_line_name,
-    blObj?.carrier,
-    blObj?.carrier_name,
-    blObj?.liner,
-    blObj?.liner_name,
-    blObj?.shippingLine,
-    blObj?.shippingCompany,
-    data?.shipping_line,
-    data?.shipping_company,
-    data?.shipping_company_name,
-    data?.shipping_line_name,
-    data?.carrier,
-    data?.carrier_name,
-    data?.liner,
-    data?.liner_name,
-    data?.shipping_carrier,
-    data?.shipping_agent,
-    data?.shippingLine,
-    data?.shippingCompany,
-    data?.shippingLineName,
-    data?.carrierName,
-    data?.line_name,
-    data?.line,
-  ];
-
-  for (const cand of candidates) {
-    const val = safeString(cand);
-    if (!val) continue;
-    // Exclude the contract clause "SHIPMENT IN CONTAINERS ( DO NOT USE NVOCC & IRANIAN SHIPPING LINE )"
-    if (/DO NOT USE NVOCC/i.test(val) || /SHIPMENT IN CONTAINERS/i.test(val) || /IRANIAN SHIPPING/i.test(val)) {
-      continue;
-    }
-    return val;
-  }
-
-  return '';
-}
-
-/**
  * Resolves place_of_delivery strictly from Bill of Lading API response.
  */
 export function resolvePlaceOfDelivery(data: any): string {
@@ -338,6 +287,10 @@ export function parseBillOfLadingEctnField(data: any): boolean {
 export function extractBillOfLadingPortValue(data: any): string {
   if (!data || typeof data !== 'object') return '';
 
+  if (parseBillOfLadingAnyLoadingPort(data) && Object.hasOwn(data, 'bl_loading_port')) {
+    return sanitizeDocId(data.bl_loading_port?.id);
+  }
+
   const blObj = data?.bill_of_lading || data?.lading || data?.billOfLading || {};
 
   const idCandidates = [
@@ -390,6 +343,10 @@ export function extractBillOfLadingPortValue(data: any): string {
  */
 export function extractBillOfLadingPortLabel(data: any): string {
   if (!data || typeof data !== 'object') return '';
+
+  if (parseBillOfLadingAnyLoadingPort(data) && Object.hasOwn(data, 'bl_loading_port')) {
+    return extractPortDisplayName(data.bl_loading_port);
+  }
 
   const blObj = data?.bill_of_lading || data?.lading || data?.billOfLading || {};
   const candidates = [
@@ -1240,38 +1197,24 @@ export default function BillOfLadingDocumentForm({
   const isDraftSavedToBackendRef = useRef<boolean>(Boolean(effectiveBLId));
 
   // Form Fields State
-  const [customDocTitle, setCustomDocTitle] = useState<string>(() => {
-    return (
-      safeString(initialData?.pdf_title) ||
-      safeString(initialData?.document_title) ||
-      'BILL OF LADING'
-    );
-  });
+  const [customDocTitle, setCustomDocTitle] = useState(() => safeString(initialData?.pdf_title, 'BILL OF LADING'));
 
   const [watermarkEnabled, setWatermarkEnabled] = useState<boolean>(() => {
-    const val = initialData?.is_watermark_enabled ?? initialData?.watermark_enabled ?? initialData?.watermark;
+    const val = initialData?.is_watermark_enabled;
     if (val === undefined || val === null) return true;
     return typeof val === 'string' ? val !== 'false' && val !== '0' : Boolean(val);
   });
 
   // Voyage & Header Details
-  const [vesselName, setVesselName] = useState<string>(() => safeString(initialData?.vessel_name || initialData?.vessel));
-  const [shippingLine, setShippingLine] = useState<string>(() => extractShippingLineValue(initialData));
+  const [vesselName, setVesselName] = useState<string>(() => safeString(initialData?.vessel_name));
+  const [shippingLine, setShippingLine] = useState<string>(() => safeString(initialData?.shipping_line));
   const [voyageNo, setVoyageNo] = useState<string>(() =>
-    safeString(initialData?.voyage_number || initialData?.voyage_no || initialData?.voyageNo || initialData?.voyage)
+    safeString(initialData?.voyage_number)
   );
-  const [blNo, setBlNo] = useState<string>(() =>
-    safeString(
-      initialData?.bl_number ||
-      initialData?.bl_no ||
-      initialData?.blNo ||
-      initialData?.bill_of_lading_no ||
-      initialData?.bill_of_lading_number
-    )
-  );
+  const [blNo, setBlNo] = useState(() => safeString(initialData?.bl_number));
 
   const [sailingDate, setSailingDate] = useState<string>(() => {
-    const d = initialData?.sailing_date || initialData?.sailingDate || initialData?.etd;
+    const d = initialData?.sailing_date;
     if (!d) return '';
     try {
       const dt = new Date(d);
@@ -1282,7 +1225,7 @@ export default function BillOfLadingDocumentForm({
   });
 
   const [arrivalDate, setArrivalDate] = useState<string>(() => {
-    const d = initialData?.arrival_date || initialData?.arrivalDate || initialData?.eta;
+    const d = initialData?.arrival_date;
     if (!d) return '';
     try {
       const dt = new Date(d);
@@ -1293,9 +1236,9 @@ export default function BillOfLadingDocumentForm({
   });
 
   const [bookingNo, setBookingNo] = useState<string>(() =>
-    safeString(initialData?.booking_number || initialData?.booking_no || initialData?.bookingNo)
+    safeString(initialData?.booking_number)
   );
-  const [trackingLink, setTrackingLink] = useState<string>(() => safeString(initialData?.tracking_link || initialData?.trackingLink || initialData?.tracking_url));
+  const [trackingLink, setTrackingLink] = useState<string>(() => safeString(initialData?.tracking_link));
 
   // Dynamic Transit Days calculation (numeric count for API, formatted display for UI)
   const transitDaysNumber = useMemo<number | null>(() => {
@@ -1333,44 +1276,12 @@ export default function BillOfLadingDocumentForm({
     return extractBillOfLadingPortValue(initialData);
   });
 
-  // Shipping Bill No (SB. NO)
-  const [sbNo, setSbNo] = useState<string>(() =>
-    safeString(initialData?.shipping_bill_no || initialData?.sb_no || initialData?.shipping_bill_number)
-  );
-
-  // ECTN NO (Rendered directly below SB.NO ONLY when ectn_field is true)
+  const [sbNo, setSbNo] = useState(() => safeString(initialData?.shipping_bill_no));
   const isEctnEnabled = useMemo(() => parseBillOfLadingEctnField(initialData), [initialData]);
-  const [ectnNumber, setEctnNumber] = useState<string>(() =>
-    safeString(
-      initialData?.ectn_number ||
-      initialData?.ectnNumber ||
-      initialData?.bill_of_lading?.ectn_number ||
-      initialData?.ectn_no
-    )
-  );
-
-  // Containers List
+  const [ectnNumber, setEctnNumber] = useState(() => safeString(initialData?.ectn_number));
   const [containers, setContainers] = useState<ContainerItem[]>(() => buildInitialContainers(initialData));
-
-  // Notes Title & Comment
-  const [notesTitle, setNotesTitle] = useState<string>(() => {
-    return safeString(
-      initialData?.comment_label ||
-      initialData?.comment_title ||
-      initialData?.notes_title ||
-      initialData?.extra_title
-    );
-  });
-
-  const [notesComment, setNotesComment] = useState<string>(() => {
-    return safeString(
-      initialData?.comment_value ||
-      initialData?.comment_text ||
-      initialData?.notes_comment ||
-      initialData?.comment ||
-      initialData?.extra_comment
-    );
-  });
+  const [notesTitle, setNotesTitle] = useState(() => safeString(initialData?.comment_label));
+  const [notesComment, setNotesComment] = useState(() => safeString(initialData?.comment_value));
 
   // Parties & Trade Details strictly from Bill of Lading API Response
   const exporterText = useMemo(() => {
@@ -1863,27 +1774,19 @@ export default function BillOfLadingDocumentForm({
       setDraftId(effectiveBLId);
     }
 
-    setCustomDocTitle(safeString(initialData.pdf_title || initialData.document_title, 'BILL OF LADING'));
+    setCustomDocTitle(safeString(initialData.pdf_title, 'BILL OF LADING'));
 
-    const val = initialData.is_watermark_enabled ?? initialData.watermark_enabled ?? initialData.watermark;
+    const val = initialData.is_watermark_enabled;
     if (val !== undefined && val !== null) {
       setWatermarkEnabled(typeof val === 'string' ? val !== 'false' && val !== '0' : Boolean(val));
     }
 
-    setVesselName(safeString(initialData.vessel_name || initialData.vessel));
-    setShippingLine(extractShippingLineValue(initialData));
-    setVoyageNo(safeString(initialData.voyage_number || initialData.voyage_no || initialData.voyageNo || initialData.voyage));
-    setBlNo(
-      safeString(
-        initialData.bl_number ||
-        initialData.bl_no ||
-        initialData.blNo ||
-        initialData.bill_of_lading_no ||
-        initialData.bill_of_lading_number
-      )
-    );
+    setVesselName(safeString(initialData.vessel_name));
+    setShippingLine(safeString(initialData?.shipping_line));
+    setVoyageNo(safeString(initialData.voyage_number));
+    setBlNo(safeString(initialData.bl_number));
 
-    const sDate = initialData.sailing_date || initialData.sailingDate || initialData.etd;
+    const sDate = initialData.sailing_date;
     if (sDate) {
       try {
         const dt = new Date(sDate);
@@ -1895,7 +1798,7 @@ export default function BillOfLadingDocumentForm({
       setSailingDate('');
     }
 
-    const aDate = initialData.arrival_date || initialData.arrivalDate || initialData.eta;
+    const aDate = initialData.arrival_date;
     if (aDate) {
       try {
         const dt = new Date(aDate);
@@ -1907,24 +1810,17 @@ export default function BillOfLadingDocumentForm({
       setArrivalDate('');
     }
 
-    setBookingNo(safeString(initialData.booking_number || initialData.booking_no || initialData.bookingNo));
-    setTrackingLink(safeString(initialData.tracking_link || initialData.trackingLink || initialData.tracking_url));
+    setBookingNo(safeString(initialData.booking_number));
+    setTrackingLink(safeString(initialData.tracking_link));
     // Strictly from BL API; never auto-select
     setPortOfLoading(extractBillOfLadingPortValue(initialData));
-    setSbNo(safeString(initialData.shipping_bill_no || initialData.sb_no || initialData.shipping_bill_number));
-    setEctnNumber(
-      safeString(
-        initialData.ectn_number ||
-        initialData.ectnNumber ||
-        initialData.bill_of_lading?.ectn_number ||
-        initialData.ectn_no
-      )
-    );
+    setSbNo(safeString(initialData.shipping_bill_no));
+    setEctnNumber(safeString(initialData.ectn_number));
     setContainers(buildInitialContainers(initialData));
     setGrossWeight(initialGrossWeightDisplay);
     setNetWeight(initialNetWeightDisplay);
-    setNotesTitle(safeString(initialData.comment_label || initialData.comment_title || initialData.notes_title || initialData.extra_title));
-    setNotesComment(safeString(initialData.comment_value || initialData.comment_text || initialData.notes_comment || initialData.comment || initialData.extra_comment));
+    setNotesTitle(safeString(initialData.comment_label));
+    setNotesComment(safeString(initialData.comment_value));
   }, [initialData, dataVersion, effectiveBLId, initialGrossWeightDisplay, initialNetWeightDisplay]);
 
   // Container Table Row handler
@@ -1988,6 +1884,7 @@ export default function BillOfLadingDocumentForm({
       if (!shippingLine.trim()) fieldErrors.shipping_line = 'Shipping line is required';
       if (!sailingDate) fieldErrors.sailing_date = 'Sailing date is required';
       if (!arrivalDate) fieldErrors.arrival_date = 'Arrival date is required';
+      if (!bookingNo.trim()) fieldErrors.booking_no = 'Booking number is required to submit';
       if (!sbNo.trim()) fieldErrors.sb_no = 'Shipping bill number is required';
       if (isAnyLoadingPort && !portOfLoading) fieldErrors.port_of_loading = 'Loading port is required';
       if (!isVesselShipment && getFilledContainerRows().length === 0) {
@@ -2216,9 +2113,10 @@ export default function BillOfLadingDocumentForm({
   };
 
   const loadedDocStatus = useMemo(() => {
-    const status = selfStep?.status || selfStep?.document_status || selfStep?.step_status ||
-      initialData?.status || initialData?.document_status;
-    return normalizeStepStatus(status, selfStep) === 'completed' ? 'COMPLETED' : 'PENDING';
+    const stepStatus = selfStep?.status || selfStep?.document_status || selfStep?.step_status;
+    return isBillOfLadingSubmitted(initialData) || normalizeStepStatus(stepStatus, selfStep) === 'completed'
+      ? 'COMPLETED'
+      : 'PENDING';
   }, [selfStep, initialData]);
 
   const ownDocumentId = draftId || effectiveBLId;
@@ -2248,40 +2146,11 @@ export default function BillOfLadingDocumentForm({
     const payloadRowIndices = getFilledContainerRows().map(({ idx }) => idx);
 
     try {
-      let activeId = draftId || effectiveBLId;
-      if (!activeId || hasDraftChanges || !isDraftSavedToBackendRef.current) {
-        try {
-          const payloadToSave = getBillOfLadingPayload();
-          let saveRes: any;
-          if (onSaveDraft) {
-            saveRes = await onSaveDraft(payloadToSave);
-          } else {
-            saveRes = await saveBillOfLadingDraftAction(payloadToSave, lang, activeId || undefined);
-          }
-          if (saveRes?.success) {
-            const newId = saveRes.id || saveRes.data?.id || saveRes.data?.bill_of_lading_id || saveRes.data?.bl_id;
-            if (newId) {
-              const cleanNewId = String(newId);
-              setDraftId(cleanNewId);
-              activeId = cleanNewId;
-              isDraftSavedToBackendRef.current = true;
-              markDraftSaved();
-              if (onSaveSuccess && !onSubmitLading) onSaveSuccess(cleanNewId, saveRes.data);
-            }
-          }
-        } catch (saveErr) {
-          console.warn('[BillOfLadingDocumentForm] Auto-save before submit warning:', saveErr);
-        }
-      }
-
+      const activeId = draftId || effectiveBLId;
       const payload = getBillOfLadingPayload();
-      let res: any;
-      if (onSubmitLading) {
-        res = await onSubmitLading(payload, activeId || undefined, targetNextStep);
-      } else {
-        res = await submitBillOfLadingAction(payload, lang, activeId || undefined);
-      }
-
+      const res = onSubmitLading
+        ? await onSubmitLading(payload, activeId || undefined, targetNextStep)
+        : await submitBillOfLadingAction(payload, lang, activeId || undefined);
       if (res?.success) {
         const newId = res.id || res.data?.id || res.data?.bill_of_lading_id || res.data?.bl_id;
         if (newId) {
@@ -2789,6 +2658,7 @@ export default function BillOfLadingDocumentForm({
                 }}
                 disabled={readOnly}
                 placeholder="Enter Booking No"
+                ariaLabel="Booking number, required to submit"
                 icon="fa-solid fa-pen"
                 uppercase={false}
                 error={errors.booking_no}
