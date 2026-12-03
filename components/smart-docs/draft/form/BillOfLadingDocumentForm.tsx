@@ -2997,7 +2997,7 @@ export default function BillOfLadingDocumentForm({
                   </div>
                 ) : null}
                 <div id="field-gross_weight" data-field="gross_weight" className="flex items-center gap-2">
-                  <span className="font-bold text-muted-foreground/85 uppercase tracking-wider">GROSS WEIGHT: </span>
+                  <span className="shrink-0 whitespace-nowrap font-bold text-muted-foreground/85 uppercase tracking-wider">GROSS WEIGHT: </span>
                   {isVesselShipment ? (
                     <DocUnderlineInput
                       type="number"
@@ -3016,10 +3016,10 @@ export default function BillOfLadingDocumentForm({
                       className="w-28"
                     />
                   ) : <span className="font-medium text-foreground">{displayGrossWeight}</span>}
-                  <span className="font-medium text-foreground">MTS</span>
+                  <span className="shrink-0 whitespace-nowrap font-medium text-foreground">MTS</span>
                 </div>
                 <div id="field-net_weight" data-field="net_weight" className="flex items-center gap-2">
-                  <span className="font-bold text-muted-foreground/85 uppercase tracking-wider">NET WEIGHT: </span>
+                  <span className="shrink-0 whitespace-nowrap font-bold text-muted-foreground/85 uppercase tracking-wider">NET WEIGHT: </span>
                   {isVesselShipment ? (
                     <DocUnderlineInput
                       type="number"
@@ -3038,7 +3038,7 @@ export default function BillOfLadingDocumentForm({
                       className="w-28"
                     />
                   ) : <span className="font-medium text-foreground">{displayNetWeight}</span>}
-                  <span className="font-medium text-foreground">MTS</span>
+                  <span className="shrink-0 whitespace-nowrap font-medium text-foreground">MTS</span>
                 </div>
 
                 <DocCocFields data={initialData} shipmentCocFields={shipmentCocFields} inline />
