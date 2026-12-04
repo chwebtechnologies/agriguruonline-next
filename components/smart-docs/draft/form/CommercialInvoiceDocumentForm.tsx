@@ -91,9 +91,9 @@ export interface CommercialInvoiceDocumentFormProps {
   onSaveDraft?: (payload: any) => Promise<any>;
   onSaveSuccess?: (savedId: string, savedData?: any) => void;
   onSubmitCommercialInvoice?: (
-    payload: any,
+    payload: FormData,
     id?: string,
-    nextStep?: StepperDocumentItem | null
+    saveAdvanceBeforeSubmit?: boolean
   ) => Promise<any>;
   lang?: string;
   dict?: any;
@@ -2151,18 +2151,21 @@ export function CommercialInvoiceDocumentForm({
     try {
       const activeId = getEffectiveCommercialInvoiceId();
       const formDataPayload = getCommercialInvoiceFormData();
+      const savedAdvance = parsePaymentCents(extractCommercialAdvancePayment(initialData) || '0');
+      const saveAdvanceBeforeSubmit = docStatus === 'COMPLETED' && advanceCents !== savedAdvance;
       let res: any;
       if (onSubmitCommercialInvoice) {
         res = await onSubmitCommercialInvoice(
           formDataPayload,
-          activeId || getEffectiveCommercialInvoiceId() || undefined,
-          targetNextStep
+          activeId || undefined,
+          saveAdvanceBeforeSubmit
         );
       } else {
         res = await submitCommercialInvoiceAction(
           formDataPayload,
           lang,
-          activeId || getEffectiveCommercialInvoiceId() || undefined
+          activeId || undefined,
+          saveAdvanceBeforeSubmit
         );
       }
 

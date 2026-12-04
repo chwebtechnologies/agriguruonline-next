@@ -5896,11 +5896,11 @@ export function DocumentDraftWorkspace({
               onSaveDraft={(payload) => runDraftMutation(() =>
                 saveWorkflowDraft(saveCommercialInvoiceDraftAction, isCommercialInvoiceStep, payload, canonicalCommercialInvoiceId)
               )}
-              onSubmitCommercialInvoice={(payload, passedId) => runDraftMutation(async () => {
+              onSubmitCommercialInvoice={(payload, passedId, saveAdvanceBeforeSubmit) => runDraftMutation(async () => {
                 const visit = activeFetchSeqRef.current;
                 const id = await resolveDocumentMutationId(isCommercialInvoiceStep, canonicalCommercialInvoiceId, passedId);
                 if (!id) return missingWorkflowDocumentId();
-                const result = await submitCommercialInvoiceAction(payload, lang, id);
+                const result = await submitCommercialInvoiceAction(payload, lang, id, saveAdvanceBeforeSubmit);
                 if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
                 const documentId = result.id || id;

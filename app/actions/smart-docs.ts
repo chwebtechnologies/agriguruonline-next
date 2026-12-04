@@ -2277,12 +2277,21 @@ export async function saveCommercialInvoiceDraftAction(
 }
 
 export async function submitCommercialInvoiceAction(
-  payload: any,
+  payload: WorkflowMutationPayload,
   lang: string = "en",
-  id?: string
+  id?: string,
+  saveAdvanceBeforeSubmit = false
 ): Promise<SaveCommercialInvoiceDraftActionResult> {
   return runWorkflowDocumentMutation(
-    smartDocsService.submitCommercialInvoice, payload, lang, id, "Failed to submit commercial invoice"
+    async (fields, params, token) => {
+      if (saveAdvanceBeforeSubmit) {
+        // Persist the revised advance before the workflow advances to the Packing List.
+        const saved = await smartDocsService.saveCommercialInvoiceDraft(fields, params, token);
+        if (!saved.success) return saved;
+      }
+      return smartDocsService.submitCommercialInvoice(fields, params, token);
+    },
+    payload, lang, id, "Failed to submit commercial invoice"
   );
 }
 
