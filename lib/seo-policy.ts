@@ -53,3 +53,13 @@ export function getIndexableHostname(): string | null {
     return null
   }
 }
+
+export function isIndexableRequestHost(hostname?: string | null): boolean {
+  const indexableHostname = getIndexableHostname()
+  if (!indexableHostname || !hostname) return false
+
+  const normalizedHost = hostname.split(':', 1)[0].toLowerCase()
+  if (normalizedHost === indexableHostname) return true
+
+  return indexableHostname === productionHostname && normalizedHost === PRODUCTION_APEX_HOSTNAME
+}
