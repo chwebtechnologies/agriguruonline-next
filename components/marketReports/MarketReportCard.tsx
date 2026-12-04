@@ -64,7 +64,8 @@ export default function MarketReportCard({ report, lang, priority = false, dict 
       ? `${assetsUrl}/${rawFileUrl.startsWith('/') ? rawFileUrl.slice(1) : rawFileUrl}`
       : ''
       
-  const isPdf = fileUrl.toLowerCase().endsWith('.pdf')
+  const isPdf = Boolean(report.pdf_file && rawFileUrl === report.pdf_file)
+    || /\.pdf$/i.test(fileUrl.split(/[?#]/, 1)[0])
 
   const handleOpenReport = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -90,6 +91,7 @@ export default function MarketReportCard({ report, lang, priority = false, dict 
     <>
       <button 
         onClick={handleOpenReport}
+        aria-haspopup={isLoggedIn && isPdf ? 'dialog' : undefined}
         className="group flex flex-col rounded-2xl bg-card border border-border overflow-hidden h-full shadow-xs hover:shadow-lg hover:border-primary/40 transition-all duration-300 relative text-left w-full focus:outline-none cursor-pointer"
       >
         {/* Label Badge */}
@@ -144,21 +146,21 @@ export default function MarketReportCard({ report, lang, priority = false, dict 
           {/* Action Row */}
           <div className="flex items-center justify-between mt-auto border-t border-border pt-2.5">
             <span className="text-xs font-semibold text-sky-700 dark:text-sky-400">
-              {isPdf ? (dict?.read_report || 'Read Report') : (dict?.download_report || 'Download Report')}
+              {isPdf ? (dict?.common?.read_report || 'Read Report') : (dict?.common?.download_report || 'Download Report')}
             </span>
             <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-sky-700 dark:text-sky-400 group-hover:bg-primary group-hover:text-white transition-colors">
-              <i className={`fa-solid ${isPdf ? 'fa-book-open' : 'fa-download'} text-[10px]`}></i>
+              <i aria-hidden="true" className={`fa-solid ${isPdf ? 'fa-file-pdf' : 'fa-download'} text-[10px]`}></i>
             </div>
           </div>
         </div>
       </button>
 
-      {/* 3D Flipbook Modal */}
-      {isPdf && fileUrl && (
+      {isModalOpen && isPdf && fileUrl && (
         <ReportReaderModal 
+          key={fileUrl}
           fileUrl={fileUrl} 
           title={title} 
-          isOpen={isModalOpen} 
+          downloadLabel={dict?.common?.download_report || 'Download Report'}
           onClose={() => setIsModalOpen(false)} 
         />
       )}

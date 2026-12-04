@@ -30,8 +30,6 @@
     "react-dom": "19.2.8",
     "react-easy-crop": "^6.2.3",
     "react-google-recaptcha": "^3.1.0",
-    "react-pageflip": "^2.0.3",
-    "react-pdf": "^10.5.0",
     "react-phone-number-input": "^3.4.17",
     "recharts": "^3.10.1",
     "serwist": "^9.5.12",

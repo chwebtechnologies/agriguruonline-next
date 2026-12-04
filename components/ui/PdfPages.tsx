@@ -1,28 +1,45 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import type { RenderTask } from 'pdfjs-dist/types/src/display/api';
 
 const pdfModuleUrl = new URL('pdfjs-dist/build/pdf.mjs', import.meta.url).href;
 const pdfWorkerUrl = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href;
 
-interface DocPdfPagesProps {
-  file: Blob;
+interface PdfPagesProps {
+  file: Blob | string;
   onReady: () => void;
   onError: () => void;
+  scrollContainerRef?: RefObject<HTMLDivElement | null>;
 }
 
-interface DocPdfPageProps {
+interface PdfPageProps {
   pdf: PDFDocumentProxy;
   pageNumber: number;
   width: number;
   onReady?: () => void;
   onError: () => void;
+  scrollContainerRef?: RefObject<HTMLDivElement | null>;
 }
 
-function DocPdfPage({ pdf, pageNumber, width, onReady, onError }: DocPdfPageProps) {
+function PdfPage({ pdf, pageNumber, width, onReady, onError, scrollContainerRef }: PdfPageProps) {
+  const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [nearViewport, setNearViewport] = useState(false);
+  const [aspectRatio, setAspectRatio] = useState('210 / 297');
+  const shouldRender = !scrollContainerRef || nearViewport;
+
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!scrollContainerRef || !page) return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      setNearViewport(entry.isIntersecting);
+    }, { root: scrollContainerRef.current, rootMargin: '500px 0px' });
+    observer.observe(page);
+    return () => observer.disconnect();
+  }, [scrollContainerRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -36,8 +53,13 @@ function DocPdfPage({ pdf, pageNumber, width, onReady, onError }: DocPdfPageProp
       if (cancelled) return;
 
       const originalViewport = page.getViewport({ scale: 1 });
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-      const viewport = page.getViewport({ scale: width * pixelRatio / originalViewport.width });
+      setAspectRatio(`${originalViewport.width} / ${originalViewport.height}`);
+      const scale = Math.min(
+        width * Math.min(window.devicePixelRatio || 1, 2) / originalViewport.width,
+        4096 / Math.max(originalViewport.width, originalViewport.height),
+        Math.sqrt(6_000_000 / (originalViewport.width * originalViewport.height)),
+      );
+      const viewport = page.getViewport({ scale });
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
 
@@ -54,19 +76,23 @@ function DocPdfPage({ pdf, pageNumber, width, onReady, onError }: DocPdfPageProp
       cancelled = true;
       renderTask?.cancel();
     };
-  }, [pdf, pageNumber, width, onReady, onError]);
+  }, [pdf, pageNumber, width, onReady, onError, shouldRender]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      role="img"
-      aria-label={`PDF page ${pageNumber}`}
-      className="mb-3 block h-auto w-full bg-white shadow-sm"
-    />
+    <div ref={pageRef} style={{ aspectRatio }} className="mb-3 w-full bg-white shadow-sm">
+      {shouldRender && (
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label={`PDF page ${pageNumber}`}
+          className="block size-full"
+        />
+      )}
+    </div>
   );
 }
 
-export default function DocPdfPages({ file, onReady, onError }: DocPdfPagesProps) {
+export default function PdfPages({ file, onReady, onError, scrollContainerRef }: PdfPagesProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -89,11 +115,11 @@ export default function DocPdfPages({ file, onReady, onError }: DocPdfPagesProps
     async function openPdf() {
       // Load PDF.js as a native ES module so its bundled runtime runs in its own scope.
       const pdfjs: typeof import('pdfjs-dist') = await import(/* webpackIgnore: true */ pdfModuleUrl);
-      const data = new Uint8Array(await file.arrayBuffer());
+      const source = typeof file === 'string' ? file : { data: new Uint8Array(await file.arrayBuffer()) };
       if (cancelled) return;
 
       pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-      task = pdfjs.getDocument({ data });
+      task = pdfjs.getDocument(source);
       const document = await task.promise;
       if (!cancelled) setPdf(document);
     }
@@ -111,13 +137,14 @@ export default function DocPdfPages({ file, onReady, onError }: DocPdfPagesProps
   return (
     <div ref={containerRef} className="w-full">
       {pdf && width > 0 && Array.from({ length: pdf.numPages }, (_, index) => (
-        <DocPdfPage
+        <PdfPage
           key={index + 1}
           pdf={pdf}
           pageNumber={index + 1}
           width={width}
           onReady={index === 0 ? onReady : undefined}
           onError={onError}
+          scrollContainerRef={index === 0 ? undefined : scrollContainerRef}
         />
       ))}
     </div>

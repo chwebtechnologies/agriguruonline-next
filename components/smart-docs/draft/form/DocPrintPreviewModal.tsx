@@ -10,7 +10,7 @@ import {
 import { getPdfFilename, loadPdfBlob } from '@/lib/api/smart-docs.service';
 import { useScrollLock } from '@/lib/scroll-lock';
 
-const DocPdfPages = dynamic(() => import('./DocPdfPages'), {
+const PdfPages = dynamic(() => import('@/components/ui/PdfPages'), {
   ssr: false,
 });
 
@@ -196,7 +196,7 @@ function OpenDocPrintPreview({
               {!isPreviewReady && <DocPreviewSkeleton />}
               {pdf && (
                 <div className={isPreviewReady ? undefined : 'invisible absolute inset-x-0 top-0'}>
-                  <DocPdfPages file={pdf.file} onReady={handlePreviewReady} onError={handleRenderError} />
+                  <PdfPages file={pdf.file} onReady={handlePreviewReady} onError={handleRenderError} />
                 </div>
               )}
             </div>
