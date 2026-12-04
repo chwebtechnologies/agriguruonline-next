@@ -57,7 +57,7 @@ export default function AppDownloadPromo({ copy }: { copy: Partial<PromoCopy> })
   return (
     <section
       aria-labelledby="app-download-heading"
-      className="w-full border-t border-border bg-[#f4f9fa] bg-linear-to-r from-brand-blue/5 to-brand-green/5 px-(--ag-container-px) py-6 text-center dark:bg-[#142027] dark:from-brand-blue/10 dark:to-brand-green/10"
+      className="w-full border-t border-border bg-background bg-linear-to-br from-brand-blue/10 via-background to-brand-green/10 px-(--ag-container-px) py-6 text-center dark:from-brand-blue/15 dark:via-background dark:to-brand-green/15"
     >
       <p className="text-sm font-semibold text-brand-blue sm:text-base dark:text-sky-300">
         {labels.tagline}
