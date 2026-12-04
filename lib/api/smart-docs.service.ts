@@ -7870,7 +7870,9 @@ export function cleanContractPayload(payload: Record<string, any>): Record<strin
     delete cleaned.advance_payment;
   }
 
-  if (cleaned.is_broker === false || !cleaned.sales_broker_allowed) {
+  // The Contract form sends is_broker. Older payloads may use sales_broker_allowed.
+  const brokerAllowed = cleaned.is_broker ?? cleaned.sales_broker_allowed;
+  if (!['true', '1', 'allowed', 'yes'].includes(String(brokerAllowed).toLowerCase())) {
     delete cleaned.broker_commission_type;
     delete cleaned.broker_commission;
     delete cleaned.broker_commission_amt;
