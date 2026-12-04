@@ -3239,7 +3239,7 @@ export function CommercialInvoiceDocumentForm({
                       <span className="font-bold text-muted-foreground/85 uppercase text-[14px] tracking-wider shrink-0 leading-normal">
                         AMOUNT IN WORDS:
                       </span>
-                      <span className="font-bold text-[14px] text-foreground tracking-wide select-all leading-normal">
+                      <span className="font-bold text-[14px] text-foreground uppercase tracking-wide select-all leading-normal">
                         {effectiveAmountInWords || '-'}
                       </span>
                     </div>

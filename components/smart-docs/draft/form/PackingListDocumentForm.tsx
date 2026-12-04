@@ -2458,63 +2458,63 @@ export function PackingListDocumentForm({
             {/* Left Column (60%): Container Table (Display Only matching Screenshot 2 & 3) — hidden when ship_by is VESSEL */}
             <div className="w-full lg:w-[60%] flex flex-col justify-start bg-card overflow-x-auto custom-scrollbar">
               {!isVesselShipment && (
-                <table className="w-full border-collapse text-left min-w-[550px] border-b border-border">
+                <table className="w-full border-collapse border-b border-border text-center [&_th]:px-1.5 [&_td]:px-1.5 [&_th]:py-2 [&_td]:py-2">
                   <thead>
-                    <tr className="border-b border-border bg-muted/20 font-bold text-muted-foreground/85 uppercase text-[12px] sm:text-[13px] tracking-wider divide-x divide-border">
-                      <th className="py-2.5 px-2 text-center w-12 shrink-0">SR NO</th>
-                      <th className="py-2.5 px-2.5 text-center">CONTAINER NO</th>
-                      <th className="py-2.5 px-2.5 text-center">SEAL NO</th>
-                      <th className="py-2.5 px-2.5 text-center w-20">BAGS</th>
-                      <th className="py-2.5 px-2.5 text-center w-28">GROSS WT (KG)</th>
-                      <th className="py-2.5 px-2.5 text-center w-28">NET WT (KG)</th>
+                    <tr className="border-b border-border bg-muted/20 font-bold text-muted-foreground/85 uppercase text-[11px] divide-x divide-border">
+                      <th scope="col" className="w-px whitespace-nowrap">SR NO</th>
+                      <th scope="col">CONTAINER NO</th>
+                      <th scope="col">SEAL NO</th>
+                      <th scope="col">BAGS</th>
+                      <th scope="col">GROSS WT (KG)</th>
+                      <th scope="col">NET WT (KG)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border border-b border-border">
+                  <tbody className="divide-y divide-border border-b border-border whitespace-nowrap text-[12px]">
                     {containers.length > 0 ? (
                       containers.map((c, idx) => (
                         <tr
                           key={c.id || `cont-${idx}`}
-                          className="divide-x divide-border border-b border-border hover:bg-muted/10 transition-colors"
+                          className="divide-x divide-border border-b border-border font-semibold text-foreground hover:bg-muted/10 transition-colors"
                         >
                           {/* SR NO */}
-                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground border-b border-border">
+                          <td className="tabular-nums">
                             {idx + 1}
                           </td>
 
                           {/* CONTAINER NO */}
-                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tracking-wide select-all border-b border-border">
+                          <td className="select-all">
                             {safeString(c.container_no) || '-'}
                           </td>
 
                           {/* SEAL NO */}
-                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tracking-wide select-all border-b border-border">
+                          <td className="select-all">
                             {safeString(c.seal_no) || '-'}
                           </td>
 
                           {/* BAGS */}
-                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tabular-nums select-all border-b border-border">
+                          <td className="tabular-nums select-all">
                             {formatContainerBags(c.bags)}
                           </td>
 
                           {/* GROSS WT (KG) */}
-                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tabular-nums select-all border-b border-border">
+                          <td className="tabular-nums select-all">
                             {formatContainerWeightKg(c.gross_weight)}
                           </td>
 
                           {/* NET WT (KG) */}
-                          <td className="py-2.5 px-2 text-center font-semibold text-[14px] text-foreground tabular-nums select-all border-b border-border">
+                          <td className="tabular-nums select-all">
                             {formatContainerWeightKg(c.net_weight)}
                           </td>
                         </tr>
                       ))
                     ) : (
-                      <tr className="divide-x divide-border border-b border-border">
-                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
-                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
-                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
-                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
-                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
-                        <td className="py-2.5 px-2 text-center font-medium text-[13px] text-muted-foreground border-b border-border">-</td>
+                      <tr className="divide-x divide-border border-b border-border font-medium text-muted-foreground">
+                        <td>-</td>
+                        <td>-</td>
+                        <td>-</td>
+                        <td>-</td>
+                        <td>-</td>
+                        <td>-</td>
                       </tr>
                     )}
                   </tbody>

@@ -2896,7 +2896,7 @@ export function CustomInvoiceDocumentForm({
                     {transitClause && (
                       <div>
                         <span className="font-bold text-muted-foreground/85 uppercase text-[13px] sm:text-[14px] tracking-wider">TRANSIT CLAUSE: </span>
-                        <span className="font-medium text-foreground">{transitClause}</span>
+                        <span className="font-medium uppercase text-foreground">{transitClause}</span>
                       </div>
                     )}
                     <div>
