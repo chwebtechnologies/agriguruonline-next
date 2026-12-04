@@ -3,10 +3,12 @@ import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import { ShareButton } from '@/components/ui/ShareButton'
 import type { NewsArticle } from '@/types/news'
 import { getAssetsUrl } from '@/lib/api-utils';
-import { getSafeLanguage } from '@/lib/seo'
+import { getSafeLanguage, getTextExcerpt } from '@/lib/seo'
+
+export type NewsCardArticle = Pick<NewsArticle, 'id' | 'slug' | 'thumbnail' | 'posting_date' | 'title' | 'description' | 'translations'>
 
 interface NewsCardProps {
-  article: NewsArticle
+  article: NewsCardArticle
   lang: string
   dict?: any
   priority?: boolean;
@@ -18,7 +20,6 @@ export default function NewsCard({ article, lang, dict = {}, priority = false }:
   const translation = article.translations?.find(t => t.lang_code === activeLang)
   const title = translation?.title || article.title || ''
   const description = translation?.description || article.description || ''
-  const source = translation?.source || article.source || ''
   
   const assetsUrl = getAssetsUrl();
   const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`;
@@ -34,8 +35,7 @@ export default function NewsCard({ article, lang, dict = {}, priority = false }:
     }).format(postingDate)
     : null
 
-  // Basic HTML strip for excerpt
-  const excerpt = description.replace(/<[^>]+>/g, '').slice(0, 150) + '...'
+  const excerpt = getTextExcerpt(description, 150)
 
   return (
     <article className="group flex flex-col rounded-2xl bg-card border border-border overflow-hidden hover:shadow-lg transition-all duration-300 shadow-xs h-full">

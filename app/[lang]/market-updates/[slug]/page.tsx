@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { getDictionary } from '@/app/[lang]/dictionaries'
+import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import DOMPurify from 'isomorphic-dompurify'
@@ -36,7 +37,7 @@ export async function generateStaticParams() {
   return params
 }
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 import { withTimeout } from '@/lib/api-utils'
 
 export async function generateMetadata(
@@ -46,8 +47,7 @@ export async function generateMetadata(
   const lang = getSafeLanguage(params.lang)
   const slug = params.slug
   
-  const decodedSlug = decodeURIComponent(slug)
-  const article = await withTimeout(cmsService.getMarketUpdateDetail(decodedSlug, lang).catch(() => null), 2500, null)
+  const article = await cmsService.getMarketUpdateDetail(slug, lang)
   const alternates = getAlternates(`market-updates/${slug}`, lang)
   
   if (!article) {
@@ -160,13 +160,97 @@ function formatEditorialContent(htmlContent: string, dict?: any): string {
   return formatted.trim()
 }
 
+async function RelatedMarketUpdates({ lang, slug, imageBaseUrl }: {
+  lang: string
+  slug: string
+  imageBaseUrl: string
+}) {
+  const updates = await withTimeout(cmsService.getOtherMarketUpdates(lang, 6), 2000, [])
+  const otherList = updates.filter(item => item.slug !== slug).slice(0, 5)
+  if (otherList.length === 0) return null
+
+  return (
+    <aside className="grid-area-other w-full max-w-full min-w-0 mt-6 md:mt-0 md:h-full md:min-h-[340px]">
+      <div className="bg-card rounded-2xl border border-border p-3 sm:p-4 md:p-5 shadow-xs space-y-3 sm:space-y-3.5 overflow-hidden flex flex-col md:h-full md:min-h-[340px] md:max-h-[720px]">
+        <div className="flex items-center justify-between pb-2 border-b border-border shrink-0">
+          <h2
+            className="text-[15px] sm:text-lg font-bold text-foreground tracking-tight flex items-center gap-2"
+
+          >
+            <span className="flex items-center justify-center w-6 h-6 rounded-md bg-muted text-foreground/80 text-xs border border-border/60">
+              <i className="fa-solid fa-bolt"></i>
+            </span>
+            Other Market Updates
+          </h2>
+          <Link
+            href={`/${lang}/market-updates`}
+            className="text-xs font-bold text-foreground/80 hover:text-brand-blue hover:underline flex items-center gap-1 transition-colors"
+          >
+            View All
+            <i className="fa-solid fa-chevron-right text-[10px]"></i>
+          </Link>
+        </div>
+
+        <div className="space-y-2.5 sm:space-y-3 md:flex-1 md:overflow-y-auto md:pr-1 custom-scrollbar min-h-0">
+          {otherList.map((item) => {
+            const itemTranslation = item.translations?.find((t: any) => t.lang_code === lang) || item.translations?.[0]
+            const itemTitle = itemTranslation?.title || item.slug
+            const itemDesc = getTextExcerpt(itemTranslation?.description || '', 160)
+            const itemImg = item.thumbnail?.startsWith('http')
+              ? item.thumbnail
+              : `${imageBaseUrl}${item.thumbnail}`
+
+            return (
+              <Link
+                key={item.id}
+                href={`/${lang}/market-updates/${item.slug}`}
+                className="group flex flex-row p-2.5 sm:p-3 rounded-xl bg-background/50 hover:bg-muted/60 transition-all border border-border/70 hover:border-brand-blue/40 hover:shadow-sm overflow-hidden items-stretch gap-3 sm:gap-4"
+              >
+                <div className="relative w-[85px] min-w-[85px] sm:w-[100px] sm:min-w-[100px] aspect-[3/4] rounded-lg overflow-hidden shrink-0 border border-border/50 bg-muted/40 shadow-xs">
+                  <ImageWithSkeleton
+                    src={itemImg}
+                    alt={itemTitle}
+                    title={itemTitle}
+                    fill
+                    sizes="(max-width: 640px) 100px, 120px"
+                    style={{ objectFit: 'contain' }}
+                    className="!object-contain"
+                  />
+                </div>
+
+                <div className="flex flex-col flex-1 min-w-0 justify-between py-0.5">
+                  <div className="space-y-1.5">
+                    <h3 className="text-[13px] sm:text-[14.5px] font-bold text-foreground line-clamp-2 leading-[1.3] group-hover:text-brand-blue transition-colors">
+                      {itemTitle}
+                    </h3>
+                    {itemDesc && (
+                      <p className="text-[11.5px] sm:text-[12.5px] text-foreground/70 line-clamp-2 leading-relaxed">
+                        {itemDesc}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-end mt-2 pt-2 border-t border-border/40">
+                    <div className="inline-flex items-center gap-1.5 font-bold text-[11px] sm:text-[12px] text-sky-700 dark:text-sky-400 shrink-0 group-hover:underline">
+                      <span>Read More<span className="sr-only">: {itemTitle}</span></span>
+                      <i className="fa-solid fa-arrow-right text-[10px] group-hover:translate-x-1 transition-transform" aria-hidden="true"></i>
+                    </div>
+                  </div>
+                </div>
+              </Link>
+            )
+          })}
+        </div>
+      </div>
+    </aside>
+  )
+}
+
 export default async function MarketUpdateDetailPage(props: { params: Promise<{ lang: string; slug: string }> }) {
   const params = await props.params
   const { lang, slug } = params
   
-  const [article, allUpdates, dict] = await Promise.all([
-    withTimeout(cmsService.getMarketUpdateDetail(slug, lang).catch(() => null), 2500, null),
-    withTimeout(cmsService.getOtherMarketUpdates(lang, 6).catch(() => []), 2000, []),
+  const [article, dict] = await Promise.all([
+    cmsService.getMarketUpdateDetail(slug, lang),
     getDictionary(lang as any).catch(() => ({} as any))
   ]);
   
@@ -174,7 +258,6 @@ export default async function MarketUpdateDetailPage(props: { params: Promise<{ 
     notFound()
   }
 
-  const otherList = allUpdates.filter(item => item.slug !== slug).slice(0, 5)
 
   const translation = article.translations?.find((t: any) => t.lang_code === lang)
   const title = translation?.title || article.title
@@ -291,84 +374,8 @@ export default async function MarketUpdateDetailPage(props: { params: Promise<{ 
                 </div>
               </div>
 
-              {/* OTHER UPDATES */}
-              {otherList.length > 0 && (
-                <div className="grid-area-other w-full max-w-full min-w-0 mt-6 md:mt-0 md:h-full md:min-h-[340px]">
-                  <div className="bg-card rounded-2xl border border-border p-3 sm:p-4 md:p-5 shadow-xs space-y-3 sm:space-y-3.5 overflow-hidden flex flex-col md:h-full md:min-h-[340px] md:max-h-[720px]">
-                    <div className="flex items-center justify-between pb-2 border-b border-border shrink-0">
-                      <h2 
-                        className="text-[15px] sm:text-lg font-bold text-foreground tracking-tight flex items-center gap-2"
-                        
-                      >
-                        <span className="flex items-center justify-center w-6 h-6 rounded-md bg-muted text-foreground/80 text-xs border border-border/60">
-                          <i className="fa-solid fa-bolt"></i>
-                        </span>
-                        Other Market Updates
-                      </h2>
-                      <Link
-                        href={`/${lang}/market-updates`}
-                        className="text-xs font-bold text-foreground/80 hover:text-brand-blue hover:underline flex items-center gap-1 transition-colors"
-                      >
-                        View All
-                        <i className="fa-solid fa-chevron-right text-[10px]"></i>
-                      </Link>
-                    </div>
-
-                    <div className="space-y-2.5 sm:space-y-3 md:flex-1 md:overflow-y-auto md:pr-1 custom-scrollbar min-h-0">
-                      {otherList.map((item) => {
-                        const itemTranslation = item.translations?.find((t: any) => t.lang_code === lang) || item.translations?.[0]
-                        const itemTitle = itemTranslation?.title || item.slug
-                        const itemDesc = (itemTranslation?.description || '').replace(/<[^>]+>/g, '').trim()
-                        const itemImg = item.thumbnail?.startsWith('http') 
-                          ? item.thumbnail 
-                          : `${imageBaseUrl}${item.thumbnail}`
-                        
-                        return (
-                          <Link
-                            key={item.id}
-                            href={`/${lang}/market-updates/${item.slug}`}
-                            className="group flex flex-row p-2.5 sm:p-3 rounded-xl bg-background/50 hover:bg-muted/60 transition-all border border-border/70 hover:border-brand-blue/40 hover:shadow-sm overflow-hidden items-stretch gap-3 sm:gap-4"
-                          >
-                            <div className="relative w-[85px] min-w-[85px] sm:w-[100px] sm:min-w-[100px] aspect-[3/4] rounded-lg overflow-hidden shrink-0 border border-border/50 bg-muted/40 shadow-xs">
-                              <ImageWithSkeleton
-                                src={itemImg}
-                                alt={itemTitle}
-                                title={itemTitle}
-                                fill
-                                sizes="(max-width: 640px) 100px, 120px"
-                                style={{ objectFit: 'contain' }}
-                                className="!object-contain"
-                              />
-                            </div>
-
-                            <div className="flex flex-col flex-1 min-w-0 justify-between py-0.5">
-                              <div className="space-y-1.5">
-                                <h3 className="text-[13px] sm:text-[14.5px] font-bold text-foreground line-clamp-2 leading-[1.3] group-hover:text-brand-blue transition-colors">
-                                  {itemTitle}
-                                </h3>
-                                {itemDesc && (
-                                  <p className="text-[11.5px] sm:text-[12.5px] text-foreground/70 line-clamp-2 leading-relaxed">
-                                    {itemDesc}
-                                  </p>
-                                )}
-                              </div>
-                              <div className="flex items-center justify-end mt-2 pt-2 border-t border-border/40">
-                                <div className="inline-flex items-center gap-1.5 font-bold text-[11px] sm:text-[12px] text-sky-700 dark:text-sky-400 shrink-0 group-hover:underline">
-                                  <span>Read More<span className="sr-only">: {itemTitle}</span></span>
-                                  <i className="fa-solid fa-arrow-right text-[10px] group-hover:translate-x-1 transition-transform" aria-hidden="true"></i>
-                                </div>
-                              </div>
-                            </div>
-                          </Link>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* ARTICLE CONTENT */}
-              <div className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
+              <article className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
                 
                 {/* Title with minimal bottom margin for flush player placement */}
                 <h1 
@@ -531,7 +538,11 @@ export default async function MarketUpdateDetailPage(props: { params: Promise<{ 
                     color: var(--foreground);
                   }
                 `}} />
-              </div>
+              </article>
+
+              <Suspense fallback={null}>
+                <RelatedMarketUpdates lang={lang} slug={slug} imageBaseUrl={imageBaseUrl} />
+              </Suspense>
 
             </div>
           </div>

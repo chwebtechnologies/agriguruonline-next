@@ -14,7 +14,7 @@ import LatestOffersForBuyerSection from '@/components/home/LatestOffersForBuyerS
 import LatestInquiriesForSellerSection from '@/components/home/LatestInquiriesForSellerSection'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import type { Metadata } from 'next'
-import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getStandardMetadata, getSafeLanguage, getSiteUrl, getTextExcerpt, SEO_DICTIONARY, serializeJsonLd } from '@/lib/seo'
 import WatchlistSection from '@/components/home/WatchlistSection'
 import WatchlistSectionSkeleton from '@/components/home/WatchlistSectionSkeleton'
 import WatchlistScrollHandler from '@/components/home/WatchlistScrollHandler'
@@ -128,6 +128,20 @@ function HomeFeedSkeleton() {
 async function HomeFeed({ activeLang, dict }: { activeLang: string; dict: any }) {
   const API_TIMEOUT = 2500;
 
+  const feed = Promise.all([
+    withTimeout(cmsService.getLatestNews({ lang: activeLang, page: 1, limit: 12 }).catch(() => null), API_TIMEOUT, null),
+    withTimeout(cmsService.getLatestEvents({ lang: activeLang, page: 1, limit: 12 }).catch(() => null), API_TIMEOUT, null),
+    withTimeout(tradingService.getMarketedProducts(activeLang, 1, 12).catch(() => null), API_TIMEOUT, null),
+    withTimeout(cmsService.getMediaVideos({ lang: activeLang, page: 1, limit: 10 }).catch(() => null), API_TIMEOUT, null),
+    withTimeout(cmsService.getMarketUpdates(activeLang, 1, 12).catch(() => null), API_TIMEOUT, null),
+    withTimeout(cmsService.getParticipationCategories(activeLang, 1, 12).catch(() => null), API_TIMEOUT, null),
+    withTimeout(cmsService.getAssociatePartners(1, 25).catch(() => null), API_TIMEOUT, null),
+    // Buyer offers are inquiries of type 'SELLER' (sellers offering commodities for buyers to buy)
+    withTimeout(tradingService.getLatestTradingInquiries({ type: 'SELLER', page: 1, limit: 12, lang: activeLang }).catch(() => null), API_TIMEOUT, null),
+    // Seller inquiries are inquiries of type 'BUYER' (buyers demanding commodities for sellers to fulfill)
+    withTimeout(tradingService.getLatestTradingInquiries({ type: 'BUYER', page: 1, limit: 12, lang: activeLang }).catch(() => null), API_TIMEOUT, null),
+  ]);
+
   // Resolve user authentication, membership & role securely
   let userType: string | null = null;
   let isLoggedIn = false;
@@ -193,21 +207,19 @@ async function HomeFeed({ activeLang, dict }: { activeLang: string; dict: any })
     associatePartnersData,
     buyerOffersData,
     sellerInquiriesData
-  ] = await Promise.all([
-    withTimeout(cmsService.getLatestNews({ lang: activeLang, page: 1, limit: 12 }).catch(() => null), API_TIMEOUT, null),
-    withTimeout(cmsService.getLatestEvents({ lang: activeLang, page: 1, limit: 12 }).catch(() => null), API_TIMEOUT, null),
-    withTimeout(tradingService.getMarketedProducts(activeLang, 1, 12).catch(() => null), API_TIMEOUT, null),
-    withTimeout(cmsService.getMediaVideos({ lang: activeLang, page: 1, limit: 10 }).catch(() => null), API_TIMEOUT, null),
-    withTimeout(cmsService.getMarketUpdates(activeLang, 1, 12).catch(() => null), API_TIMEOUT, null),
-    withTimeout(cmsService.getParticipationCategories(activeLang, 1, 12).catch(() => null), API_TIMEOUT, null),
-    withTimeout(cmsService.getAssociatePartners(1, 25).catch(() => null), API_TIMEOUT, null),
-    // Buyer offers are inquiries of type 'SELLER' (sellers offering commodities for buyers to buy)
-    withTimeout(tradingService.getLatestTradingInquiries({ type: 'SELLER', page: 1, limit: 12, lang: activeLang }).catch(() => null), API_TIMEOUT, null),
-    // Seller inquiries are inquiries of type 'BUYER' (buyers demanding commodities for sellers to fulfill)
-    withTimeout(tradingService.getLatestTradingInquiries({ type: 'BUYER', page: 1, limit: 12, lang: activeLang }).catch(() => null), API_TIMEOUT, null),
-  ]);
+  ] = await feed;
 
-  const articles = newsData?.data?.news || [];
+  const articles = (newsData?.data?.news || []).map((article) => {
+    const translation = article.translations?.find((entry) => entry.lang_code === activeLang);
+    return {
+      id: article.id,
+      slug: article.slug,
+      thumbnail: article.thumbnail,
+      posting_date: article.posting_date,
+      title: translation?.title || article.title,
+      description: getTextExcerpt(translation?.description || article.description || '', 150),
+    };
+  });
   const events = eventsData?.data?.events || [];
   const products = productsData?.products || [];
   const mediaVideos = videoData?.data?.media_videos || [];
@@ -416,7 +428,12 @@ export default async function LocalizedHomePage() {
         <div className="w-full pad-for-badges">
           <div className="max-w-7xl mx-auto pt-3 pb-5">
             <HomeSectionScrollHandler />
-            <h1 className="sr-only">AgriGuru Online - {dict?.home?.hero_title || 'Global B2B Agricultural Trade Platform'}</h1>
+            <header className="px-4 pt-2 pb-3 text-center md:sr-only">
+              <h1 className="text-xl font-bold">
+                AgriGuru Online - {dict?.home?.hero_title || 'Global B2B Agricultural Trade Platform'}
+              </h1>
+              <p className="mt-1 text-sm text-muted-foreground">{SEO_DICTIONARY.home[activeLang].description}</p>
+            </header>
             <div className="hidden md:block">
               <HeroCarousel lang={activeLang} dict={dict} />
             </div>

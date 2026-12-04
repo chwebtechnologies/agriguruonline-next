@@ -250,7 +250,7 @@ export default async function DynamicCmsCatchAllPage(props: {
           <PageHeader title={pageTitle} backText={backText} backHref={`/${lang}`} />
 
           {/* Dynamic Content Sections */}
-          <div className="mt-1 sm:mt-2 space-y-4 sm:space-y-6">
+          <article className="mt-1 sm:mt-2 space-y-4 sm:space-y-6">
             {sortedSections.map((item: CmsContentItem, idx: number) => {
               const rawHtml = item.text_content || '';
               const cleanedHtml = rawHtml
@@ -362,7 +362,7 @@ export default async function DynamicCmsCatchAllPage(props: {
                 </div>
               );
             })}
-          </div>
+          </article>
         </div>
       </div>
       <script

@@ -8,6 +8,11 @@ export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number]
 
 export const DEFAULT_LANGUAGE: SupportedLanguage = 'en'
 
+export function getTextExcerpt(html: string, maxLength: number): string {
+  const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  return text.length > maxLength ? `${text.slice(0, maxLength - 1).trimEnd()}…` : text
+}
+
 export function isValidLanguage(lang: string): lang is SupportedLanguage {
   return SUPPORTED_LANGUAGES.includes(lang as SupportedLanguage)
 }
@@ -992,7 +997,7 @@ export function resolveSocialPreview({
       trimmed !== 'null' &&
       !trimmed.endsWith('/logo.png') &&
       !trimmed.endsWith('/logo.webp') &&
-      !trimmed.endsWith('/logo.ico')
+      !trimmed.endsWith('/ag-logo.ico')
     ) {
       const resolved = resolveImageUrl(trimmed);
       const absoluteUrl = resolved.startsWith('http')

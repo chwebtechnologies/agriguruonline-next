@@ -71,6 +71,23 @@ export interface NewsDetail {
   translations?: import('@/types/news').NewsTranslation[];
 }
 
+async function getEditorialDetail<T>(resource: 'latestnews' | 'latestevents' | 'flyer', slug: string, lang: string): Promise<T | null> {
+  const url = `${getCmsApiUrl()}/${resource}/${encodeURIComponent(slug)}`;
+  const response = await customFetch(url, {
+    params: { lang_code: lang, source: 'web' },
+    signal: AbortSignal.timeout(5000),
+    retryTransientErrors: false,
+  });
+
+  if (response.status === 404 || response.status === 410) return null;
+  if (!response.ok) throw new Error(`CMS ${resource} request failed (HTTP ${response.status})`);
+
+  const result: { success?: boolean | number; data?: T } = await response.json();
+  if (result.success && result.data) return result.data;
+  if (result.success === false || result.success === 0) return null;
+  throw new Error(`CMS ${resource} returned an invalid detail response`);
+}
+
 export const cmsService = {
   /**
    * Market Reports
@@ -142,23 +159,7 @@ export const cmsService = {
   /**
    * Single News Detail
    */
-  getNewsDetail: cache(async (slug: string, lang: string): Promise<NewsDetail | null> => {
-    const cmsApiUrl = getCmsApiUrl();
-    const url = `${cmsApiUrl}/latestnews/${encodeURIComponent(slug)}`;
-
-    try {
-      const res = await customFetch(url, {
-        params: { lang_code: lang, source: 'web' },
-      });
-      if (!res.ok) return null;
-      const json = await res.json();
-      if (json.success && json.data) return json.data;
-      return null;
-    } catch (error) {
-      console.error('[cmsService.getNewsDetail] error:', error);
-      return null;
-    }
-  }),
+  getNewsDetail: cache((slug: string, lang: string) => getEditorialDetail<NewsDetail>('latestnews', slug, lang)),
 
   /**
    * Other related news
@@ -229,23 +230,7 @@ export const cmsService = {
   /**
    * Single Event Detail
    */
-  getEventDetail: cache(async (slug: string, lang: string): Promise<EventDetail | null> => {
-    const cmsApiUrl = getCmsApiUrl();
-    const url = `${cmsApiUrl}/latestevents/${encodeURIComponent(slug)}`;
-
-    try {
-      const res = await customFetch(url, {
-        params: { lang_code: lang, source: 'web' },
-      });
-      if (!res.ok) return null;
-      const json = await res.json();
-      if (json.success && json.data) return json.data;
-      return null;
-    } catch (error) {
-      console.error('[cmsService.getEventDetail] error:', error);
-      return null;
-    }
-  }),
+  getEventDetail: cache((slug: string, lang: string) => getEditorialDetail<EventDetail>('latestevents', slug, lang)),
 
   /**
    * Other related events
@@ -414,23 +399,7 @@ export const cmsService = {
   /**
    * Single Market Update Detail
    */
-  getMarketUpdateDetail: cache(async (slug: string, lang: string): Promise<MarketUpdateItem | null> => {
-    const cmsApiUrl = getCmsApiUrl();
-    const url = `${cmsApiUrl}/flyer/${encodeURIComponent(slug)}`;
-
-    try {
-      const res = await customFetch(url, {
-        params: { lang_code: lang, source: 'web' },
-      });
-      if (!res.ok) return null;
-      const json = await res.json();
-      if (json.success && json.data) return json.data;
-      return null;
-    } catch (error) {
-      console.error('[cmsService.getMarketUpdateDetail] error:', error);
-      return null;
-    }
-  }),
+  getMarketUpdateDetail: cache((slug: string, lang: string) => getEditorialDetail<MarketUpdateItem>('flyer', slug, lang)),
 
   /**
    * Other Market Updates

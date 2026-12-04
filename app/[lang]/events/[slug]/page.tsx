@@ -9,8 +9,7 @@ import { getAssetsUrl } from '@/lib/api-utils'
 import Image from 'next/image'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import ArticleAudioPlayer from '@/components/news/ArticleAudioPlayer'
-import type { EventDetail, EventItem, EventsResponse, EventDetailResponse } from '@/types/events'
-import { cache, Suspense } from 'react'
+import { Suspense } from 'react'
 
 import { cmsService } from '@/lib/api/cms.service'
 
@@ -46,8 +45,7 @@ export async function generateMetadata(
   const lang = getSafeLanguage(params.lang)
   const slug = params.slug
 
-  const decodedSlug = decodeURIComponent(slug)
-  const event = await withTimeout(cmsService.getEventDetail(decodedSlug, lang).catch(() => null), 2500, null)
+  const event = await cmsService.getEventDetail(slug, lang)
   const alternates = getAlternates(`events/${slug}`, lang)
 
   if (!event) {
@@ -188,44 +186,121 @@ function formatEditorialContent(htmlContent: string, dict?: any): string {
 }
 
 /* ---------- Skeleton Component ---------- */
-function EventDetailSkeleton({ lang = 'en' }: { lang?: string }) {
+async function RelatedEvents({ lang, slug, imageBaseUrl, dateLocale }: {
+  lang: string
+  slug: string
+  imageBaseUrl: string
+  dateLocale: string
+}) {
+  const events = await withTimeout(cmsService.getOtherEvents(lang, undefined, 6), 2000, [])
+  const otherEventsList = events.filter(item => item.slug !== slug).slice(0, 5)
+  if (otherEventsList.length === 0) return null
+
   return (
-    <>
-      <PageHeader title="Events" backText="Back" backHref={`/${lang}/events`} headingTag="div" />
-      <div className="mt-1 sm:mt-1.5 w-full max-w-full overflow-hidden">
-        <div className="responsive-layout-grid gap-y-0 md:gap-y-6 md:gap-x-6 lg:gap-x-8 items-start w-full max-w-full">
-          <div className="grid-area-image w-full max-w-full min-w-0 space-y-4">
-            <div className="w-full aspect-[3/2] bg-muted animate-pulse rounded-2xl border border-border"></div>
-          </div>
-          <div className="grid-area-other w-full max-w-full min-w-0 mt-6 md:mt-0 md:h-full md:min-h-[340px]">
-             <div className="w-full h-80 bg-muted animate-pulse rounded-2xl border border-border"></div>
-          </div>
-          <div className="grid-area-content w-full max-w-full min-w-0 mt-6 md:mt-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8">
-             <div className="w-3/4 h-8 bg-muted animate-pulse rounded mb-6"></div>
-             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 mb-4">
-               <div className="h-16 bg-muted animate-pulse rounded-xl border border-border"></div>
-               <div className="h-16 bg-muted animate-pulse rounded-xl border border-border"></div>
-             </div>
-             <div className="w-full h-16 bg-muted/60 animate-pulse rounded-xl border border-border/60 mb-4"></div>
-             <div className="space-y-4">
-               <div className="w-full h-4 bg-muted animate-pulse rounded"></div>
-               <div className="w-full h-4 bg-muted animate-pulse rounded"></div>
-               <div className="w-5/6 h-4 bg-muted animate-pulse rounded"></div>
-               <div className="w-full h-4 bg-muted animate-pulse rounded mt-4"></div>
-               <div className="w-full h-4 bg-muted animate-pulse rounded"></div>
-               <div className="w-4/6 h-4 bg-muted animate-pulse rounded"></div>
-             </div>
-          </div>
+    <aside className="grid-area-other w-full max-w-full min-w-0 mt-6 md:mt-0 md:h-full md:min-h-[340px]">
+      <div className="bg-card text-card-foreground rounded-2xl border border-border p-3 sm:p-4 md:p-5 shadow-xs space-y-3 sm:space-y-3.5 overflow-hidden flex flex-col md:h-full md:min-h-[340px] md:max-h-[720px]">
+        <div className="flex items-center justify-between pb-2 border-b border-border shrink-0">
+          <h2
+            className="text-[15px] sm:text-lg font-bold text-foreground tracking-tight flex items-center gap-2"
+
+          >
+            <span className="flex items-center justify-center w-6 h-6 rounded-md bg-muted text-foreground/80 text-xs border border-border/60">
+              <i className="fa-regular fa-calendar-days"></i>
+            </span>
+            Other Events
+          </h2>
+          <Link
+            href={`/${lang}/events`}
+            className="text-xs font-bold text-foreground/80 hover:text-brand-blue hover:underline flex items-center gap-1 transition-colors"
+          >
+            View All
+            <i className="fa-solid fa-chevron-right text-[10px]"></i>
+          </Link>
+        </div>
+
+        {/* Scrollable list on desktop */}
+        <div className="space-y-2.5 sm:space-y-3 md:flex-1 md:overflow-y-auto md:pr-1 custom-scrollbar min-h-0">
+          {otherEventsList.map((item) => {
+            const itemTranslation = item.translations?.find(t => t.lang_code === lang) || item.translations?.[0]
+            const itemTitle = itemTranslation?.title || item.title || item.slug
+            const itemLocation = itemTranslation?.location || item.location || 'A-1107, Mondeal Heights'
+            const itemImg = item.thumbnail?.startsWith('http')
+              ? item.thumbnail
+              : `${imageBaseUrl}${item.thumbnail}`
+
+            const itemStartDate = new Date(item.start_date)
+            const itemEndDate = new Date(item.end_date)
+            const isSameDay = itemStartDate.toDateString() === itemEndDate.toDateString()
+            const itemDateFormatted = isSameDay
+              ? itemStartDate.toLocaleDateString(dateLocale, { month: 'short', day: 'numeric', year: 'numeric' })
+              : `${itemStartDate.toLocaleDateString(dateLocale, { month: 'short', day: 'numeric' })} – ${itemEndDate.toLocaleDateString(dateLocale, { month: 'short', day: 'numeric', year: 'numeric' })}`
+
+            const itemStatusUpper = (item.status || 'UPCOMING').toUpperCase()
+
+            return (
+              <Link
+                key={item.id}
+                href={`/${lang}/events/${item.slug}`}
+                className="group flex flex-row gap-2.5 sm:gap-3.5 p-2.5 sm:p-3 rounded-xl bg-background hover:bg-muted transition-all border border-border hover:border-brand-blue/50 overflow-hidden items-start"
+              >
+                {/* 3:2 Thumbnail on Left */}
+                <div className="relative w-[95px] min-[360px]:w-[110px] sm:w-[125px] min-w-[95px] min-[360px]:min-w-[110px] sm:min-w-[125px] aspect-[3/2] rounded-lg overflow-hidden shrink-0 border border-border bg-muted/40">
+                  <ImageWithSkeleton
+                    src={itemImg}
+                    alt={itemTitle}
+                    title={itemTitle}
+                    fill
+                    sizes="(max-width: 640px) 110px, 125px"
+                    className="object-cover"
+                  />
+                </div>
+
+                {/* Details on Right */}
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className={`text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
+                      itemStatusUpper === 'UPCOMING'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                        : itemStatusUpper === 'ONGOING'
+                          ? 'bg-brand-blue/15 text-brand-blue'
+                          : 'bg-muted text-foreground/75'
+                    }`}>
+                      {itemStatusUpper}
+                    </span>
+                  </div>
+                  <h3 className="text-[13px] min-[360px]:text-[14px] font-bold text-foreground line-clamp-2 leading-snug group-hover:text-brand-blue transition-colors">
+                    {itemTitle}
+                  </h3>
+                  <p className="text-[11px] min-[360px]:text-[11.5px] text-foreground/80 font-medium truncate flex items-center gap-1">
+                    <i className="fa-solid fa-location-dot text-[9px] text-brand-blue shrink-0"></i>
+                    <span className="truncate">{itemLocation}</span>
+                  </p>
+
+                  {/* Date and View Details placed directly below location */}
+                  <div className="flex items-center justify-between gap-1.5 pt-1 text-[11px] sm:text-xs">
+                    <div className="flex items-center gap-1 font-medium text-foreground/85 truncate">
+                      <i className="fa-regular fa-calendar text-[10.5px] text-foreground/70 shrink-0"></i>
+                      <time dateTime={item.start_date} className="truncate">{itemDateFormatted}</time>
+                    </div>
+
+                    <div className="flex items-center gap-1 font-bold text-sky-700 dark:text-sky-400 shrink-0 group-hover:underline">
+                      <span>View Details<span className="sr-only">: {itemTitle}</span></span>
+                      <i className="fa-solid fa-arrow-right text-[8px] sm:text-[9px] group-hover:translate-x-1 transition-transform" aria-hidden="true"></i>
+                    </div>
+                  </div>
+                </div>
+              </Link>
+            )
+          })}
         </div>
       </div>
-    </>
+    </aside>
   )
 }
 
 async function EventDetailContent({ lang, slug }: { lang: string, slug: string }) {
-  const [event, allLatestEvents, dict] = await Promise.all([
-    withTimeout(cmsService.getEventDetail(slug, lang).catch(() => null), 2500, null),
-    withTimeout(cmsService.getOtherEvents(lang, undefined, 6).catch(() => []), 2000, []),
+  const [event, dict] = await Promise.all([
+    cmsService.getEventDetail(slug, lang),
     getDictionary(lang as any).catch(() => ({} as any))
   ])
 
@@ -279,9 +354,6 @@ async function EventDetailContent({ lang, slug }: { lang: string, slug: string }
       : statusUpper === 'ONGOING'
         ? 'bg-brand-blue/15 text-brand-blue border-brand-blue/30'
         : 'bg-muted text-foreground/80 border-border'
-
-  // Filter other events to exclude current event
-  const otherEventsList = allLatestEvents.filter(item => item.slug !== slug).slice(0, 5)
 
   const eventUrl = `${siteUrl}/${lang}/events/${slug}`
   const plainText = rawContent.replace(/<[^>]+>/g, '').trim()
@@ -342,110 +414,8 @@ async function EventDetailContent({ lang, slug }: { lang: string, slug: string }
                 </div>
               </div>
 
-              {/* OTHER EVENTS SECTION (Mobile: Bottom, Desktop: Under Image) */}
-              {otherEventsList.length > 0 && (
-                <div className="grid-area-other w-full max-w-full min-w-0 mt-6 md:mt-0 md:h-full md:min-h-[340px]">
-                  <div className="bg-card text-card-foreground rounded-2xl border border-border p-3 sm:p-4 md:p-5 shadow-xs space-y-3 sm:space-y-3.5 overflow-hidden flex flex-col md:h-full md:min-h-[340px] md:max-h-[720px]">
-                    <div className="flex items-center justify-between pb-2 border-b border-border shrink-0">
-                      <h2
-                        className="text-[15px] sm:text-lg font-bold text-foreground tracking-tight flex items-center gap-2"
-                        
-                      >
-                        <span className="flex items-center justify-center w-6 h-6 rounded-md bg-muted text-foreground/80 text-xs border border-border/60">
-                          <i className="fa-regular fa-calendar-days"></i>
-                        </span>
-                        Other Events
-                      </h2>
-                      <Link
-                        href={`/${lang}/events`}
-                        className="text-xs font-bold text-foreground/80 hover:text-brand-blue hover:underline flex items-center gap-1 transition-colors"
-                      >
-                        View All
-                        <i className="fa-solid fa-chevron-right text-[10px]"></i>
-                      </Link>
-                    </div>
-
-                    {/* Scrollable list on desktop */}
-                    <div className="space-y-2.5 sm:space-y-3 md:flex-1 md:overflow-y-auto md:pr-1 custom-scrollbar min-h-0">
-                      {otherEventsList.map((item) => {
-                        const itemTranslation = item.translations?.find(t => t.lang_code === lang) || item.translations?.[0]
-                        const itemTitle = itemTranslation?.title || item.title || item.slug
-                        const itemLocation = itemTranslation?.location || item.location || 'A-1107, Mondeal Heights'
-                        const itemImg = item.thumbnail?.startsWith('http')
-                          ? item.thumbnail
-                          : `${imageBaseUrl}${item.thumbnail}`
-
-                        const itemStartDate = new Date(item.start_date)
-                        const itemEndDate = new Date(item.end_date)
-                        const isSameDay = itemStartDate.toDateString() === itemEndDate.toDateString()
-                        const itemDateFormatted = isSameDay
-                          ? itemStartDate.toLocaleDateString(dateLocale, { month: 'short', day: 'numeric', year: 'numeric' })
-                          : `${itemStartDate.toLocaleDateString(dateLocale, { month: 'short', day: 'numeric' })} – ${itemEndDate.toLocaleDateString(dateLocale, { month: 'short', day: 'numeric', year: 'numeric' })}`
-
-                        const itemStatusUpper = (item.status || 'UPCOMING').toUpperCase()
-
-                        return (
-                          <Link
-                            key={item.id}
-                            href={`/${lang}/events/${item.slug}`}
-                            className="group flex flex-row gap-2.5 sm:gap-3.5 p-2.5 sm:p-3 rounded-xl bg-background hover:bg-muted transition-all border border-border hover:border-brand-blue/50 overflow-hidden items-start"
-                          >
-                            {/* 3:2 Thumbnail on Left */}
-                            <div className="relative w-[95px] min-[360px]:w-[110px] sm:w-[125px] min-w-[95px] min-[360px]:min-w-[110px] sm:min-w-[125px] aspect-[3/2] rounded-lg overflow-hidden shrink-0 border border-border bg-muted/40">
-                              <ImageWithSkeleton
-                                src={itemImg}
-                                alt={itemTitle}
-                                title={itemTitle}
-                                fill
-                                sizes="(max-width: 640px) 110px, 125px"
-                                className="object-cover"
-                              />
-                            </div>
-
-                            {/* Details on Right */}
-                            <div className="flex-1 min-w-0 space-y-1">
-                              <div className="flex items-center gap-1.5">
-                                <span className={`text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
-                                  itemStatusUpper === 'UPCOMING'
-                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
-                                    : itemStatusUpper === 'ONGOING'
-                                      ? 'bg-brand-blue/15 text-brand-blue'
-                                      : 'bg-muted text-foreground/75'
-                                }`}>
-                                  {itemStatusUpper}
-                                </span>
-                              </div>
-                              <h3 className="text-[13px] min-[360px]:text-[14px] font-bold text-foreground line-clamp-2 leading-snug group-hover:text-brand-blue transition-colors">
-                                {itemTitle}
-                              </h3>
-                              <p className="text-[11px] min-[360px]:text-[11.5px] text-foreground/80 font-medium truncate flex items-center gap-1">
-                                <i className="fa-solid fa-location-dot text-[9px] text-brand-blue shrink-0"></i>
-                                <span className="truncate">{itemLocation}</span>
-                              </p>
-
-                              {/* Date and View Details placed directly below location */}
-                              <div className="flex items-center justify-between gap-1.5 pt-1 text-[11px] sm:text-xs">
-                                <div className="flex items-center gap-1 font-medium text-foreground/85 truncate">
-                                  <i className="fa-regular fa-calendar text-[10.5px] text-foreground/70 shrink-0"></i>
-                                  <time dateTime={item.start_date} className="truncate">{itemDateFormatted}</time>
-                                </div>
-
-                                <div className="flex items-center gap-1 font-bold text-sky-700 dark:text-sky-400 shrink-0 group-hover:underline">
-                                  <span>View Details<span className="sr-only">: {itemTitle}</span></span>
-                                  <i className="fa-solid fa-arrow-right text-[8px] sm:text-[9px] group-hover:translate-x-1 transition-transform" aria-hidden="true"></i>
-                                </div>
-                              </div>
-                            </div>
-                          </Link>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* EVENT CONTENT (Mobile: Middle, Desktop: Right Column) */}
-              <div className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
+              <article className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
                 
                 {/* Title */}
                 <h1 
@@ -552,7 +522,11 @@ async function EventDetailContent({ lang, slug }: { lang: string, slug: string }
                     </a>
                   )}
                 </div>
-              </div>
+              </article>
+
+              <Suspense fallback={null}>
+                <RelatedEvents lang={lang} slug={slug} imageBaseUrl={imageBaseUrl} dateLocale={dateLocale} />
+              </Suspense>
 
             </div>
           </div>
@@ -811,9 +785,7 @@ export default async function EventDetailPage(props: { params: Promise<{ lang: s
               color: #f59e0b;
             }
           `}} />
-          <Suspense fallback={<EventDetailSkeleton lang={lang} />}>
-            <EventDetailContent lang={lang} slug={slug} />
-          </Suspense>
+          <EventDetailContent lang={lang} slug={slug} />
         </div>
       </div>
     </div>

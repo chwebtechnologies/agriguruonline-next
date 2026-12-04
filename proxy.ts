@@ -37,7 +37,8 @@ function getLocale(request: NextRequest): string {
       if (parts[1]) {
         const qParts = parts[1].split('=');
         if (qParts[0].trim() === 'q' && qParts[1]) {
-          quality = parseFloat(qParts[1]) || 1.0;
+          const parsedQuality = Number(qParts[1]);
+          quality = parsedQuality >= 0 && parsedQuality <= 1 ? parsedQuality : 0;
         }
       }
       return { code, quality };
@@ -45,7 +46,7 @@ function getLocale(request: NextRequest): string {
     .sort((a, b) => b.quality - a.quality);
 
   for (const lang of parsedLanguages) {
-    if (locales.includes(lang.code)) {
+    if (lang.quality > 0 && locales.includes(lang.code)) {
       return lang.code;
     }
   }
@@ -290,7 +291,9 @@ export async function proxy(request: NextRequest) {
 
   // Redirect to correct locale
   request.nextUrl.pathname = `/${locale}${pathname}`;
-  return applyNewCookies(NextResponse.redirect(request.nextUrl));
+  const localizedRedirect = NextResponse.redirect(request.nextUrl);
+  localizedRedirect.headers.append('Vary', 'Accept-Language');
+  return applyNewCookies(localizedRedirect);
 }
 
 // Next.js standard export

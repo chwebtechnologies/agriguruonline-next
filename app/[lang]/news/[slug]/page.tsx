@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { getDictionary } from '@/app/[lang]/dictionaries'
+import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import DOMPurify from 'isomorphic-dompurify'
@@ -9,7 +10,6 @@ import { getAssetsUrl } from '@/lib/api-utils'
 import Image from 'next/image'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import type { NewsArticle, NewsResponse } from '@/types/news'
-import { cache, Suspense } from 'react'
 import ArticleAudioPlayer from '@/components/news/ArticleAudioPlayer'
 import NewsAuthorCard, { AuthorAvatar, decodeHtmlEntities } from '@/components/news/NewsAuthorCard'
 
@@ -66,7 +66,7 @@ export async function generateStaticParams() {
   return params
 }
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 import { withTimeout } from '@/lib/api-utils'
 
 function toIsoDate(dateStr?: string): string {
@@ -86,8 +86,7 @@ export async function generateMetadata(
   const lang = getSafeLanguage(params.lang)
   const slug = params.slug
   
-  const decodedSlug = decodeURIComponent(slug)
-  const article = await withTimeout(cmsService.getNewsDetail(decodedSlug, lang).catch(() => null), 2500, null)
+  const article = await cmsService.getNewsDetail(slug, lang)
   const alternates = getAlternates(`news/${slug}`, lang)
   
   if (!article) {
@@ -238,59 +237,12 @@ function formatEditorialContent(htmlContent: string, dict?: any): string {
   return formatted.trim()
 }
 
-/* ---------- Skeleton Component ---------- */
-function NewsDetailSkeleton({ lang = 'en' }: { lang?: string }) {
-  return (
-    <>
-      <PageHeader title="Latest News" backText="Back" backHref={`/${lang}/news`} headingTag="div" />
-      <div className="mt-1 sm:mt-1.5 w-full max-w-full overflow-hidden">
-        <div className="responsive-layout-grid gap-y-0 md:gap-y-6 md:gap-x-6 lg:gap-x-8 items-start w-full max-w-full">
-          <div className="grid-area-image w-full max-w-full min-w-0">
-            <div className="w-full aspect-[3/2] bg-muted animate-pulse rounded-2xl border border-border"></div>
-          </div>
-          {/* Author Card Skeleton */}
-          <div className="grid-area-author w-full max-w-full min-w-0 mt-6 md:mt-0">
-            <div className="p-3.5 sm:p-4 rounded-2xl border border-border bg-card flex items-start gap-3 sm:gap-3.5">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-muted animate-pulse shrink-0"></div>
-              <div className="flex-1 space-y-2">
-                <div className="w-28 h-3.5 bg-muted animate-pulse rounded"></div>
-                <div className="w-full h-3 bg-muted animate-pulse rounded"></div>
-                <div className="w-3/4 h-3 bg-muted animate-pulse rounded"></div>
-              </div>
-            </div>
-          </div>
-          <div className="grid-area-other w-full max-w-full min-w-0 mt-6 md:mt-0 md:h-full md:min-h-[340px]">
-             <div className="w-full h-80 bg-muted animate-pulse rounded-2xl border border-border"></div>
-          </div>
-          <div className="grid-area-content w-full max-w-full min-w-0 mt-6 md:mt-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8">
-             <div className="w-3/4 h-8 bg-muted animate-pulse rounded mb-2"></div>
-             <div className="w-full h-16 bg-muted/60 animate-pulse rounded-xl border border-border/60 mb-4"></div>
-             <div className="space-y-4">
-               <div className="w-full h-4 bg-muted animate-pulse rounded"></div>
-               <div className="w-full h-4 bg-muted animate-pulse rounded"></div>
-               <div className="w-5/6 h-4 bg-muted animate-pulse rounded"></div>
-               <div className="w-full h-4 bg-muted animate-pulse rounded mt-4"></div>
-               <div className="w-full h-4 bg-muted animate-pulse rounded"></div>
-               <div className="w-4/6 h-4 bg-muted animate-pulse rounded"></div>
-             </div>
-          </div>
-        </div>
-      </div>
-    </>
-  )
-}
-
-async function NewsDetailContent({ lang, slug }: { lang: string, slug: string }) {
-  const [article, dict] = await Promise.all([
-    withTimeout(cmsService.getNewsDetail(slug, lang).catch(() => null), 2500, null),
-    getDictionary(lang as any).catch(() => ({} as any))
-  ])
-  
-  if (!article) {
-    notFound()
-  }
-
-  const categoryId = article.categories?.[0]?.id
+async function RelatedNews({ lang, slug, categoryId, imageBaseUrl }: {
+  lang: string
+  slug: string
+  categoryId?: string
+  imageBaseUrl: string
+}) {
   let allLatestNews = await withTimeout(cmsService.getOtherNews(lang, categoryId, 6).catch(() => []), 2000, [])
   let otherNewsList = allLatestNews.filter(item => item.slug !== slug)
 
@@ -300,6 +252,112 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
   }
 
   otherNewsList = otherNewsList.slice(0, 5)
+
+  if (otherNewsList.length === 0) return null
+
+  return (
+    <aside className="grid-area-other w-full max-w-full min-w-0 mt-6 md:mt-0 md:h-full md:min-h-[340px]">
+      <div className="bg-card rounded-2xl border border-border p-3 sm:p-4 md:p-5 shadow-xs space-y-3 sm:space-y-3.5 overflow-hidden flex flex-col md:h-full md:min-h-[340px] md:max-h-[720px]">
+        <div className="flex items-center justify-between pb-2 border-b border-border shrink-0">
+          <h2
+            className="text-[15px] sm:text-lg font-bold text-foreground tracking-tight flex items-center gap-2"
+
+          >
+            <span className="flex items-center justify-center w-6 h-6 rounded-md bg-muted text-foreground/80 text-xs border border-border/60">
+              <i className="fa-regular fa-newspaper"></i>
+            </span>
+            Other News
+          </h2>
+          <Link
+            href={`/${lang}/news`}
+            className="text-xs font-bold text-foreground/80 hover:text-brand-blue hover:underline flex items-center gap-1 transition-colors"
+          >
+            View All
+            <i className="fa-solid fa-chevron-right text-[10px]"></i>
+          </Link>
+        </div>
+
+        {/* Scrollable list on desktop when content card is tall */}
+        <div className="space-y-2.5 sm:space-y-3 md:flex-1 md:overflow-y-auto md:pr-1 custom-scrollbar min-h-0">
+          {otherNewsList.map((newsItem) => {
+            const itemTitle = newsItem.title || newsItem.slug
+            const itemDesc = getTextExcerpt(newsItem.description || '', 160)
+            const itemImg = newsItem.thumbnail?.startsWith('http')
+              ? newsItem.thumbnail
+              : `${imageBaseUrl}${newsItem.thumbnail}`
+
+            const itemPostDate = new Date(newsItem.posting_date)
+            const itemDateFormatted = itemPostDate.toLocaleDateString(lang === 'ar' ? 'ar-EG' : lang === 'fr' ? 'fr-FR' : 'en-US', {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric'
+            })
+
+            return (
+              <Link
+                key={newsItem.id}
+                href={`/${lang}/news/${newsItem.slug}`}
+                className="group flex flex-col p-2.5 sm:p-3 rounded-xl bg-background/50 hover:bg-muted/60 transition-all border border-border/70 hover:border-brand-blue/40 overflow-hidden"
+              >
+                {/* Top Content: Thumbnail on Left, Title & Description on Right */}
+                <div className="flex flex-row gap-2.5 sm:gap-3.5 items-start">
+                  {/* 3:2 Ratio Image */}
+                  <div className="relative w-[95px] min-[360px]:w-[110px] sm:w-[130px] min-w-[95px] min-[360px]:min-w-[110px] sm:min-w-[130px] aspect-[3/2] rounded-lg overflow-hidden shrink-0 border border-border bg-muted/40">
+                    <ImageWithSkeleton
+                      src={itemImg}
+                      alt={itemTitle}
+                      title={itemTitle}
+                      fill
+                      sizes="(max-width: 640px) 110px, 130px"
+                      className="object-cover"
+                    />
+                  </div>
+
+                  {/* Title & Description */}
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <h3 className="text-[13px] min-[360px]:text-[14px] font-bold text-foreground line-clamp-2 leading-snug group-hover:text-brand-blue transition-colors">
+                      {itemTitle}
+                    </h3>
+                    {itemDesc && (
+                      <p className="text-[11.5px] min-[360px]:text-[12px] sm:text-[12.5px] text-foreground/75 line-clamp-2 leading-relaxed text-left">
+                        {itemDesc}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Full-Width Footer: 100% Horizontal Alignment for Date and Read More */}
+                <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-border/50 text-[11px] sm:text-xs">
+                  {/* Date with High-Contrast Visible Color */}
+                  <div className="flex items-center gap-1.5 font-semibold text-foreground/80">
+                    <i className="fa-regular fa-calendar-days text-[11px] text-foreground/70 shrink-0"></i>
+                    <time dateTime={newsItem.posting_date}>{itemDateFormatted}</time>
+                  </div>
+
+                  {/* Read More Aligned with Theme Blue */}
+                  <div className="flex items-center gap-1 font-bold text-sky-700 dark:text-sky-400 shrink-0 group-hover:underline">
+                    <span>Read More<span className="sr-only">: {itemTitle}</span></span>
+                    <i className="fa-solid fa-arrow-right text-[8px] sm:text-[9px] group-hover:translate-x-1 transition-transform" aria-hidden="true"></i>
+                  </div>
+                </div>
+              </Link>
+            )
+          })}
+        </div>
+      </div>
+    </aside>
+  )
+}
+
+async function NewsDetailContent({ lang, slug }: { lang: string, slug: string }) {
+  const [article, dict] = await Promise.all([
+    cmsService.getNewsDetail(slug, lang),
+    getDictionary(lang as any).catch(() => ({} as any))
+  ])
+  
+  if (!article) {
+    notFound()
+  }
 
   const translation = article.translations?.find((t: any) => t.lang_code === lang)
   const title = translation?.title || article.title
@@ -484,102 +542,8 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
                 </div>
               )}
 
-              {/* OTHER NEWS (Mobile: Bottom, Desktop: Under Image, matched height with Content) */}
-              {otherNewsList.length > 0 && (
-                <div className="grid-area-other w-full max-w-full min-w-0 mt-6 md:mt-0 md:h-full md:min-h-[340px]">
-                  <div className="bg-card rounded-2xl border border-border p-3 sm:p-4 md:p-5 shadow-xs space-y-3 sm:space-y-3.5 overflow-hidden flex flex-col md:h-full md:min-h-[340px] md:max-h-[720px]">
-                    <div className="flex items-center justify-between pb-2 border-b border-border shrink-0">
-                      <h2 
-                        className="text-[15px] sm:text-lg font-bold text-foreground tracking-tight flex items-center gap-2"
-                        
-                      >
-                        <span className="flex items-center justify-center w-6 h-6 rounded-md bg-muted text-foreground/80 text-xs border border-border/60">
-                          <i className="fa-regular fa-newspaper"></i>
-                        </span>
-                        Other News
-                      </h2>
-                      <Link
-                        href={`/${lang}/news`}
-                        className="text-xs font-bold text-foreground/80 hover:text-brand-blue hover:underline flex items-center gap-1 transition-colors"
-                      >
-                        View All
-                        <i className="fa-solid fa-chevron-right text-[10px]"></i>
-                      </Link>
-                    </div>
-
-                    {/* Scrollable list on desktop when content card is tall */}
-                    <div className="space-y-2.5 sm:space-y-3 md:flex-1 md:overflow-y-auto md:pr-1 custom-scrollbar min-h-0">
-                      {otherNewsList.map((newsItem) => {
-                        const itemTitle = newsItem.title || newsItem.slug
-                        const itemDesc = (newsItem.description || '').replace(/<[^>]+>/g, '').trim()
-                        const itemImg = newsItem.thumbnail?.startsWith('http') 
-                          ? newsItem.thumbnail 
-                          : `${imageBaseUrl}${newsItem.thumbnail}`
-                        
-                        const itemPostDate = new Date(newsItem.posting_date)
-                        const itemDateFormatted = itemPostDate.toLocaleDateString(lang === 'ar' ? 'ar-EG' : lang === 'fr' ? 'fr-FR' : 'en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric'
-                        })
-
-                        return (
-                          <Link
-                            key={newsItem.id}
-                            href={`/${lang}/news/${newsItem.slug}`}
-                            className="group flex flex-col p-2.5 sm:p-3 rounded-xl bg-background/50 hover:bg-muted/60 transition-all border border-border/70 hover:border-brand-blue/40 overflow-hidden"
-                          >
-                            {/* Top Content: Thumbnail on Left, Title & Description on Right */}
-                            <div className="flex flex-row gap-2.5 sm:gap-3.5 items-start">
-                              {/* 3:2 Ratio Image */}
-                              <div className="relative w-[95px] min-[360px]:w-[110px] sm:w-[130px] min-w-[95px] min-[360px]:min-w-[110px] sm:min-w-[130px] aspect-[3/2] rounded-lg overflow-hidden shrink-0 border border-border bg-muted/40">
-                                <ImageWithSkeleton
-                                  src={itemImg}
-                                  alt={itemTitle}
-                                  title={itemTitle}
-                                  fill
-                                  sizes="(max-width: 640px) 110px, 130px"
-                                  className="object-cover"
-                                />
-                              </div>
-
-                              {/* Title & Description */}
-                              <div className="flex-1 min-w-0 space-y-1">
-                                <h3 className="text-[13px] min-[360px]:text-[14px] font-bold text-foreground line-clamp-2 leading-snug group-hover:text-brand-blue transition-colors">
-                                  {itemTitle}
-                                </h3>
-                                {itemDesc && (
-                                  <p className="text-[11.5px] min-[360px]:text-[12px] sm:text-[12.5px] text-foreground/75 line-clamp-2 leading-relaxed text-left">
-                                    {itemDesc}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Full-Width Footer: 100% Horizontal Alignment for Date and Read More */}
-                            <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-border/50 text-[11px] sm:text-xs">
-                              {/* Date with High-Contrast Visible Color */}
-                              <div className="flex items-center gap-1.5 font-semibold text-foreground/80">
-                                <i className="fa-regular fa-calendar-days text-[11px] text-foreground/70 shrink-0"></i>
-                                <time dateTime={newsItem.posting_date}>{itemDateFormatted}</time>
-                              </div>
-
-                              {/* Read More Aligned with Theme Blue */}
-                              <div className="flex items-center gap-1 font-bold text-sky-700 dark:text-sky-400 shrink-0 group-hover:underline">
-                                <span>Read More<span className="sr-only">: {itemTitle}</span></span>
-                                <i className="fa-solid fa-arrow-right text-[8px] sm:text-[9px] group-hover:translate-x-1 transition-transform" aria-hidden="true"></i>
-                              </div>
-                            </div>
-                          </Link>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* ARTICLE CONTENT (Mobile: Middle, Desktop: Right Column, matches layout) */}
-              <div className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
+              <article className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
                 
                 {/* Title with minimal bottom margin for flush player placement */}
                 <h1 
@@ -643,7 +607,11 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
                     </div>
                   )}
                 </div>
-              </div>
+              </article>
+
+              <Suspense fallback={null}>
+                <RelatedNews lang={lang} slug={slug} categoryId={article.categories?.[0]?.id} imageBaseUrl={imageBaseUrl} />
+              </Suspense>
 
             </div>
           </div>
@@ -910,9 +878,7 @@ export default async function NewsDetailPage(props: { params: Promise<{ lang: st
               color: var(--foreground);
             }
           `}} />
-          <Suspense fallback={<NewsDetailSkeleton lang={lang} />}>
-            <NewsDetailContent lang={lang} slug={slug} />
-          </Suspense>
+          <NewsDetailContent lang={lang} slug={slug} />
         </div>
       </div>
     </div>

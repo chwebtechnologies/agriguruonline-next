@@ -164,7 +164,9 @@ export async function customFetch(url: string, options: ApiFetchOptions = {}): P
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), effectiveTimeout);
     
-    fetchInit.signal = controller.signal;
+    fetchInit.signal = rest.signal
+      ? AbortSignal.any([controller.signal, rest.signal])
+      : controller.signal;
 
     let slowTimer: NodeJS.Timeout | null = null;
     let didEmitSlow = false;

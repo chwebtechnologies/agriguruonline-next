@@ -1,14 +1,14 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import NewsCard from '@/components/news/NewsCard';
+import NewsCard, { type NewsCardArticle } from '@/components/news/NewsCard';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { setLastHomeSection } from '@/lib/watchlist-utils';
 
 type AnimationState = 'idle' | 'forward' | 'prep-backward' | 'backward';
 
-export default function InfiniteNewsCarousel({ articles, lang, dict = {} }: { articles: any[], lang: string, dict?: any }) {
+export default function InfiniteNewsCarousel({ articles, lang, dict = {} }: { articles: NewsCardArticle[], lang: string, dict?: any }) {
   const [items, setItems] = useState(() => {
     return articles.map((a, i) => ({
       ...a,
