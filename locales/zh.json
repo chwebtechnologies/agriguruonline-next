@@ -592,6 +592,7 @@
     "zero": "0"
   },
   "profile": {
+    "guest": "访客",
     "account_id": "账户 ID",
     "member_name": "会员姓名",
     "valid_thru": "有效期至",

@@ -592,6 +592,7 @@
     "zero": "0"
   },
   "profile": {
+    "guest": "Invité",
     "account_id": "Identifiant de Compte",
     "member_name": "Nom du Membre",
     "valid_thru": "Valide Jusqu'au",

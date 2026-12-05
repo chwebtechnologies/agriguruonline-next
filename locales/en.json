@@ -603,6 +603,7 @@
     "specifications": "Specs"
   },
   "profile": {
+    "guest": "Guest",
     "account_id": "Account ID",
     "member_name": "Member Name",
     "valid_thru": "Valid Thru",

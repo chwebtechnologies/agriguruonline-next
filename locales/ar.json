@@ -593,6 +593,7 @@
     "zero": "0"
   },
   "profile": {
+    "guest": "ضيف",
     "account_id": "معرف الحساب",
     "member_name": "اسم العضو",
     "valid_thru": "صالح حتى",

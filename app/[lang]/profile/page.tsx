@@ -16,7 +16,7 @@ import { userService } from '@/lib/api/user.service';
 import { getUserProfile } from '@/lib/user-data';
 import { withTimeout } from '@/lib/api-utils';
 import { getValidAuthToken } from '@/lib/auth-token';
-import { isRegularAccount, isUserMember } from '@/lib/membership-status';
+import { getActiveMembershipPlanName, isRegularAccount, isUserMember } from '@/lib/membership-status';
 
 import { getStandardMetadata, getSafeLanguage } from '@/lib/seo';
 
@@ -124,6 +124,11 @@ async function ProfilePageContent({ lang, token }: { lang: string; token: string
   if (isRegular) {
     redirect(`/${lang}/membership?notice=become_member`);
   }
+
+  const isGuestPlan =
+    String(profileData.plan_name || '').trim().toLowerCase() === 'guest' ||
+    getActiveMembershipPlanName(profileData).toLowerCase() === 'guest' ||
+    !isUserMember(profileData);
 
   // Parallel Fetching for Categories, Countries, and KYC using Centralized Services with timeout protection
   const userId = profileData.id || profileData._id || profileData.customer_id;
@@ -256,7 +261,7 @@ async function ProfilePageContent({ lang, token }: { lang: string; token: string
 
         {/* Mobile-only Membership Card (Shows above the form on smaller screens) */}
         <div className="block lg:hidden mb-3">
-          <MembershipCard profileData={sanitizedProfileData} dict={dict} />
+          <MembershipCard profileData={sanitizedProfileData} dict={dict} isGuestPlan={isGuestPlan} />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 lg:gap-6 items-start">
@@ -294,7 +299,7 @@ async function ProfilePageContent({ lang, token }: { lang: string; token: string
             
             {/* Desktop-only Membership Card (Shows in sidebar on large screens) */}
             <div className="hidden lg:block">
-              <MembershipCard profileData={sanitizedProfileData} dict={dict} />
+              <MembershipCard profileData={sanitizedProfileData} dict={dict} isGuestPlan={isGuestPlan} />
             </div>
 
             <div id="kyc-section" className="scroll-mt-24">

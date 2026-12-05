@@ -1,9 +1,7 @@
 "use client";
 
-import React, { useState } from 'react';
 import Image from 'next/image';
 import ProfilePictureUpload from "./ProfilePictureUpload";
-import { isMembershipExpired } from "@/lib/membership-status";
 
 type PlanTier = "SILVER" | "GOLD" | "PLATINUM";
 type PlanDuration = "MONTHLY" | "YEARLY";
@@ -43,9 +41,10 @@ const PLANS: MembershipPlan[] = [
 interface MembershipCardProps {
   profileData?: any;
   dict?: any;
+  isGuestPlan: boolean;
 }
 
-export default function MembershipCard({ profileData = null, dict = {} }: MembershipCardProps) {
+export default function MembershipCard({ profileData = null, dict = {}, isGuestPlan }: MembershipCardProps) {
   // Determine tier from profileData using specific API keys
   let currentTier = "SILVER";
   const planName = String(profileData?.membership?.plan_name || profileData?.plan_name || "SILVER").toUpperCase();
@@ -75,18 +74,17 @@ export default function MembershipCard({ profileData = null, dict = {} }: Member
   const accountId = profileData?.customer_id || dict?.common?.not_available || "N/A";
   
   // Expiry date key in api is membership_expiry_date (either inside membership object or root)
-  const isExpired = isMembershipExpired(profileData);
-  let validThru = dict?.common?.not_available || "N/A";
+  let validThru = isGuestPlan ? "—" : (dict?.common?.not_available || "N/A");
   const expiry = profileData?.membership?.membership_expiry_date || profileData?.membership_expiry_date;
   
-  if (expiry) {
+  if (!isGuestPlan && expiry) {
     try {
       const date = new Date(expiry);
       validThru = date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
     } catch(e) {
       validThru = expiry;
     }
-  } else if (profileData?.created_at) {
+  } else if (!isGuestPlan && profileData?.created_at) {
     try {
       const date = new Date(profileData.created_at);
       date.setFullYear(date.getFullYear() + 1);
@@ -96,7 +94,7 @@ export default function MembershipCard({ profileData = null, dict = {} }: Member
 
   return (
     <div 
-      className={`relative w-full rounded-2xl ${plan.gradientClass} p-4 sm:p-5 text-white shadow-2xl overflow-hidden flex flex-col`}
+      className={`relative w-full rounded-2xl ${isGuestPlan ? 'bg-brand-blue' : plan.gradientClass} p-4 sm:p-5 text-white shadow-2xl overflow-hidden flex flex-col`}
     >
       {/* Dynamic Background Texture */}
       <div className="absolute inset-0 opacity-[0.08] bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] mix-blend-overlay pointer-events-none z-0"></div>
@@ -110,16 +108,16 @@ export default function MembershipCard({ profileData = null, dict = {} }: Member
         {/* Header Section */}
         <div className="flex justify-between items-start">
           <div className="flex flex-col gap-1">
-            <h3 className="text-2xl sm:text-3xl font-black drop-shadow-lg flex items-center gap-2 tracking-wide text-white">
-              {plan.tier} <i className={`fa-solid ${plan.icon} text-xl sm:text-2xl ${plan.iconColor} drop-shadow-md`}></i>
-              {isExpired && (
-                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/90 text-white border border-rose-300/50 shadow-sm">
-                  Expired
-                </span>
-              )}
+            <h3 className="text-2xl sm:text-3xl font-black drop-shadow-lg flex items-center gap-2 tracking-wide text-white uppercase">
+              {isGuestPlan ? (dict?.profile?.guest || 'Guest') : plan.tier}
+              <i className={`fa-solid ${isGuestPlan ? 'fa-user text-white' : `${plan.icon} ${plan.iconColor}`} text-xl sm:text-2xl drop-shadow-md`} aria-hidden="true"></i>
             </h3>
             <p className="text-white text-xs uppercase tracking-[0.2em] font-extrabold drop-shadow-md flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]"></span> {dict?.profile?.[plan.duration.toLowerCase()] || plan.duration} {dict?.profile?.membership || "MEMBERSHIP"}
+              <span className="w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]"></span>
+              <span>
+                {!isGuestPlan && `${dict?.profile?.[plan.duration.toLowerCase()] || plan.duration} `}
+                {dict?.profile?.membership || "MEMBERSHIP"}
+              </span>
             </p>
           </div>
           
