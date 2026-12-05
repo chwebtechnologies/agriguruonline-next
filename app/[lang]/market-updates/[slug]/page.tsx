@@ -17,26 +17,6 @@ import { cmsService } from '@/lib/api/cms.service'
 
 export const revalidate = 60;
 
-export async function generateStaticParams() {
-  const languages = ['en', 'ar', 'zh', 'fr']
-  const params: Array<{ lang: string; slug: string }> = []
-
-  try {
-    const list = await cmsService.getAllMarketUpdatesStaticParams(50)
-    for (const lang of languages) {
-      for (const item of list) {
-        if (item.slug) {
-          params.push({ lang, slug: item.slug })
-        }
-      }
-    }
-  } catch (error) {
-    console.error('Failed to generate static params for market update detail:', error)
-  }
-
-  return params
-}
-
 import { getAlternates, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 import { withTimeout } from '@/lib/api-utils'
 

@@ -470,6 +470,11 @@
     "my_profile": "我的个人资料"
   },
   "home": {
+    "watchlist_title": "市场关注列表",
+    "watchlist_desc": "按产地和贸易术语（FOB、CNF/CFR 和 CIF）跟踪农产品价格，并比较不同港口航线的海运费。",
+    "commodity_price_charts": "农产品价格图表",
+    "ocean_freight_charts": "海运费图表",
+    "commodity_catalog": "农产品目录",
     "cta_primary": "开始使用",
     "cta_secondary": "阅读文档",
     "feature_description": "由 Next.js 16 缓存系统和部分预渲染 (PPR) 提供支持，实现超快的加载速度。",

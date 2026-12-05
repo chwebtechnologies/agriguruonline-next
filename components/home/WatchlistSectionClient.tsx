@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
+import { FreshInquiryModal } from '@/components/inquiries/FreshInquiryModal';
 import { getWatchlistFreightAction } from '@/app/actions/watchlist';
 import ProductChartsClient from '@/components/product-charts/ProductChartsClient';
 import FreightChartClient from '@/components/freight-chart/FreightChartClient';
@@ -16,6 +18,10 @@ interface WatchlistSectionClientProps {
 export default function WatchlistSectionClient({ dict, lang = 'en', initialProductData }: WatchlistSectionClientProps) {
   const [activeTab, setActiveTab] = useState<'products' | 'freight'>('products');
   
+  const [freshInquiry, setFreshInquiry] = useState<FreshInquiryKind | null>(null);
+  const userType = (initialProductData.userType || '').trim().toLowerCase();
+  const productInquiryLabel = userType === 'seller' ? 'Product Offer' : userType === 'buyer' ? 'Product Inquiry' : 'Inquiry / Offer';
+
   const [freightData, setFreightData] = useState<any>(null);
   const [isFreightLoading, setIsFreightLoading] = useState(false);
 
@@ -108,6 +114,8 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
             initialMarketedProducts={initialProductData.marketedProducts}
             lang={lang}
             isHomePage={true}
+            onFreshInquiry={setFreshInquiry}
+            productInquiryLabel={productInquiryLabel}
           />
         </div>
 
@@ -127,6 +135,8 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
               initialUserType={freightData.userType}
               lang={lang}
               isHomePage={true}
+              onFreshInquiry={setFreshInquiry}
+              productInquiryLabel={productInquiryLabel}
             />
           ) : (
             <div className="w-full">
@@ -135,6 +145,15 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
           )}
         </div>
       </div>
+      {freshInquiry && (
+        <FreshInquiryModal
+          key={freshInquiry}
+          kind={freshInquiry}
+          lang={lang}
+          isSeller={userType === 'seller'}
+          onClose={() => setFreshInquiry(null)}
+        />
+      )}
     </div>
   );
 }

@@ -1,0 +1,11 @@
+.dialog [data-inquiry-input]:not(:placeholder-shown) {
+  background-color: var(--brand-blue);
+  border-color: var(--brand-blue);
+  color: white;
+}
+
+.dialog [data-inquiry-input]:autofill {
+  box-shadow: inset 0 0 0 100px var(--brand-blue), var(--tw-ring-shadow, 0 0 transparent);
+  -webkit-text-fill-color: white;
+  caret-color: white;
+}

@@ -1,6 +1,7 @@
 import { getDictionary } from '../dictionaries'
 import { lang } from 'next/root-params'
 import HeroCarousel from '@/components/home/HeroCarousel'
+import { getHomeHeroSlides, type HomeHeroSlide } from '@/components/home/home-hero-slides'
 import { cmsService } from '@/lib/api/cms.service'
 import { tradingService } from '@/lib/api/trading.service'
 import InfiniteNewsCarousel from '@/components/home/InfiniteNewsCarousel'
@@ -25,8 +26,34 @@ import { getValidAuthToken } from '@/lib/auth-token'
 import { isUserMember } from '@/lib/membership-status'
 import { Suspense } from 'react'
 
-function OrganizationSchema({ lang }: { lang: string }) {
+type HomeDictionary = Awaited<ReturnType<typeof getDictionary>>
+
+function HomeSchema({ lang, dict, slides, showBuyerOffers = false, showSellerInquiries = false }: {
+  lang: ReturnType<typeof getSafeLanguage>
+  dict: HomeDictionary
+  slides: HomeHeroSlide[]
+  showBuyerOffers?: boolean
+  showSellerInquiries?: boolean
+}) {
   const siteUrl = getSiteUrl()
+  const homepageUrl = `${siteUrl}/${lang}`
+  const applicationId = `${siteUrl}/#webapplication`
+  const { home, about, common, header } = dict
+  const { title, description } = SEO_DICTIONARY.home[lang]
+  const sections = [
+    { id: 'market-watchlist', name: home.watchlist_title, description: home.watchlist_desc },
+    { id: 'news-section', name: home.news_title, description: home.news_desc },
+    { id: 'events-section', name: home.events_title, description: home.events_desc },
+    { id: 'marketed-products-section', name: home.products_title, description: home.products_desc },
+    ...(showBuyerOffers ? [{ id: 'buyer-offers-section', name: common.latest_offers_for_buyer, description: common.latest_offers_desc }] : []),
+    ...(showSellerInquiries ? [{ id: 'seller-inquiries-section', name: common.latest_inquiries_for_seller, description: common.latest_inquiries_desc }] : []),
+    { id: 'market-reports-section', name: home.reports_title, description: home.reports_desc },
+    { id: 'market-updates-section', name: home.updates_title, description: home.updates_desc },
+    { id: 'video-gallery-section', name: home.video_title, description: home.video_desc },
+    { id: 'participation-gallery-section', name: home.participation_title, description: home.participation_desc },
+    { id: 'associate-partners-section', name: home.partners_title, description: home.partners_desc },
+    { id: 'about-agriguru', name: header.about_us, description: about.hero_desc1 },
+  ]
   const schema = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -40,7 +67,7 @@ function OrganizationSchema({ lang }: { lang: string }) {
           'url': `${siteUrl}/logo.png`,
           'caption': 'AgriGuru Online Logo'
         },
-        'description': 'The premium B2B SaaS platform for global agricultural trade.',
+        'description': 'B2B platform for global agricultural commodity trading and market intelligence.',
         'contactPoint': {
           '@type': 'ContactPoint',
           'contactType': 'customer service',
@@ -59,15 +86,57 @@ function OrganizationSchema({ lang }: { lang: string }) {
         'name': 'AgriGuru Online',
         'publisher': {
           '@id': `${siteUrl}/#organization`
-        },
-        'potentialAction': {
-          '@type': 'SearchAction',
-          'target': {
-            '@type': 'EntryPoint',
-            'urlTemplate': `${siteUrl}/${lang}/products?search={search_term_string}`
-          },
-          'query-input': 'required name=search_term_string'
         }
+      },
+      {
+        '@type': 'WebApplication',
+        '@id': applicationId,
+        'name': 'AgriGuru Online',
+        'url': homepageUrl,
+        'description': about.hero_desc1,
+        'applicationCategory': 'BusinessApplication',
+        'provider': { '@id': `${siteUrl}/#organization` },
+        'featureList': [
+          home.watchlist_title,
+          home.commodity_price_charts,
+          home.ocean_freight_charts,
+          home.commodity_catalog,
+          home.products_title,
+          common.latest_offers_for_buyer,
+          common.latest_inquiries_for_seller,
+          home.reports_title,
+          home.updates_title,
+        ]
+      },
+      {
+        '@type': 'WebPage',
+        '@id': `${homepageUrl}#webpage`,
+        'url': homepageUrl,
+        'name': title,
+        'description': description,
+        'inLanguage': lang,
+        'isPartOf': { '@id': `${siteUrl}/#website` },
+        'mainEntity': { '@id': applicationId },
+        'about': { '@id': `${siteUrl}/#organization` },
+        'hasPart': [
+          {
+            '@type': 'WebPageElement',
+            '@id': `${homepageUrl}#homepage-banners`,
+            'hasPart': slides.map((slide) => ({
+              '@type': 'WebPageElement',
+              '@id': `${homepageUrl}#${slide.id}`,
+              'name': slide.title,
+              'alternativeHeadline': slide.subtitle,
+              'description': slide.description,
+            })),
+          },
+          ...sections.map(({ id, name, description }) => ({
+            '@type': 'WebPageElement',
+            '@id': `${homepageUrl}#${id}`,
+            'name': name,
+            'description': description,
+          })),
+        ]
       }
     ]
   }
@@ -419,10 +488,11 @@ export default async function LocalizedHomePage() {
   
   // dict is a LOCAL JSON file read — takes ~5ms, no need to wrap in timeout
   const dict = await getDictionary(activeLang as any).catch(() => ({}) as any)
+  const slides = getHomeHeroSlides(activeLang, dict)
 
   return (
     <>
-      <OrganizationSchema lang={activeLang} />
+      <HomeSchema lang={activeLang} dict={dict} slides={slides} />
 
       <div className="bg-background text-foreground transition-theme" dir={dir}>
         <div className="w-full pad-for-badges">
@@ -435,7 +505,7 @@ export default async function LocalizedHomePage() {
               <p className="mt-1 text-sm text-muted-foreground">{SEO_DICTIONARY.home[activeLang].description}</p>
             </header>
             <div className="hidden md:block">
-              <HeroCarousel lang={activeLang} dict={dict} />
+              <HeroCarousel slides={slides} dict={dict} />
             </div>
             
             <section id="market-watchlist" className="w-full pt-1 md:pt-6 pb-2 scroll-mt-14 md:scroll-mt-24">

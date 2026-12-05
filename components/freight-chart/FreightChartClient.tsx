@@ -1,5 +1,7 @@
 'use client';
 
+import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -83,6 +85,8 @@ interface FreightChartClientProps {
   lang?: string;
   common?: any;
   isHomePage?: boolean;
+  onFreshInquiry?: (kind: FreshInquiryKind) => void;
+  productInquiryLabel?: string;
 }
 
 export default function FreightChartClient({
@@ -91,7 +95,9 @@ export default function FreightChartClient({
   initialUserType = null,
   lang = 'en',
   common = {},
-  isHomePage = false
+  isHomePage = false,
+  onFreshInquiry,
+  productInquiryLabel = 'Inquiry / Offer'
 }: FreightChartClientProps) {
   const router = useRouter();
 
@@ -1186,13 +1192,22 @@ export default function FreightChartClient({
 
         {/* Global Actions Bar */}
         <div className="w-full flex items-center justify-between gap-2 sm:gap-3 mt-1.5 sm:mt-2 pointer-events-auto">
+          {onFreshInquiry && (
+            <button
+              type="button"
+              onClick={() => onFreshInquiry('product')}
+              className="hidden lg:inline-flex items-center justify-center gap-1.5 h-[42px] px-3 sm:px-5 bg-card hover:bg-primary hover:border-primary hover:text-white border border-border text-foreground font-bold rounded-xl text-xs sm:text-sm shadow-sm hover:shadow-md transition-colors cursor-pointer select-none"
+            >
+              {productInquiryLabel} <i className="fa-solid fa-arrow-right text-xs" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => handleBooking(undefined, 'bottom')}
-            disabled={isBookingLoading}
-            className="flex-1 min-w-0 lg:flex-none lg:w-auto inline-flex items-center justify-center gap-1.5 h-[42px] px-3 sm:px-5 bg-card hover:bg-primary hover:border-primary hover:text-white border border-border text-foreground font-bold rounded-xl text-xs sm:text-sm shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer select-none disabled:opacity-70 disabled:pointer-events-none"
+            onClick={onFreshInquiry ? () => onFreshInquiry('freight') : () => handleBooking(undefined, 'bottom')}
+            disabled={!onFreshInquiry && isBookingLoading}
+            className={`${onFreshInquiry ? 'lg:hidden ' : ''}flex-1 min-w-0 lg:flex-none lg:w-auto inline-flex items-center justify-center gap-1.5 h-[42px] px-3 sm:px-5 bg-card hover:bg-primary hover:border-primary hover:text-white border border-border text-foreground font-bold rounded-xl text-xs sm:text-sm shadow-sm hover:shadow-md transition-colors cursor-pointer select-none disabled:opacity-70 disabled:pointer-events-none`}
           >
-            {isBookingLoading && bookingLoadingId === 'bottom' ? (
+            {!onFreshInquiry && isBookingLoading && bookingLoadingId === 'bottom' ? (
               <>
                 <i className="fa-solid fa-spinner fa-spin mr-1.5 text-xs shrink-0"></i>
                 <span className="truncate">Loading...</span>
@@ -1274,10 +1289,19 @@ export default function FreightChartClient({
               className="!max-w-none !w-full h-[42px] flex items-center justify-center m-0 py-0 !rounded-xl !text-xs sm:!text-sm font-bold whitespace-nowrap shadow-sm hover:shadow-md transition-all active:scale-[0.98]"
             />
           </div>
-          {/* Empty Placeholder for Desktop to keep Warning centered */}
-          <div className="hidden lg:inline-flex px-4 py-2 sm:px-5 sm:py-2.5 invisible pointer-events-none select-none" aria-hidden="true">
-            Freight Inquiry <i className="fa-solid fa-arrow-right ml-2 text-[10px] sm:text-xs"></i>
-          </div>
+          {onFreshInquiry ? (
+            <button
+              type="button"
+              onClick={() => onFreshInquiry('freight')}
+              className="hidden lg:inline-flex items-center justify-center h-[42px] px-4 py-2 sm:px-5 sm:py-2.5 bg-card hover:bg-primary hover:border-primary hover:text-white border border-border text-foreground font-bold rounded-xl text-xs sm:text-sm shadow-sm hover:shadow-md transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Freight Inquiry <i className="fa-solid fa-arrow-right ml-2 text-xs" aria-hidden="true" />
+            </button>
+          ) : (
+            <div className="hidden lg:inline-flex px-4 py-2 sm:px-5 sm:py-2.5 invisible pointer-events-none select-none" aria-hidden="true">
+              Freight Inquiry <i className="fa-solid fa-arrow-right ml-2 text-[10px] sm:text-xs"></i>
+            </div>
+          )}
         </div>
       </div>
 

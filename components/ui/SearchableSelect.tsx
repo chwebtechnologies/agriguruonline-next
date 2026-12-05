@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface SearchableSelectOption {
   id: string;
@@ -25,6 +26,8 @@ interface SearchableSelectProps {
   customTriggerClass?: string;
   tabIndex?: number;
   autoOpen?: boolean;
+  clearable?: boolean;
+  ariaLabel?: string;
 }
 
 export function SearchableSelect({
@@ -42,16 +45,59 @@ export function SearchableSelect({
   customTriggerClass,
   tabIndex = 0,
   autoOpen = false,
+  clearable = true,
+  ariaLabel,
 }: SearchableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const [computedMenuPosition, setComputedMenuPosition] = useState<'top' | 'bottom'>(menuPosition);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuCoords, setMenuCoords] = useState({ top: 0, left: 0, width: 200 });
+  const inquiryDialog = isOpen ? wrapperRef.current?.closest<HTMLElement>('[data-inquiry-dialog]') : null;
+
+  useLayoutEffect(() => {
+    if (!inquiryDialog || disabled || loading) return;
+    const updatePosition = () => {
+      const trigger = wrapperRef.current;
+      const menu = menuRef.current;
+      if (!trigger || !menu) return;
+      const rect = trigger.getBoundingClientRect();
+      const scrollArea = trigger.closest('[data-inquiry-scroll]')?.getBoundingClientRect();
+      if (scrollArea && (rect.bottom <= scrollArea.top || rect.top >= scrollArea.bottom)) {
+        setIsOpen(false);
+        return;
+      }
+      const zoom = menu.currentCSSZoom || Number.parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const { height } = menu.getBoundingClientRect();
+      const width = Math.min(window.innerWidth - 24, Math.max(200 * zoom, rect.width));
+      const maxTop = Math.max(12, window.innerHeight - height - 12);
+      const topBelow = rect.bottom + 6;
+      const topAbove = rect.top - height - 6;
+      const top = topBelow <= maxTop ? topBelow : topAbove >= 12 ? topAbove : maxTop;
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+      const next = { top: top / zoom, left: left / zoom, width: width / zoom };
+      setMenuCoords(current => current.top === next.top && current.left === next.left && current.width === next.width
+        ? current
+        : next);
+    };
+
+    updatePosition();
+    const observer = new ResizeObserver(updatePosition);
+    if (menuRef.current) observer.observe(menuRef.current);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, { capture: true, passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [inquiryDialog, disabled, loading]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node) && !menuRef.current?.contains(e.target as Node)) {
         setIsOpen(false);
       }
     };
@@ -111,7 +157,12 @@ export function SearchableSelect({
   }, [search]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsOpen(false);
+      wrapperRef.current?.querySelector<HTMLElement>('[aria-expanded]')?.focus({ preventScroll: true });
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       setFocusedIndex(prev => (prev < filteredOptions.length - 1 ? prev + 1 : prev));
     } else if (e.key === 'ArrowUp') {
@@ -128,6 +179,7 @@ export function SearchableSelect({
   };
 
   const isInteractive = !disabled && !loading;
+  const renderMenu = (menu: React.ReactElement) => inquiryDialog ? createPortal(menu, inquiryDialog) : menu;
   const isMobile = variant === 'mobile';
 
   return (
@@ -138,9 +190,15 @@ export function SearchableSelect({
     >
       <div
         id={id}
+        role="button"
+        aria-label={ariaLabel ? `${ariaLabel}: ${displayValue}` : undefined}
+        aria-disabled={!isInteractive}
+        aria-expanded={isOpen && isInteractive}
         tabIndex={disabled ? -1 : tabIndex}
         onKeyDown={(e) => {
-          if (!disabled && !loading && (e.key === 'Enter' || e.key === ' ')) {
+          if (isOpen && (e.key === 'Escape' || e.key === 'ArrowDown' || e.key === 'ArrowUp' || (e.key === 'Enter' && focusedIndex >= 0))) {
+            handleKeyDown(e);
+          } else if (!disabled && !loading && (e.key === 'Enter' || e.key === ' ')) {
             e.preventDefault();
             setIsOpen(!isOpen);
             if (!isOpen) setSearch('');
@@ -149,12 +207,12 @@ export function SearchableSelect({
         className={`w-full min-w-0 transition-all flex items-center justify-between ${
           customTriggerClass || (
             isMobile
-              ? `py-2.5 px-4 text-sm ${triggerClassName || 'rounded-xl'} ${
+              ? `border py-2.5 px-4 text-sm ${triggerClassName || 'rounded-xl'} ${
                   !isInteractive
-                    ? (isSelected ? 'bg-brand-blue border-brand-blue text-white font-semibold cursor-not-allowed shadow-sm' : 'bg-muted border border-border text-zinc-600 dark:text-zinc-300 font-medium select-none cursor-not-allowed')
+                    ? (isSelected ? 'bg-brand-blue border-brand-blue text-white font-semibold cursor-not-allowed shadow-sm' : 'bg-muted border-border text-zinc-600 dark:text-zinc-300 font-medium select-none cursor-not-allowed')
                     : isSelected
                       ? 'bg-brand-blue border-brand-blue text-white font-semibold cursor-pointer shadow-sm outline-none focus:outline-none focus:ring-1 focus:ring-brand-blue focus:border-brand-blue'
-                      : 'bg-card border border-border hover:border-brand-blue/50 focus:border-brand-blue focus:ring-1 focus:ring-brand-blue outline-none focus:outline-none dark:hover:border-brand-blue/50 text-foreground font-medium cursor-pointer active:scale-[0.99]'
+                      : 'bg-card border-border hover:border-brand-blue/50 focus:border-brand-blue focus:ring-1 focus:ring-brand-blue outline-none focus:outline-none dark:hover:border-brand-blue/50 text-foreground font-medium cursor-pointer active:scale-[0.99]'
                 }`
               : `h-[45px] px-1.5 lg:px-1.5 xl:px-2.5 text-xs lg:text-[11.5px] xl:text-sm ${triggerClassName || 'rounded-lg'} ${
                   !isInteractive
@@ -193,7 +251,7 @@ export function SearchableSelect({
           </span>
         </span>
 
-        {loading ? null : isSelected && isInteractive ? (
+        {loading ? null : isSelected && isInteractive && clearable ? (
           <button
             type="button"
             className={`shrink-0 ml-0.5 transition-colors flex items-center justify-center p-0.5 ${isSelected ? 'text-white/80 hover:text-white' : 'text-muted-foreground hover:text-foreground'}`}
@@ -224,20 +282,24 @@ export function SearchableSelect({
         )}
       </div>
 
-      {isOpen && isInteractive && (
+      {isOpen && isInteractive && renderMenu(
         <div
-          style={{ transform: 'translate3d(0, 0, 0)', backfaceVisibility: 'hidden' }}
-          className={`absolute z-50 w-full min-w-[200px] bg-card border border-border rounded-xl shadow-2xl max-h-[240px] flex flex-col left-0 transform-gpu ${
-            computedMenuPosition === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+          ref={menuRef}
+          style={inquiryDialog ? menuCoords : undefined}
+          className={`bg-card border border-border rounded-xl shadow-2xl max-h-[min(240px,calc(100dvh-24px))] flex flex-col ${
+            inquiryDialog
+              ? 'fixed z-[9999]'
+              : `absolute z-50 w-full min-w-[200px] left-0 ${computedMenuPosition === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`
           }`}
         >
           {safeOptions.length > 5 && (
             <div className="p-2 shrink-0 border-b border-border bg-muted/50 rounded-t-xl">
               <div className="relative">
-                <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 text-xs"></i>
+                <i className={`fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs ${inquiryDialog && search ? 'text-white/90' : 'text-muted-foreground'}`} aria-hidden="true" />
                 <input
                   type="text"
                   aria-label="Search options"
+                  data-inquiry-input
                   className="w-full bg-card border border-border rounded-lg px-8 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-blue text-foreground transition-all placeholder:text-foreground/40"
                   placeholder="Search..."
                   value={search}
@@ -249,7 +311,7 @@ export function SearchableSelect({
               </div>
             </div>
           )}
-          <div className="p-1.5 overflow-y-auto">
+          <div className="p-1.5 overflow-y-auto overscroll-contain">
             {filteredOptions.length === 0 ? (
               <div className="px-3 py-4 text-sm text-zinc-500 text-center font-medium">
                 No results found

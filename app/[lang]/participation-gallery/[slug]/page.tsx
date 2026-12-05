@@ -15,26 +15,6 @@ import { getDictionary } from '@/app/[lang]/dictionaries'
 
 export const revalidate = 60;
 
-export async function generateStaticParams() {
-  const languages = ['en', 'ar', 'zh', 'fr']
-  const params: Array<{ lang: string; slug: string }> = []
-
-  try {
-    const categories = await cmsService.getAllParticipationCategoriesStaticParams(50)
-    for (const lang of languages) {
-      for (const cat of categories) {
-        if (cat.slug) {
-          params.push({ lang, slug: cat.slug })
-        }
-      }
-    }
-  } catch (error) {
-    console.error('Failed to generate static params for participation gallery:', error)
-  }
-
-  return params
-}
-
 import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 
 export async function generateMetadata(

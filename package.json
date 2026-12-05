@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -H 0.0.0.0 --webpack",
-    "build": "next build --webpack",
+    "build": "RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-2} UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-2} next build --webpack",
     "start": "next start -p 3001",
     "lint": "eslint"
   },

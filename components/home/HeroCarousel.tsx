@@ -3,69 +3,11 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 
-interface CarouselSlide {
-  id: string;
-  title: string;
-  subtitle?: string;
-  description: string;
-  tag: string;
-  link: string;
-  linkText: string;
-  gradientLight: string;
-  gradientDark: string;
-}
+import type { HomeHeroSlide } from './home-hero-slides';
 
-const getSlides = (lang: string, dict: any): CarouselSlide[] => [
-  {
-    id: 'marketing-1',
-    title: dict?.home?.hero_slide1_title || 'World’s 1st Smart AI Powered B2B Trade Platform',
-    subtitle: dict?.home?.hero_slide1_subtitle || 'Live 24/7 Commodity Prices | OCEAN FREIGHTS | AI Predict',
-    description: dict?.home?.hero_slide1_desc || 'Discover global agri-commodity trade intelligence with FOB, CNF and CIF prices, freight rates, historical price charts, AI-powered price predictions, market reports, price alerts, trade opportunities, smart import - export documentation and many more powerful features in one platform.',
-    tag: dict?.home?.hero_slide1_tag || 'Platform Feature',
-    link: `/${lang}/about-us`,
-    linkText: dict?.home?.hero_slide1_btn || 'Explore Features',
-    gradientLight: 'linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%)',
-    gradientDark: 'linear-gradient(135deg, #0284c7 0%, #1d4ed8 100%)',
-  },
-  {
-    id: 'trust-1',
-    title: dict?.home?.hero_slide2_title || 'Trusted by Global Traders',
-    subtitle: dict?.home?.hero_slide2_subtitle || '90+ Global Countries | 20+ Years Experience | 10K+ Clients',
-    description: dict?.home?.hero_slide2_desc || 'Backed by over two decades of practical market experience, AgriGuru Online is the reliable partner for your international trading needs. Join our rapidly growing network of over 10,000 trusted clients and industry experts actively trading across 90+ countries worldwide today.',
-    tag: dict?.home?.hero_slide2_tag || 'Global Trust & Network',
-    link: `/${lang}/about-us`,
-    linkText: dict?.home?.hero_slide2_btn || 'Read Our Story',
-    gradientLight: 'linear-gradient(135deg, #14b8a6 0%, #0369a1 100%)',
-    gradientDark: 'linear-gradient(135deg, #0f766e 0%, #075985 100%)',
-  },
-  {
-    id: 'membership-1',
-    title: dict?.home?.hero_slide3_title || 'Try It Risk-Free for 90 Days',
-    subtitle: dict?.home?.hero_slide3_subtitle || 'Exclusive Silver Plan Trial | Completely Free To Access',
-    description: dict?.home?.hero_slide3_desc || 'The Silver Plan trial costs absolutely nothing. No credit card required, no banking details, and no catch. Just sign up today and gain instant access to explore all our powerful premium features, advanced market insights, and exclusive global trade tools for yourself for a full 90 days.',
-    tag: dict?.home?.hero_slide3_tag || 'Membership Plan',
-    link: `/${lang}/register`,
-    linkText: dict?.home?.hero_slide3_btn || 'Start Free Trial Now',
-    gradientLight: 'linear-gradient(135deg, #a855f7 0%, #7e22ce 100%)',
-    gradientDark: 'linear-gradient(135deg, #9333ea 0%, #6b21a8 100%)',
-  },
-  {
-    id: 'app-1',
-    title: dict?.home?.hero_slide4_title || 'Download AgriGuru Online App',
-    subtitle: dict?.home?.hero_slide4_subtitle || 'Seamless Global Market Access | Trade Right In Your Pocket',
-    description: dict?.home?.hero_slide4_desc || 'Get live market prices, instant ocean freight rates, custom price alerts, and powerful AI-driven insights on the go. Our mobile application is available for both iOS and Android. Simply scan the QR code or download directly from the App Store or Google Play to start trading from anywhere.',
-    tag: dict?.home?.hero_slide4_tag || 'Mobile App',
-    link: `/${lang}/download-application`,
-    linkText: dict?.home?.hero_slide4_btn || 'Download Now',
-    gradientLight: 'linear-gradient(135deg, #6366f1 0%, #4338ca 100%)',
-    gradientDark: 'linear-gradient(135deg, #4f46e5 0%, #3730a3 100%)',
-  }
-];
-
-export default function HeroCarousel({ lang, dict }: { lang: string, dict?: any }) {
+export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]; dict: { header: { market_reports: string; alerts: string } } }) {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
-  const slides = getSlides(lang, dict);
 
   useEffect(() => {
     if (isPaused) return;
@@ -78,8 +20,9 @@ export default function HeroCarousel({ lang, dict }: { lang: string, dict?: any 
   }, [slides.length, isPaused]);
 
   return (
-    <div 
-      className="w-full relative hidden md:block mt-1.5 sm:mt-2 h-[290px] sm:h-[300px] md:h-[310px] lg:h-[320px] xl:h-[340px] min-h-[290px] sm:min-h-[300px] md:min-h-[310px] lg:min-h-[320px] xl:min-h-[340px] rounded-2xl overflow-hidden shadow-xs border border-border mb-4 group"
+    <div
+      id="homepage-banners"
+      className="relative mb-4 mt-1.5 grid w-full overflow-hidden rounded-2xl border border-border shadow-xs sm:mt-2 md:block md:h-[310px] lg:h-[320px] xl:h-[340px]"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
@@ -89,7 +32,8 @@ export default function HeroCarousel({ lang, dict }: { lang: string, dict?: any 
         return (
           <div
             key={slide.id}
-            className={`absolute inset-0 w-full h-full transition-opacity duration-1000 ease-in-out ${isActive ? 'opacity-100 z-10' : 'opacity-0 z-0'}`}
+            id={slide.id}
+            className={`relative col-start-1 row-start-1 min-w-0 w-full md:absolute md:inset-0 transition-opacity duration-1000 ease-in-out ${isActive ? 'opacity-100 z-10' : 'opacity-0 z-0'}`}
             aria-hidden={!isActive}
           >
             <div className="w-full h-full flex items-center justify-center relative">
@@ -107,7 +51,7 @@ export default function HeroCarousel({ lang, dict }: { lang: string, dict?: any 
               <div className="absolute inset-0 bg-gradient-to-r from-black/50 via-black/20 to-transparent pointer-events-none"></div>
 
               {/* Content */}
-              <div className="relative z-10 w-full px-4 sm:pl-12 md:pr-16 lg:pl-10 lg:pr-10 xl:pl-16 xl:pr-16 flex items-center justify-between h-full text-white">
+              <div className="relative z-10 w-full px-4 pt-5 pb-12 md:py-0 sm:pl-12 md:pr-16 lg:pl-10 lg:pr-10 xl:pl-16 xl:pr-16 flex items-center justify-between h-full text-white">
                 
                 {/* Left Side: Text Content */}
                 <div className="flex flex-col items-start justify-center flex-1 min-w-0 max-w-2xl lg:max-w-xl xl:max-w-2xl 2xl:max-w-4xl pr-4 lg:pr-8 xl:pr-10">
@@ -122,7 +66,7 @@ export default function HeroCarousel({ lang, dict }: { lang: string, dict?: any 
                       {slide.subtitle}
                     </h3>
                   )}
-                  <p className="text-[10px] sm:text-xs md:text-xs lg:text-sm xl:text-sm mb-3 sm:mb-4 max-w-2xl text-white/95 drop-shadow-md font-medium leading-relaxed line-clamp-4 sm:line-clamp-none">
+                  <p className="text-[10px] sm:text-xs md:text-xs lg:text-sm xl:text-sm mb-3 sm:mb-4 max-w-2xl text-white/95 drop-shadow-md font-medium leading-relaxed">
                     {slide.description}
                   </p>
                   <Link 
@@ -306,13 +250,14 @@ export default function HeroCarousel({ lang, dict }: { lang: string, dict?: any 
 
       {/* Navigation Dots */}
       <div className="absolute bottom-3 sm:bottom-6 left-0 right-0 z-20 flex justify-center space-x-1 sm:space-x-1.5">
-        {slides.map((_, index) => (
+        {slides.map((slide, index) => (
           <button
-            key={index}
+            key={slide.id}
             type="button"
             onClick={() => setCurrentSlide(index)}
             className="min-w-[32px] min-h-[32px] p-2 flex items-center justify-center cursor-pointer focus:outline-none -m-1"
-            aria-label={`Go to slide ${index + 1}`}
+            aria-label={slide.title}
+            aria-controls={slide.id}
             aria-current={index === currentSlide}
           >
             <span

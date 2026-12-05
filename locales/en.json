@@ -480,6 +480,11 @@
     "my_profile": "My Profile"
   },
   "home": {
+    "watchlist_title": "Market Watchlist",
+    "watchlist_desc": "Track agricultural commodity prices by origin and trade term (FOB, CNF/CFR and CIF), and compare ocean freight rates by port route.",
+    "commodity_price_charts": "Commodity Price Charts",
+    "ocean_freight_charts": "Ocean Freight Rate Charts",
+    "commodity_catalog": "Agricultural Commodity Catalog",
     "cta_primary": "Get Started",
     "cta_secondary": "Read Docs",
     "feature_description": "Powered by Next.js 16 caching system and Partial Prerendering (PPR) for blazing fast load times.",

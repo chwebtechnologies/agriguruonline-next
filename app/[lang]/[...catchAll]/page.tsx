@@ -22,49 +22,6 @@ const resolveSlug = (rawSlug: string): string => {
   return SLUG_ALIASES[rawSlug] || rawSlug;
 };
 
-export async function generateStaticParams() {
-  const languages = ['en', 'ar', 'zh', 'fr'];
-  try {
-    const footerData = await cmsService.getFooter('en');
-    const slugs = new Set<string>();
-
-    if (footerData) {
-      Object.values(footerData).forEach((items) => {
-        items?.forEach((item) => {
-          if (item.link_type === 'PAGE' && item.slug) {
-            slugs.add(item.slug);
-          }
-        });
-      });
-    }
-
-    // Common known slugs
-    [
-      'founder-profile',
-      'our-team',
-      'user-manual',
-      'user-guide',
-      'agriguru-user-guide',
-      'disclaimer',
-      'terms-conditions',
-      'refund-cancellation-policy',
-      'privacy-policy',
-    ].forEach((s) => slugs.add(s));
-
-    const params: Array<{ lang: string; catchAll: string[] }> = [];
-    for (const lang of languages) {
-      for (const slug of slugs) {
-        // Exclude dedicated pages from catchAll params
-        if (['about-us', 'contact-us', 'membership', 'career', 'pricing', 'become-member', 'membership-plans'].includes(slug)) continue;
-        params.push({ lang, catchAll: [slug] });
-      }
-    }
-    return params;
-  } catch {
-    return [];
-  }
-}
-
 export async function generateMetadata(props: {
   params: Promise<{ lang: string; catchAll: string[] }>;
 }): Promise<Metadata> {

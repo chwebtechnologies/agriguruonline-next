@@ -1,15 +1,6 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter } from 'next/font/google'
 import Script from 'next/script'
 import { notFound } from 'next/navigation'
-
-const inter = Inter({
-  subsets: ['latin'],
-  variable: '--font-inter',
-  display: 'swap',
-  preload: true,
-  weight: ['400', '500', '600', '700', '800', '900'],
-})
 import Header from '@/components/layout/Header'
 import { HeaderGuest, HeaderGuestStatic, HeaderGuestSkeleton } from '@/components/layout/HeaderGuest'
 import dynamic from 'next/dynamic'
@@ -31,6 +22,7 @@ import OfflineNotification from '@/components/layout/OfflineNotification'
 
 import FontAwesomeLoader from '@/components/ui/FontAwesomeLoader'
 import '../globals.css'
+import '../inter.css'
 
 export async function generateMetadata(props: {
   params: Promise<{ lang: string }>
@@ -164,7 +156,7 @@ export default async function LocalizedRootLayout(props: {
     <html
       lang={activeLang}
       dir={dir}
-      className={`h-full antialiased ${inter.variable}`}
+      className="h-full antialiased"
       suppressHydrationWarning
     >
       <head>
@@ -192,6 +184,7 @@ export default async function LocalizedRootLayout(props: {
             </>
           );
         })()}
+        <link rel="preload" href="/fonts/inter/inter-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/webfonts/fa-brands-400.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/webfonts/fa-regular-400.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />

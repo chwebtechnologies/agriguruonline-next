@@ -35,33 +35,6 @@ interface ProductData {
   }
 }
 
-export async function generateStaticParams() {
-  const languages = ['en', 'ar', 'zh', 'fr']
-  const params: Array<{ lang: string; slug: string; subSlug: string }> = []
-
-  try {
-    const categories = await tradingService.getCategories('en', 15)
-    for (const cat of categories.slice(0, 10)) {
-      if (!cat.slug) continue
-      try {
-        const subData = await tradingService.getSubCategories(cat.slug, 'en')
-        const subCats = subData?.sub_categories || []
-        for (const sub of subCats) {
-          if (sub.slug) {
-            for (const lang of languages) {
-              params.push({ lang, slug: cat.slug, subSlug: sub.slug })
-            }
-          }
-        }
-      } catch {}
-    }
-  } catch (error) {
-    console.error('Failed to generate static params for subcategories:', error)
-  }
-
-  return params
-}
-
 import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 
 export async function generateMetadata(

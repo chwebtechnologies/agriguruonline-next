@@ -190,16 +190,6 @@ export const cmsService = {
   ),
 
   /**
-   * News list for static params generation
-   */
-  getAllNewsStaticParams: async (limit: number = 50): Promise<NewsArticle[]> => {
-    const cmsApiUrl = getCmsApiUrl();
-    const url = `${cmsApiUrl}/latestnews?is_active=true&source=web&page=1&limit=${limit}`;
-    const json = await customFetchJSON<NewsResponse>(url);
-    return json?.data?.news || [];
-  },
-
-  /**
    * Latest Events List
    */
   getLatestEvents: cache(

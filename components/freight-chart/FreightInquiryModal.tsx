@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
-import { useScrollLock } from '@/lib/scroll-lock';
+import { InquiryDialog } from '@/components/inquiries/InquiryDialog';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { DateRangePicker } from '@/components/ui/DateRangePicker';
 import { submitFreightInquiryAction, fetchFreightPriceAction, getFreightDropdownAction } from '@/app/actions/freight';
@@ -111,7 +110,6 @@ export function FreightInquiryModal({
   initialMaxPrice = undefined
 }: FreightInquiryModalProps) {
   const router = useRouter();
-  const [mounted, setMounted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [kycErrorMsg, setKycErrorMsg] = useState<string>('');
   const [autoOpenNext, setAutoOpenNext] = useState<string | null>(null);
@@ -180,12 +178,6 @@ export function FreightInquiryModal({
   const [paymentTermOptions, setPaymentTermOptions] = useState<any[]>(() => cachedPaymentTerms || DEFAULT_PAYMENT_TERMS);
   const [productOptions, setProductOptions] = useState<any[]>(() => cachedProducts || DEFAULT_PRODUCTS);
   const [linerTermOptions, setLinerTermOptions] = useState<any[]>(() => cachedLinerTerms || DEFAULT_LINER_TERMS);
-
-  useScrollLock(isOpen);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   // Progressive Sequential Field Dependencies (Strict Step-by-Step Sequence)
   // 1-4 are auto read-only
@@ -482,20 +474,9 @@ export function FreightInquiryModal({
       });
   }, [isOpen, isLinerTermEnabled, hasInitialLinerTerms, lang]);
 
-  // Handle escape key
   useEffect(() => {
-    if (!isOpen) {
-      setKycErrorMsg('');
-      return;
-    }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+    if (!isOpen) setKycErrorMsg('');
+  }, [isOpen]);
 
 
   // Input change handler with strict sequential reset and autoOpenNext
@@ -698,45 +679,45 @@ export function FreightInquiryModal({
     }
   };
 
-  if (!isOpen || !mounted || typeof document === 'undefined') return null;
+  if (!isOpen) return null;
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm px-4 py-6 overflow-y-auto overscroll-contain"
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-    >
-      <div
-        className="bg-card rounded-2xl w-full max-w-[800px] shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200 flex flex-col my-auto max-h-[90vh] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3 border-b border-border shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-brand-blue/10 rounded-full flex items-center justify-center text-brand-blue shrink-0">
-              <i className="fa-solid fa-ship"></i>
-            </div>
-            <div>
-              <h3 className="text-lg font-bold text-foreground leading-none mb-1">
-                Freight Inquiry
-              </h3>
-              <p className="text-muted-foreground text-sm leading-none">
-                Submit your freight inquiry details below
-              </p>
-            </div>
-          </div>
+  return (
+    <InquiryDialog
+      title="Freight Inquiry"
+      description="Submit your freight inquiry details below"
+      icon="fa-ship"
+      onClose={onClose}
+      closeDisabled={isSubmitting}
+      footer={
+        <>
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-muted hover:bg-muted-foreground/20 text-foreground flex items-center justify-center transition-colors shrink-0"
-            aria-label="Close dialog"
+            disabled={isSubmitting}
+            className="px-6 py-2.5 rounded-xl border border-border bg-card hover:bg-muted text-foreground font-semibold text-[15px] shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-brand-blue/20"
           >
-            <i className="fa-solid fa-xmark"></i>
+            Cancel
           </button>
-        </div>
-
-        {/* Body */}
-        <div className="px-5 sm:px-6 pt-3 pb-5 sm:pb-6 overflow-y-auto custom-scrollbar flex-1">
+          <button
+            type="button"
+            disabled={!isFormValid || isSubmitting}
+            onClick={handleSubmit}
+            className={`px-8 py-2.5 rounded-xl text-white font-semibold text-[15px] shadow-sm relative overflow-hidden group focus:outline-none focus:ring-2 focus:ring-brand-blue/50 bg-gradient-to-r from-brand-blue to-brand-green ${
+              !isFormValid || isSubmitting
+                ? 'opacity-50 cursor-not-allowed'
+                : 'hover:opacity-90 active:scale-[0.98] transition-all'
+            }`}
+          >
+            <span className="relative z-10">
+              {isSubmitting ? 'Submitting...' : 'Submit Inquiry'}
+            </span>
+            {isFormValid && !isSubmitting && (
+              <div className="absolute top-0 -inset-full h-full w-1/2 z-5 block transform -skew-x-12 bg-gradient-to-r from-transparent to-white opacity-20 group-hover:animate-button-shine" />
+            )}
+          </button>
+        </>
+      }
+    >
           {kycErrorMsg && (
             <div className="mb-4 p-4 bg-orange-50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-900/50 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm animate-in fade-in slide-in-from-top-2 duration-300">
               <div className="flex items-start gap-3">
@@ -1051,38 +1032,7 @@ export function FreightInquiryModal({
             </div>
 
           </div>
-        </div>
-
-        {/* Footer */}
-        <div className="p-5 border-t border-border bg-muted/20 shrink-0 flex gap-3 justify-end rounded-b-2xl">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-6 py-2.5 rounded-xl border border-border bg-card hover:bg-muted text-foreground font-semibold text-[15px] shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-brand-blue/20"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={!isFormValid || isSubmitting}
-            onClick={handleSubmit}
-            className={`px-8 py-2.5 rounded-xl text-white font-semibold text-[15px] shadow-sm relative overflow-hidden group focus:outline-none focus:ring-2 focus:ring-brand-blue/50 bg-gradient-to-r from-brand-blue to-brand-green ${
-              !isFormValid || isSubmitting
-                ? 'opacity-50 cursor-not-allowed'
-                : 'hover:opacity-90 active:scale-[0.98] transition-all'
-            }`}
-          >
-            <span className="relative z-10">
-              {isSubmitting ? 'Submitting...' : 'Submit Inquiry'}
-            </span>
-            {isFormValid && !isSubmitting && (
-              <div className="absolute top-0 -inset-full h-full w-1/2 z-5 block transform -skew-x-12 bg-gradient-to-r from-transparent to-white opacity-20 group-hover:animate-button-shine" />
-            )}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body
+    </InquiryDialog>
   );
 }
 

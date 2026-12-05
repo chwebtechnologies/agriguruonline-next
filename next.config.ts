@@ -26,7 +26,10 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   experimental: {
-    cpus: 2,
+    cpus: 1,
+    staticGenerationMaxConcurrency: 2,
+    webpackBuildWorker: true,
+    webpackMemoryOptimizations: true,
     serverActions: {
       bodySizeLimit: '100mb',
       allowedOrigins: [
@@ -55,6 +58,10 @@ const nextConfig: NextConfig = {
       'yet-another-react-lightbox',
       'date-fns',
     ],
+  },
+  webpack(config, { dev }) {
+    if (!dev) config.parallelism = 10;
+    return config;
   },
   turbopack: {
     root: __dirname,

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   format,
   addMonths,
@@ -30,6 +31,7 @@ export interface DateRangePickerProps {
   error?: string | null;
   className?: string;
   id?: string;
+  ariaLabel?: string;
 }
 
 export function DateRangePicker({
@@ -44,6 +46,7 @@ export function DateRangePicker({
   error = null,
   className = '',
   id,
+  ariaLabel,
 }: DateRangePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [currentMonth, setCurrentMonth] = useState<Date>(startDate || new Date());
@@ -51,10 +54,7 @@ export function DateRangePicker({
   const [activeDate, setActiveDate] = useState<Date>(startDate || new Date());
   const [isFocused, setIsFocused] = useState(false);
 
-  const [coords, setCoords] = useState<{ top: string; left: string }>({
-    top: '0px',
-    left: '0px',
-  });
+  const [position, setPosition] = useState({ top: 0, left: 0, maxHeight: undefined as number | undefined });
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -70,7 +70,7 @@ export function DateRangePicker({
   // Click outside and focus outside listener to close picker immediately
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      const dropdown = document.getElementById('daterange-dropdown');
+      const dropdown = dropdownRef.current;
       if (
         containerRef.current &&
         !containerRef.current.contains(event.target as Node) &&
@@ -82,7 +82,7 @@ export function DateRangePicker({
     };
 
     const handleFocusOutside = (event: FocusEvent) => {
-      const dropdown = document.getElementById('daterange-dropdown');
+      const dropdown = dropdownRef.current;
       if (
         containerRef.current &&
         !containerRef.current.contains(event.target as Node) &&
@@ -101,57 +101,68 @@ export function DateRangePicker({
     };
   }, []);
 
-  const updatePosition = () => {
-    if (isOpen && containerRef.current) {
-      const rect = containerRef.current.getBoundingClientRect();
-      const windowHeight = window.innerHeight;
-      const windowWidth = window.innerWidth;
+  const inquiryDialog = isOpen ? containerRef.current?.closest<HTMLElement>('[data-inquiry-dialog]') : null;
 
-      const isMobile = windowWidth < 640;
-      const pickerWidth = isMobile ? Math.min(windowWidth - 24, 320) : 580;
-      const pickerHeight = isMobile ? 390 : 370;
+  useLayoutEffect(() => {
+    if (!isOpen || disabled) return;
 
-      // Vertical smart clamping
-      let top = rect.bottom + 6;
-      if (top + pickerHeight > windowHeight - 12) {
-        const topAbove = rect.top - pickerHeight - 6;
-        if (topAbove >= 12) {
-          top = topAbove;
-        } else {
-          top = Math.max(12, windowHeight - pickerHeight - 12);
-        }
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      const dropdown = dropdownRef.current;
+      if (!trigger || !dropdown) return;
+      const rect = trigger.getBoundingClientRect();
+      const scrollArea = trigger.closest('[data-inquiry-scroll]')?.getBoundingClientRect();
+      if (scrollArea && (rect.bottom <= scrollArea.top || rect.top >= scrollArea.bottom)) {
+        setIsOpen(false);
+        return;
       }
 
-      // Horizontal smart clamping
-      let left = rect.left;
-      if (left + pickerWidth > windowWidth - 12) {
-        left = Math.max(12, windowWidth - pickerWidth - 12);
+      // The root CSS zoom scales popup styles, while anchor rectangles are in viewport pixels.
+      const zoom = dropdown.currentCSSZoom || Number.parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const { width, height } = dropdown.getBoundingClientRect();
+      const topBelow = rect.bottom + 6;
+      const bottomAbove = rect.top - 6;
+      const viewportBottom = window.innerHeight - 12;
+      const panel = trigger.closest('[data-inquiry-panel]')?.getBoundingClientRect();
+      const minLeft = panel?.left ?? 12;
+      const rightEdge = panel?.right ?? window.innerWidth - 12;
+      const preferredLeft = panel && rect.left + width > rightEdge ? rect.right - width : rect.left;
+      const left = Math.max(minLeft, Math.min(preferredLeft, rightEdge - width));
+
+      let top = Math.max(12, Math.min(topBelow, viewportBottom - height));
+      let maxHeight: number | undefined;
+      if (panel) {
+        const fullHeight = height + (dropdown.scrollHeight - dropdown.clientHeight) * zoom;
+        const spaceBelow = viewportBottom - topBelow;
+        const spaceAbove = bottomAbove - 12;
+        const opensBelow = spaceBelow >= fullHeight || spaceBelow >= spaceAbove;
+        const availableHeight = opensBelow ? spaceBelow : spaceAbove;
+        maxHeight = availableHeight / zoom;
+        const visibleHeight = Math.min(fullHeight, availableHeight);
+        top = opensBelow ? topBelow : bottomAbove - visibleHeight;
+      } else if (topBelow + height > viewportBottom && bottomAbove - height >= 12) {
+        top = bottomAbove - height;
       }
 
-      setCoords({
-        top: `${Math.round(top)}px`,
-        left: `${Math.round(left)}px`,
-      });
-    }
-  };
+      const next = { top: top / zoom, left: left / zoom, maxHeight };
+      setPosition(current => current.top === next.top && current.left === next.left && current.maxHeight === next.maxHeight
+        ? current
+        : next);
+    };
 
-  useEffect(() => {
-    if (isOpen) {
-      updatePosition();
-      setActiveDate(startDate || new Date());
-      // Focus dropdown container for immediate keyboard interaction
-      setTimeout(() => {
-        dropdownRef.current?.focus();
-      }, 50);
-
-      window.addEventListener('resize', updatePosition);
-      window.addEventListener('scroll', updatePosition, true);
-    }
+    updatePosition();
+    dropdownRef.current?.focus({ preventScroll: true });
+    const observer = new ResizeObserver(updatePosition);
+    if (dropdownRef.current) observer.observe(dropdownRef.current);
+    if (triggerRef.current) observer.observe(triggerRef.current);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, { capture: true, passive: true });
     return () => {
+      observer.disconnect();
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [isOpen, startDate]);
+  }, [isOpen, disabled]);
 
   const handleNextMonth = () => setCurrentMonth(addMonths(currentMonth, 1));
   const handlePrevMonth = () => setCurrentMonth(subMonths(currentMonth, 1));
@@ -182,7 +193,7 @@ export function DateRangePicker({
         onChange(startDate, date);
       }
       setIsOpen(false);
-      triggerRef.current?.focus();
+      triggerRef.current?.focus({ preventScroll: true });
     }
   };
 
@@ -256,11 +267,12 @@ export function DateRangePicker({
       }
       case 'Escape': {
         setIsOpen(false);
-        triggerRef.current?.focus();
+        triggerRef.current?.focus({ preventScroll: true });
         break;
       }
       case 'Tab': {
         setIsOpen(false);
+        if (inquiryDialog) triggerRef.current?.focus({ preventScroll: true });
         handled = false;
         break;
       }
@@ -292,17 +304,17 @@ export function DateRangePicker({
     const weekDays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 
     return (
-      <div className="flex-1 min-w-[240px]">
-        <div className="flex items-center justify-center mb-3 px-2">
+      <div className="min-w-0">
+        <div className="mb-3 flex h-7.5 items-center justify-center px-9">
           <h3 className="font-bold text-foreground text-[14px] text-center">
             {format(month, 'MMMM yyyy')}
           </h3>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px 0' }}>
+        <div className="grid grid-cols-7 gap-y-1">
           {weekDays.map((day) => (
             <div
               key={day}
-              className="text-center text-[10px] font-bold text-muted-foreground/70 mb-1 tracking-wider"
+              className="mb-1 text-center text-[10px] font-bold text-muted-foreground/70 sm:tracking-wider"
             >
               {day}
             </div>
@@ -372,8 +384,8 @@ export function DateRangePicker({
               wrapperClass = 'bg-primary/10 dark:bg-primary/20';
             }
 
-            const isSelected = isStart || isEnd || isHoverEnd;
-            const isActive = activeDate && isSameDay(day, activeDate);
+            const isSelected = isCurrentMonth && (isStart || isEnd || isHoverEnd);
+            const isActive = isCurrentMonth && isSameDay(day, activeDate);
             const activeRing = isActive && !isSelected ? 'ring-2 ring-primary ring-offset-2 ring-offset-background z-20' : '';
 
             return (
@@ -381,8 +393,8 @@ export function DateRangePicker({
                 <button
                   type="button"
                   tabIndex={-1}
-                  style={isSelected ? { color: '#ffffff' } : undefined}
-                  className={`w-7.5 h-7.5 sm:w-8 sm:h-8 flex items-center justify-center transition-all cursor-pointer select-none ${bgClass} ${roundedClass} ${activeRing}`}
+                  aria-label={format(day, 'EEEE, d MMMM yyyy')}
+                  className={`w-7.5 max-w-full h-7.5 sm:w-8 sm:h-8 flex items-center justify-center transition-all cursor-pointer select-none ${bgClass} ${roundedClass} ${activeRing}`}
                   onClick={() => handleDateClick(day)}
                   onMouseEnter={() => {
                     setHoverDate(day);
@@ -390,7 +402,7 @@ export function DateRangePicker({
                   }}
                   onMouseLeave={() => setHoverDate(null)}
                 >
-                  <span className={`${textClass} ${isSelected ? '!text-white' : ''} relative z-10`}>{format(day, 'd')}</span>
+                  <span className={`${textClass} relative z-10`}>{format(day, 'd')}</span>
                 </button>
               </div>
             );
@@ -449,6 +461,9 @@ export function DateRangePicker({
     }
   };
 
+  const renderDropdown = (dropdown: React.ReactElement) =>
+    inquiryDialog ? createPortal(dropdown, inquiryDialog) : dropdown;
+
   return (
     <div
       className={`relative w-full ${disabled ? 'opacity-60 cursor-not-allowed' : ''} ${className}`}
@@ -457,12 +472,21 @@ export function DateRangePicker({
       <div
         ref={triggerRef}
         id={id}
+        role="button"
+        aria-label={ariaLabel}
+        aria-expanded={isOpen && !disabled}
+        aria-disabled={disabled}
         tabIndex={disabled ? -1 : tabIndex}
-        onClick={() => !disabled && setIsOpen(!isOpen)}
+        onClick={() => {
+          if (disabled) return;
+          if (!isOpen) setActiveDate(startDate || new Date());
+          setIsOpen(!isOpen);
+        }}
         onKeyDown={handleTriggerKeyDown}
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
-        style={{ outline: 'none', boxShadow: 'none' }}
+        style={variant === 'underline' ? { outline: 'none', boxShadow: 'none' } : undefined}
+        title={displayValue || placeholder}
         className={
           variant === 'underline'
             ? `w-full flex items-center justify-between gap-1.5 px-1.5 py-0.5 min-h-[30px] text-[14px] rounded-t-sm transition-all duration-150 text-left outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0 border-t-0 border-x-0 ${borderStyle} ${
@@ -470,29 +494,29 @@ export function DateRangePicker({
                   ? '!border-brand-red focus:!border-brand-red focus:border-solid text-brand-red'
                   : 'focus:border-solid focus:border-primary'
               } bg-transparent cursor-pointer print:border-none`
-            : `w-full border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 flex items-center justify-between transition-colors ${
-                disabled
-                  ? 'border-border pointer-events-none bg-muted text-muted-foreground'
-                  : startDate
-                    ? 'bg-primary border-primary text-primary-foreground shadow-xs cursor-pointer'
-                    : 'bg-card border-border text-foreground cursor-pointer hover:border-primary/50 focus:border-primary'
-              }`
+            : `flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-sm outline-none transition-colors focus:ring-1 focus:ring-brand-blue ${
+                startDate
+                  ? 'border-brand-blue bg-brand-blue text-white shadow-sm'
+                  : disabled
+                    ? 'border-border bg-muted text-muted-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:border-brand-blue/50 focus:border-brand-blue'
+              } ${disabled ? 'pointer-events-none' : 'cursor-pointer'}`
         }
       >
         <span
           className={
             variant === 'underline'
               ? `truncate flex-1 text-[14px] ${error ? 'font-semibold text-brand-red' : displayValue ? 'font-semibold text-foreground' : 'font-normal text-muted-foreground/50 uppercase'}`
-              : `font-semibold ${startDate ? 'text-primary-foreground' : 'font-medium text-muted-foreground'}`
+              : `min-w-0 truncate ${startDate ? 'font-semibold' : 'font-medium'}`
           }
         >
           {displayValue || placeholder}
         </span>
-        <i
+        <i aria-hidden="true"
           className={
             variant === 'underline'
               ? `fa-regular fa-calendar ${error ? '!text-brand-red' : isOpen || isFocused ? 'text-primary font-bold scale-110' : 'text-primary hover:text-primary-hover'} text-xs shrink-0 transition-all ml-1.5`
-              : `fa-regular fa-calendar ${startDate ? 'text-primary-foreground/90' : 'text-muted-foreground'}`
+              : `fa-regular fa-calendar shrink-0 ${startDate ? 'text-white/90' : 'text-muted-foreground'}`
           }
         />
       </div>
@@ -504,17 +528,12 @@ export function DateRangePicker({
         </span>
       )}
 
-      {isOpen && (
+      {isOpen && !disabled && renderDropdown(
         <div
-          id="daterange-dropdown"
           ref={dropdownRef}
           tabIndex={-1}
-          style={{
-            top: coords.top,
-            left: coords.left,
-            outline: 'none',
-          }}
-          className="fixed z-[9999] bg-card text-foreground rounded-xl shadow-2xl border border-border p-3.5 sm:p-4.5 flex flex-col gap-3 animate-in fade-in zoom-in-95 duration-150 w-[calc(100vw-24px)] sm:w-[580px] max-w-[95vw] sm:max-w-none outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0"
+          style={position}
+          className={`fixed z-[9999] flex max-h-[calc(100dvh-24px)] flex-col gap-3 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-3.5 text-foreground shadow-2xl outline-none sm:w-[580px] sm:p-4.5 [&>*]:shrink-0 ${inquiryDialog ? 'w-[calc(100vw-32px)]' : 'w-[calc(100vw-24px)]'}`}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={handleKeyboardNavigation}
         >
@@ -558,10 +577,10 @@ export function DateRangePicker({
               <i className="fa-solid fa-arrow-right text-[11px]" />
             </button>
 
-            <div className="flex flex-col sm:flex-row gap-4 sm:gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)] sm:gap-6">
               {renderCalendar(currentMonth)}
               <div className="hidden sm:block w-px bg-border/60 my-1" />
-              <div className="hidden sm:block flex-1 min-w-[240px]">
+              <div className="hidden min-w-0 sm:block">
                 {renderCalendar(nextMonth)}
               </div>
             </div>
@@ -590,8 +609,11 @@ export function DateRangePicker({
               <button
                 type="button"
                 tabIndex={-1}
-                onClick={() => setIsOpen(false)}
-                className="text-xs font-semibold px-3 py-1 rounded-md bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border transition-colors cursor-pointer"
+                onClick={() => {
+                  setIsOpen(false);
+                  if (inquiryDialog) triggerRef.current?.focus({ preventScroll: true });
+                }}
+                className="text-xs font-semibold px-3 py-1 rounded-md bg-muted text-foreground hover:bg-muted-foreground/20 border border-border transition-colors cursor-pointer"
               >
                 Close
               </button>

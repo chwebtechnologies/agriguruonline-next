@@ -7,7 +7,6 @@ import type { Metadata } from 'next'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
 import { getDictionary } from '@/app/[lang]/dictionaries'
-import { getCategories } from '@/lib/category'
 import { cache } from 'react'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils';
 import { tradingService } from '@/lib/api/trading.service';
@@ -35,23 +34,6 @@ interface CategoryData {
       name: string
       lang_code: string
     }>
-  }
-}
-
-export async function generateStaticParams() {
-  const languages = ['en', 'ar', 'zh', 'fr']
-
-  try {
-    const categories = await getCategories('en')
-
-    return languages.flatMap(lang =>
-      categories.filter(cat => cat.slug).map(cat => ({
-        lang,
-        slug: cat.slug
-      }))
-    )
-  } catch {
-    return []
   }
 }
 

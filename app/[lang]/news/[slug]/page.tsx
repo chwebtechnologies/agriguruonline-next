@@ -46,26 +46,6 @@ interface NewsDetail {
 
 import { cmsService } from '@/lib/api/cms.service'
 
-export async function generateStaticParams() {
-  const languages = ['en', 'ar', 'zh', 'fr']
-  const params: Array<{ lang: string; slug: string }> = []
-
-  try {
-    const newsList = await cmsService.getAllNewsStaticParams(50)
-    for (const lang of languages) {
-      for (const article of newsList) {
-        if (article.slug) {
-          params.push({ lang, slug: article.slug })
-        }
-      }
-    }
-  } catch (error) {
-    console.error('Failed to generate static params for news detail:', error)
-  }
-
-  return params
-}
-
 import { getAlternates, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
 import { withTimeout } from '@/lib/api-utils'
 

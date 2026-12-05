@@ -470,6 +470,11 @@
     "my_profile": "Mon profil"
   },
   "home": {
+    "watchlist_title": "Liste de suivi du marché",
+    "watchlist_desc": "Suivez les prix des matières premières agricoles par origine et selon les conditions commerciales (FOB, CNF/CFR et CIF), puis comparez les tarifs de fret maritime entre ports.",
+    "commodity_price_charts": "Graphiques des prix agricoles",
+    "ocean_freight_charts": "Graphiques des tarifs de fret maritime",
+    "commodity_catalog": "Catalogue des produits agricoles",
     "cta_primary": "Commencer",
     "cta_secondary": "Lire les Documents",
     "feature_description": "Alimenté par le système de mise en cache Next.js 16 et le prérendu partiel (PPR) pour des temps de chargement ultra-rapides.",

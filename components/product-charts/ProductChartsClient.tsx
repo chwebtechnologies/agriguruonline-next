@@ -1,5 +1,7 @@
 'use client';
 
+import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
+
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
@@ -136,6 +138,8 @@ interface ChartsClientProps {
   initialMarketedProducts?: any[];
   common?: any;
   isHomePage?: boolean;
+  onFreshInquiry?: (kind: FreshInquiryKind) => void;
+  productInquiryLabel?: string;
 }
 
 export default function ProductChartsClient({ 
@@ -147,7 +151,9 @@ export default function ProductChartsClient({
   initialMarketedProducts = [],
   lang = 'en',
   common = {},
-  isHomePage = false
+  isHomePage = false,
+  onFreshInquiry,
+  productInquiryLabel = 'Inquiry / Offer'
 }: ChartsClientProps) {
   const router = useRouter();
   const [productsData] = useState<Product[]>(initialProducts);
@@ -1787,10 +1793,10 @@ export default function ProductChartsClient({
           {/* Left Action (Inquiry/Offer) */}
           <button 
             type="button"
-            onClick={handleGlobalInquiryClick}
-            className="flex-1 min-w-0 lg:flex-none lg:w-auto inline-flex items-center justify-center gap-1.5 h-[42px] px-3 sm:px-5 bg-card hover:bg-primary hover:border-primary hover:text-white border border-border text-foreground font-bold rounded-xl text-xs sm:text-sm shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer select-none"
+            onClick={onFreshInquiry ? () => onFreshInquiry('product') : handleGlobalInquiryClick}
+            className="flex-1 min-w-0 lg:flex-none lg:w-auto inline-flex items-center justify-center gap-1.5 h-[42px] px-3 sm:px-5 bg-card hover:bg-primary hover:border-primary hover:text-white border border-border text-foreground font-bold rounded-xl text-xs sm:text-sm shadow-sm hover:shadow-md transition-colors cursor-pointer select-none"
           >        
-             <span className="truncate whitespace-nowrap">Inquiry / Offer</span>
+             <span className="truncate whitespace-nowrap">{productInquiryLabel}</span>
              <i className="fa-solid fa-arrow-right text-[10px] sm:text-xs shrink-0 hidden min-[360px]:inline-block"></i>
           </button>
 
@@ -1875,8 +1881,9 @@ export default function ProductChartsClient({
 
           {/* Right Action (Freight Inquiry) - Desktop Only */}
           <button 
-            onClick={() => document.getElementById('freight-section')?.scrollIntoView({ behavior: 'smooth' })}
-            className="hidden lg:inline-flex items-center justify-center h-[42px] px-4 py-2 sm:px-5 sm:py-2.5 bg-card hover:bg-primary hover:border-primary hover:text-white border border-border text-foreground font-bold rounded-xl text-xs sm:text-sm shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all whitespace-nowrap"
+            type="button"
+            onClick={onFreshInquiry ? () => onFreshInquiry('freight') : () => document.getElementById('freight-section')?.scrollIntoView({ behavior: 'smooth' })}
+            className="hidden lg:inline-flex items-center justify-center h-[42px] px-4 py-2 sm:px-5 sm:py-2.5 bg-card hover:bg-primary hover:border-primary hover:text-white border border-border text-foreground font-bold rounded-xl text-xs sm:text-sm shadow-sm hover:shadow-md transition-colors whitespace-nowrap"
           >
             Freight Inquiry <i className="fa-solid fa-arrow-right ml-2 text-[10px] sm:text-xs"></i>
           </button>
