@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { executeRefreshToken } from '@/lib/auth-token';
-import { isJwtExpired, parseJwtPayload } from '@/lib/auth-cookie';
+import { parseJwtPayload, sessionCookieNames } from '@/lib/auth-cookie';
 
 const locales = ['en', 'ar', 'zh', 'fr'];
 const defaultLocale = 'en';
@@ -102,85 +102,39 @@ export async function proxy(request: NextRequest) {
   const rawToken =
     request.cookies.get('auth_token')?.value ||
     request.cookies.get('__Secure-uid')?.value;
-  let token = (rawToken && rawToken !== 'deleted' && rawToken.trim().length > 10) ? rawToken.trim() : null;
-  let isTokenValid = false;
+  const token = rawToken?.trim();
+  const payload = parseJwtPayload(token);
+  const expiresAt = payload?.exp ? payload.exp * 1000 : undefined;
+  const refreshToken =
+    request.cookies.get('refresh_token')?.value ||
+    request.cookies.get('web_refresh_token')?.value;
+  let isTokenValid = Boolean(payload && (expiresAt === undefined || Date.now() < expiresAt));
+  let newAuthToken: string | undefined;
+  let newRefreshToken: string | undefined;
 
-  if (token) {
-    const payload = parseJwtPayload(token);
-    if (payload) {
-      const nowMs = Date.now();
-      const expMs = payload.exp ? payload.exp * 1000 : 0;
-      const isExpired = payload.exp ? nowMs >= expMs : false;
+  let refreshRejected = !refreshToken;
+  if (refreshToken && (!isTokenValid || (expiresAt !== undefined && Date.now() >= expiresAt - 10_000))) {
+    const result = await executeRefreshToken(refreshToken, token);
+    if (result.success && result.access_token) {
+      newAuthToken = result.access_token;
+      newRefreshToken = result.refresh_token || refreshToken;
+      request.headers.set('x-new-auth-token', newAuthToken);
+      request.headers.set('x-auth-token', newAuthToken);
+      request.headers.set('x-new-refresh-token', newRefreshToken);
+      request.cookies.set('auth_token', newAuthToken);
+      request.cookies.set('refresh_token', newRefreshToken);
+      request.cookies.set('web_refresh_token', newRefreshToken);
+    }
+    refreshRejected = result.sessionExpired === true;
+    isTokenValid = Boolean(newAuthToken || (payload && (expiresAt === undefined || Date.now() < expiresAt)));
+  }
 
-      // Default validity: valid if not expired
-      isTokenValid = !isExpired;
-
-      // Proactive refresh if within 10 seconds of expiry or already expired
-      if (payload.exp && nowMs >= expMs - 10 * 1000) {
-        const refreshToken =
-          request.cookies.get('refresh_token')?.value ||
-          request.cookies.get('web_refresh_token')?.value;
-
-        if (refreshToken) {
-          try {
-            // Use centralized executeRefreshToken to share single-flight mutex & 90s grace cache
-            const refreshResult = await executeRefreshToken(refreshToken, token);
-            if (refreshResult.success && refreshResult.access_token) {
-              const newAccess = refreshResult.access_token;
-              const effectiveRefreshToken = refreshResult.refresh_token || refreshToken;
-
-              token = newAccess;
-              isTokenValid = true;
-
-              // Signal downstream Server Components via headers
-              request.headers.set('x-new-auth-token', newAccess);
-              request.headers.set('x-auth-token', newAccess);
-              request.cookies.set('auth_token', newAccess);
-
-              if (effectiveRefreshToken) {
-                request.headers.set('x-new-refresh-token', effectiveRefreshToken);
-                request.cookies.set('refresh_token', effectiveRefreshToken);
-                request.cookies.set('web_refresh_token', effectiveRefreshToken);
-              }
-
-              // Update raw 'cookie' header for Server Components reading cookies()
-              const currentCookies = request.headers.get('cookie') || '';
-              const updatedCookies = currentCookies
-                .split(';')
-                .map((c) => c.trim())
-                .filter(
-                  (c) =>
-                    c &&
-                    !c.startsWith('auth_token=') &&
-                    !c.startsWith('refresh_token=') &&
-                    !c.startsWith('web_refresh_token=')
-                )
-                .join('; ');
-
-              const cookieParts = updatedCookies ? [updatedCookies] : [];
-              cookieParts.push(`auth_token=${newAccess}`);
-              if (effectiveRefreshToken) {
-                cookieParts.push(`refresh_token=${effectiveRefreshToken}`);
-                cookieParts.push(`web_refresh_token=${effectiveRefreshToken}`);
-              }
-
-              request.headers.set('cookie', cookieParts.join('; '));
-            }
-          } catch (err) {
-            console.error('Middleware proactive refresh failed:', err);
-          }
-        }
-
-        // If refresh failed or had a network blip, but token is not yet past expMs, allow it through
-        if (!isTokenValid && nowMs < expMs) {
-          isTokenValid = true;
-        }
-      } else {
-        isTokenValid = true;
-      }
-    } else {
-      // Non-parseable token format, cannot be verified safely
-      isTokenValid = false;
+  // Let Server Actions such as sign-in manage their own cookie deletions.
+  const clearSession = !isServerAction && !isTokenValid && refreshRejected &&
+    sessionCookieNames.some((name) => request.cookies.has(name));
+  if (clearSession) {
+    for (const name of sessionCookieNames) {
+      request.cookies.delete(name);
     }
   }
 
@@ -205,7 +159,11 @@ export async function proxy(request: NextRequest) {
     }
 
     const isSecure = isSecureRequest(request);
-    const newAuthToken = request.headers.get('x-new-auth-token') || request.headers.get('x-auth-token');
+    if (clearSession) {
+      for (const name of sessionCookieNames) {
+        res.cookies.set(name, '', { path: '/', maxAge: 0, secure: isSecure });
+      }
+    }
     if (newAuthToken) {
       res.cookies.set('auth_token', newAuthToken, {
         httpOnly: true,
@@ -215,7 +173,6 @@ export async function proxy(request: NextRequest) {
         maxAge: 7 * 24 * 60 * 60,
       });
     }
-    const newRefreshToken = request.headers.get('x-new-refresh-token');
     if (newRefreshToken) {
       res.cookies.set('refresh_token', newRefreshToken, {
         httpOnly: true,
@@ -247,7 +204,7 @@ export async function proxy(request: NextRequest) {
   const isProtectedRoute = isAlertsRoute || /^\/[a-z]{2}\/(dashboard|profile|my-inquiries|my-offers|become-member|smart-docs)/.test(pathname);
 
   // Server Actions need a Flight response from the handler, even when unauthenticated.
-  if (isProtectedRoute && (!token || !isTokenValid) && !isServerAction) {
+  if (isProtectedRoute && !isTokenValid && !isServerAction) {
     const loginUrl = new URL(`/${locale}/login`, request.url);
     loginUrl.searchParams.set('redirectUrl', isAlertsRoute ? pathname + request.nextUrl.search : pathname);
     const loginRedirect = NextResponse.redirect(loginUrl);
@@ -258,16 +215,16 @@ export async function proxy(request: NextRequest) {
   // Define guest-only routes (redirect if logged in)
   const isGuestRoute = pathname.match(/^\/[a-z]{2}\/(login|register)/);
 
-  if (isGuestRoute && token && isTokenValid && !isServerAction) {
+  if (isGuestRoute && isTokenValid && !isServerAction) {
     const storedPlan = request.cookies.get('selected-plan')?.value;
     if (storedPlan) {
-      return NextResponse.redirect(new URL(`/${locale}/become-member`, request.url));
+      return applyNewCookies(NextResponse.redirect(new URL(`/${locale}/become-member`, request.url)));
     }
     const redirectUrl = request.nextUrl.searchParams.get('redirectUrl');
     if (redirectUrl && redirectUrl.startsWith('/') && !redirectUrl.includes('/login') && !redirectUrl.includes('/register')) {
-      return NextResponse.redirect(new URL(redirectUrl, request.url));
+      return applyNewCookies(NextResponse.redirect(new URL(redirectUrl, request.url)));
     }
-    return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
+    return applyNewCookies(NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url)));
   }
 
   // 3. Locale Redirect Logic

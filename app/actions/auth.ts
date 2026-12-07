@@ -4,7 +4,7 @@ import disposableDomains from "disposable-email-domains";
 import { cookies } from "next/headers";
 import { authService, userService, invalidateUserAuthCache } from "@/lib/api";
 import { getUserApiUrl, sanitizeErrorMessage } from "@/lib/api-utils";
-import { getIsSecureCookie, extractRefreshTokenFromResponse } from "@/lib/auth-cookie";
+import { getIsSecureCookie, extractRefreshTokenFromResponse, sessionCookieNames } from "@/lib/auth-cookie";
 import { executeRefreshToken, getValidAuthToken } from "@/lib/auth-token";
 
 /**
@@ -485,25 +485,25 @@ export async function serverVerifyAppleOtp(email: string, otp: string, transacti
 
 
 async function destroySession() {
-  try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get("auth_token")?.value;
-    if (token) {
-      invalidateUserAuthCache(token);
-    }
-    cookieStore.delete({ name: "auth_token", path: "/" });
-    cookieStore.delete({ name: "refresh_token", path: "/" });
-    cookieStore.delete({ name: "web_refresh_token", path: "/" });
-    cookieStore.delete({ name: "user_info", path: "/" });
-    cookieStore.delete({ name: "__Secure-uid", path: "/" });
-    cookieStore.set("auth_token", "", { path: "/", maxAge: 0 });
-    cookieStore.set("refresh_token", "", { path: "/", maxAge: 0 });
-    cookieStore.set("web_refresh_token", "", { path: "/", maxAge: 0 });
-    cookieStore.set("user_info", "", { path: "/", maxAge: 0 });
-    cookieStore.set("__Secure-uid", "", { path: "/", maxAge: 0 });
-  } catch (cookieErr) {
-    console.warn("[destroySession] Cannot modify cookies during RSC rendering:", cookieErr);
+  const cookieStore = await cookies();
+  const token = cookieStore.get("auth_token")?.value || cookieStore.get("__Secure-uid")?.value;
+  if (token) {
+    invalidateUserAuthCache(token);
   }
+  const secure = await getIsSecureCookie();
+  for (const name of sessionCookieNames) {
+    cookieStore.set(name, "", { path: "/", maxAge: 0, secure });
+  }
+}
+
+export async function clearRejectedSession(rejectedToken: string) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("auth_token")?.value || cookieStore.get("__Secure-uid")?.value;
+  // A newer session may have been established since the profile request.
+  if (token && token !== rejectedToken) return false;
+
+  await destroySession();
+  return true;
 }
 
 export async function logoutUser() {

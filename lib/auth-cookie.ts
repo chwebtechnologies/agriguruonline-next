@@ -1,3 +1,11 @@
+export const sessionCookieNames = [
+  "auth_token",
+  "refresh_token",
+  "web_refresh_token",
+  "user_info",
+  "__Secure-uid",
+] as const;
+
 /**
  * Determines whether a cookie should be set with the Secure attribute.
  * In production over HTTPS, this must be true.

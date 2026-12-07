@@ -154,9 +154,17 @@ function PayPalSubscriptionButtons({
   onCancelCallback: () => void;
   onInitiateCallback?: () => void;
 }) {
-  const [{ isPending: isSDKPending }] = usePayPalScriptReducer();
+  const [{ isResolved, isRejected }] = usePayPalScriptReducer();
 
-  if (isSDKPending || !preCreatedSubscriptionId) {
+  if (isRejected) {
+    return (
+      <p role="alert" className="text-xs text-destructive">
+        PayPal checkout couldn’t load. Refresh the page to try again.
+      </p>
+    );
+  }
+
+  if (!isResolved || !preCreatedSubscriptionId) {
     return (
       <div className="space-y-2 py-1">
         <div className="h-10 sm:h-11 rounded-xl bg-muted/60 animate-pulse flex items-center justify-center gap-2 text-xs text-muted-foreground font-medium border border-border/40">
@@ -215,22 +223,20 @@ export default function ConfirmationModal({
   const [resolvedProfile, setResolvedProfile] = useState<any>(userProfile || null);
   // PayPal pre-fetched subscription ID — loaded automatically on modal open
   const [paypalSubscriptionId, setPaypalSubscriptionId] = useState<string | null>(null);
-  const [paypalLoading, setPaypalLoading] = useState(false);
   const [paypalError, setPaypalError] = useState<string | null>(null);
-  const initializedPlanRef = useRef<string>('');
+  const paypalRequestRef = useRef(0);
 
-  const isSandbox = process.env.NODE_ENV !== 'production';
-  const paypalClientId =
-    process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID ||
-    'AR-gOZUqUgMpOJQ2k88MHJj-cM-URgY6Y3TwYX7M39jzFXFm3IQXboVJ3fUAVMERdfy1Wjm5ZiPYOrlN';
+  const paypalEnvironment = process.env.NEXT_PUBLIC_PAYPAL_ENV === 'sandbox' ? 'sandbox' : 'production';
+  const paypalClientId = process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID?.trim();
 
   const paypalScriptOptions = React.useMemo(
     () => ({
-      clientId: paypalClientId,
+      clientId: paypalClientId || '',
+      environment: paypalEnvironment,
       intent: 'subscription',
       vault: true,
-    }),
-    [paypalClientId]
+    } as const),
+    [paypalClientId, paypalEnvironment]
   );
 
   useScrollLock(isOpen && initiatingGateway !== 'paypal');
@@ -290,22 +296,19 @@ export default function ConfirmationModal({
     : '';
 
   // Function to initialize PayPal subscription ID automatically
-  const initPayPal = async (targetPlanId?: string, targetDuration?: string, targetOrderType?: string) => {
-    const effectivePlanId = targetPlanId || planId;
-    const effectiveDuration = targetDuration || (isYearly ? 'YEARLY' : 'MONTHLY');
-    const effectiveOrderType = targetOrderType || orderType;
+  const initPayPal = async () => {
+    if (!paypalClientId || !planId || isFreeTrial) return;
 
-    if (!effectivePlanId || isFreeTrial) return;
-
-    setPaypalLoading(true);
+    const requestId = ++paypalRequestRef.current;
+    setPaypalSubscriptionId(null);
     setPaypalError(null);
 
     try {
-      const payload: any = {
-        membership_id: effectivePlanId,
-        membership_duration: effectiveDuration as 'MONTHLY' | 'YEARLY',
+      const payload: Parameters<typeof createSubscriptionAction>[0] = {
+        membership_id: planId,
+        membership_duration: isYearly ? 'YEARLY' : 'MONTHLY',
         payment_gateway: 'PayPal',
-        type: effectiveOrderType as 'BECOME_A_MEMBER' | 'MEMBERSHIP_UPGRADE',
+        type: orderType,
         amount: usdAmount,
         usd_amount: usdAmount,
         currency: 'USD',
@@ -315,7 +318,7 @@ export default function ConfirmationModal({
         mobile_no: formattedContact || rawPhone,
         phone: formattedContact || rawPhone,
         country_code: effectiveProfile?.country_code || '',
-        ...(effectiveOrderType === 'BECOME_A_MEMBER'
+        ...(orderType === 'BECOME_A_MEMBER'
           ? {
               user_type:
                 formValues?.user_type ||
@@ -330,20 +333,26 @@ export default function ConfirmationModal({
                   : []),
             }
           : {}),
-        env: isSandbox ? 'sandbox' : 'production',
-        is_sandbox: isSandbox,
+        env: paypalEnvironment,
+        is_sandbox: paypalEnvironment === 'sandbox',
       };
 
       const res = await callCreateSubscription(payload, lang);
+      if (requestId !== paypalRequestRef.current) return;
 
       if (res.success && res.data) {
-        const d = res.data?.data || res.data;
-        const subId =
-          d?.subscription_id || d?.order_id || d?.id ||
-          res.data?.subscription_id || res.data?.order_id || res.data?.id;
+        const { data } = res;
+        const subscriptionId = [
+          data.data?.subscription_id,
+          data.data?.id,
+          data.data?.order_id,
+          data.subscription_id,
+          data.id,
+          data.order_id,
+        ].find((value) => typeof value === 'string' && /^I-[A-Z0-9]+$/.test(value.trim()));
 
-        if (subId) {
-          setPaypalSubscriptionId(subId);
+        if (subscriptionId) {
+          setPaypalSubscriptionId(subscriptionId.trim());
         } else {
           setPaypalError('Unable to generate PayPal subscription ID.');
         }
@@ -351,10 +360,9 @@ export default function ConfirmationModal({
         setPaypalError(res.error || 'Failed to initialize PayPal.');
       }
     } catch (err: any) {
+      if (requestId !== paypalRequestRef.current) return;
       console.error('[ConfirmationModal] PayPal init error:', err);
       setPaypalError(err?.message || 'Failed to connect to PayPal.');
-    } finally {
-      setPaypalLoading(false);
     }
   };
 
@@ -389,22 +397,21 @@ export default function ConfirmationModal({
           }
         });
       }
-
-      // Preload PayPal subscription automatically for paid plans
-      if (orderDetails && !isFreeTrial && planId) {
-        const planKey = `${planId}_${isYearly ? 'YEARLY' : 'MONTHLY'}_${orderType}`;
-        if (initializedPlanRef.current !== planKey || !paypalSubscriptionId) {
-          initializedPlanRef.current = planKey;
-          initPayPal(planId, isYearly ? 'YEARLY' : 'MONTHLY', orderType);
-        }
-      }
-    } else {
-      setPaypalSubscriptionId(null);
-      setPaypalLoading(false);
-      setPaypalError(null);
-      initializedPlanRef.current = '';
     }
-  }, [isOpen, orderDetails, isFreeTrial, planId, isYearly, orderType, lang, isSandbox]);
+  }, [isOpen, lang]);
+
+  useEffect(() => {
+    if (!isOpen || isFreeTrial || !planId) {
+      setPaypalSubscriptionId(null);
+      setPaypalError(null);
+      return;
+    }
+
+    initPayPal();
+    return () => {
+      paypalRequestRef.current += 1;
+    };
+  }, [isOpen, isFreeTrial, planId, isYearly, orderType, lang, usdAmount]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -940,7 +947,11 @@ export default function ConfirmationModal({
 
                   {/* PayPal Buttons Container */}
                   <div className="pt-1">
-                    {paypalError ? (
+                    {!paypalClientId ? (
+                      <p role="alert" className="text-xs text-destructive">
+                        PayPal checkout is currently unavailable.
+                      </p>
+                    ) : paypalError ? (
                       <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-xs text-destructive flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <i className="fa-solid fa-circle-exclamation shrink-0"></i>
@@ -948,7 +959,7 @@ export default function ConfirmationModal({
                         </div>
                         <button
                           type="button"
-                          onClick={() => initPayPal(planId, isYearly ? 'YEARLY' : 'MONTHLY', orderType)}
+                          onClick={initPayPal}
                           className="font-bold underline shrink-0 hover:opacity-80 cursor-pointer"
                         >
                           Retry

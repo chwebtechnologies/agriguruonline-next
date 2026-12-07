@@ -1,25 +1,43 @@
 'use client'
-import { useEffect } from 'react'
-import { logoutUser } from '@/app/actions/auth'
 
-export function ForceLogout({ lang }: { lang: string }) {
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { clearRejectedSession } from '@/app/actions/auth'
+import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry'
+
+export function ForceLogout({ lang, token, loginUrl }: { lang: string; token: string; loginUrl: string }) {
+  const router = useRouter()
+  const attempted = useRef(false)
+  const [failure, setFailure] = useState<'changed' | 'request'>()
+
+  const endSession = useCallback(async () => {
+    try {
+      if (!await clearRejectedSession(token)) {
+        setFailure('changed')
+        return
+      }
+    } catch {
+      setFailure('request')
+      return
+    }
+
+    try {
+      localStorage.removeItem('auth_token')
+      sessionStorage.removeItem('ag_just_logged_in')
+    } catch {
+      // Browser storage can be disabled.
+    }
+
+    router.replace(loginUrl)
+  }, [loginUrl, router, token])
+
   useEffect(() => {
-    const safeLang = /^[a-z]{2}$/.test(lang) ? lang : 'en'
-    
-    // Instantly destroy token locally to prevent authenticated UI flashes
-    document.cookie = 'auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT;'
-    document.cookie = 'user_info=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT;'
-    document.cookie = 'refresh_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT;'
-    document.cookie = '__Secure-uid=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT;'
-    localStorage.removeItem('auth_token')
-    sessionStorage.clear()
+    if (attempted.current) return
+    attempted.current = true
+    void endSession()
+  }, [endSession])
 
-    logoutUser().finally(() => {
-      // Force hardware reload to login to guarantee no caching issues
-      window.location.href = `/${safeLang}/login`
-    })
-  }, [lang])
-  
-  // Return null to avoid rendering a broken loader and ruining the layout
-  return null
+  return failure ? (
+    <ServerTimeoutRetry lang={lang} onRetry={failure === 'request' ? endSession : undefined} />
+  ) : null
 }

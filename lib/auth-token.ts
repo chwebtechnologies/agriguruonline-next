@@ -23,6 +23,7 @@ async function getHeaderStore() {
 
 export interface RefreshResult {
   success: boolean;
+  sessionExpired?: boolean;
   access_token?: string;
   refresh_token?: string;
   message?: string;
@@ -114,7 +115,7 @@ export async function executeRefreshToken(refreshTokenVal?: string, oldAccessTok
     cookieStore?.get('web_refresh_token')?.value;
 
   if (!refreshToken || refreshToken === 'deleted' || refreshToken.trim().length < 10) {
-    return { success: false, message: 'No valid refresh token available' };
+    return { success: false, sessionExpired: true, message: 'No valid refresh token available' };
   }
 
   const cleanRefresh = refreshToken.trim();
@@ -144,6 +145,7 @@ export async function executeRefreshToken(refreshTokenVal?: string, oldAccessTok
       // because backend auth middleware rejects expired bearer tokens before the refresh controller runs.
       const response = await fetch(url, {
         method: 'POST',
+        signal: AbortSignal.timeout(10_000),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -168,9 +170,10 @@ export async function executeRefreshToken(refreshTokenVal?: string, oldAccessTok
         // ignore parse error
       }
 
-      if (!response.ok || (data && data.success === 0)) {
+      if (!response.ok || data?.success === 0 || data?.success === false) {
         return {
           success: false,
+          sessionExpired: response.status === 401 || response.status === 403,
           message: data?.message || 'Refresh token expired or invalid',
         };
       }
@@ -181,10 +184,10 @@ export async function executeRefreshToken(refreshTokenVal?: string, oldAccessTok
         data?.access_token ||
         data?.token;
 
-      if (!newAccessToken) {
+      if (isJwtExpired(newAccessToken, 0)) {
         return {
           success: false,
-          message: 'Invalid response from refresh server: missing access token',
+          message: 'Invalid response from refresh server: missing or expired access token',
         };
       }
 
@@ -321,7 +324,11 @@ export async function getValidAuthToken(passedToken?: string): Promise<string | 
     }
   }
 
-  // 7. Fallback: if passedToken is technically alive right now (0s buffer), use it
+  // If refresh failed in the buffer window, keep accepting a token until it expires.
+  if (cookieToken && !isJwtExpired(cookieToken, 0)) {
+    return cookieToken;
+  }
+
   if (passedToken && passedToken !== 'deleted' && !isJwtExpired(passedToken, 0)) {
     return passedToken;
   }

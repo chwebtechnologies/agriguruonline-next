@@ -11,6 +11,7 @@ import MembershipCard from '@/components/profile/MembershipCard';
 import KycAlertBanner from '@/components/profile/KycAlertBanner';
 import { getCategories } from '@/lib/category';
 import { ForceLogout } from '@/components/auth/ForceLogout';
+import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry';
 import { tradingService } from '@/lib/api/trading.service';
 import { userService } from '@/lib/api/user.service';
 import { getUserProfile } from '@/lib/user-data';
@@ -96,7 +97,7 @@ async function ProfilePageContent({ lang, token }: { lang: string; token: string
   const common = dict.common || { back: 'Back', profile: 'My Profile' };
 
   if (userResult.shouldLogout) {
-    redirect(`/${lang}/login?redirectUrl=/${lang}/profile`);
+    return <ForceLogout key={token} lang={lang} token={token} loginUrl={`/${lang}/login?redirectUrl=/${lang}/profile`} />;
   }
 
   let { userProfile: profileData } = userResult;
@@ -112,9 +113,9 @@ async function ProfilePageContent({ lang, token }: { lang: string; token: string
     } catch (e) {}
   }
 
-  // Strictly require user session for profile page
+  // Keep the session when the profile service is temporarily unavailable.
   if (!profileData || (!profileData.id && !profileData._id && !profileData.customer_id)) {
-    redirect(`/${lang}/login?redirectUrl=/${lang}/profile`);
+    return <ServerTimeoutRetry lang={lang} />;
   }
 
   // Regular users cannot access the trader profile page -> Redirect to membership
