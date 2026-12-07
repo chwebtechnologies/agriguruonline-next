@@ -30,6 +30,22 @@ For the VPS, build from a clean checkout in CI or on a separate Linux builder wi
 
 Start the new release on a separate port with `npm start -- --port 3002` and check `/en` before switching the reverse proxy to it. Keep the previous release available until the new one passes the check.
 
+## Google Analytics 4
+
+Create a GA4 web data stream and set its Measurement ID in `.env` or the deployment build environment.
+
+```dotenv
+NEXT_PUBLIC_GA_MEASUREMENT_ID="G-XXXXXXXXXX"
+```
+
+Restart the development server after changing the value. Set it before running `npm run build` for production. An empty or invalid ID leaves analytics disabled. The web tag uses only the public Measurement ID.
+
+1. Open **Admin → Data streams → your web stream** in GA4. Turn off **Enhanced measurement** for this stream. The app sends its own page views, and this setting prevents duplicate history-based page views and automatic collection of search or form interactions. [Google's page-view setup guide](https://developers.google.com/analytics/devguides/collection/ga4/views)
+2. To report guests and signed-in users side by side, create an event-scoped custom dimension under **Admin → Custom definitions** with event parameter `auth_state`. The values are `guest` and `signed_in`. GA4 also receives the internal account ID as User-ID when one is available in a supported format. [Google's User-ID guide](https://developers.google.com/analytics/devguides/collection/ga4/user-id)
+3. Use Tag Assistant and GA4 DebugView on the deployed site. Start as a guest, allow analytics, navigate between pages, sign in, and sign out. Verify one `page_view` per page navigation, `login` after sign-in, and guest status again after sign-out. Complete a new registration to verify `sign_up`. Use **Analytics preferences** in the footer to decline and verify that tracking stops. [Google's verification guide](https://developers.google.com/analytics/devguides/collection/ga4/troubleshoot)
+
+Analytics requires opt-in. The app omits query strings, fragments, and private route details from page locations. It uses a sanitized page path for page titles and keeps only the origin of external referrers.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

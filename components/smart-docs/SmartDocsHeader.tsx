@@ -221,6 +221,7 @@ export function SmartDocsHeader({
   const handleLogout = async () => {
     try {
       await logoutUser();
+      window.dispatchEvent(new Event('auth-state-change'));
       window.location.href = `/${activeLang}/login`;
     } catch (e) {
       console.error('Logout error:', e);

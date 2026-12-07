@@ -1,5 +1,6 @@
 "use client";
 
+import { trackSuccessfulAuth } from "@/lib/google-analytics";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { serverAppleLogin, createSession } from "@/app/actions/auth";
@@ -118,6 +119,7 @@ export default function AppleLoginButton({ lang, onSuccess }: AppleLoginButtonPr
 
         if (token && resolvedNextStep !== "REQUIRE_REGISTRATION" && resolvedNextStep !== "REQUIRE_EMAIL") {
           await createSession(token, refreshToken, user);
+          trackSuccessfulAuth("login", "apple");
           if (typeof window !== "undefined") {
             try { sessionStorage.setItem("ag_just_logged_in", "1"); } catch (e) {}
             window.dispatchEvent(new Event("auth-state-change"));

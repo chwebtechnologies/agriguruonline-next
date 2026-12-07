@@ -1,5 +1,6 @@
 "use client";
 
+import { trackSuccessfulAuth } from "@/lib/google-analytics";
 import { useState, useRef, useEffect, useTransition } from "react";
 import { toast } from "sonner";
 import { createSession, serverVerifyOtp, serverVerifyAppleOtp, serverSendOtp, serverSendOtpApple } from "@/app/actions/auth";
@@ -135,6 +136,10 @@ export default function OtpStep({ email, onBack, onVerify, lang, dict }: OtpStep
           } catch (e) {
             // Already handled server-side in serverVerifyOtp
           }
+        }
+
+        if (token && nextStep !== "REQUIRE_REGISTRATION") {
+          trackSuccessfulAuth("login", appleTxnId ? "apple" : "email");
         }
 
         toast.success("OTP verified successfully!");

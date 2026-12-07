@@ -1,5 +1,6 @@
 "use client";
 
+import { trackSuccessfulAuth } from "@/lib/google-analytics";
 import { GoogleLogin } from "@react-oauth/google";
 import { useTransition } from "react";
 import { toast } from "sonner";
@@ -39,6 +40,7 @@ export default function GoogleLoginButton({ lang, onSuccess }: GoogleLoginButton
 
         if (token) {
           await createSession(token, refreshToken, user);
+          trackSuccessfulAuth("login", "google");
           if (typeof window !== "undefined") {
             try { sessionStorage.setItem("ag_just_logged_in", "1"); } catch (e) {}
             window.dispatchEvent(new Event("auth-state-change"));

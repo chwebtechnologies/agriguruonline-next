@@ -1,5 +1,6 @@
 "use client";
 
+import { trackSuccessfulAuth } from "@/lib/google-analytics";
 import { useState, useEffect, useTransition } from "react";
 import { isValidPhoneNumber, parsePhoneNumber, type Country } from "react-phone-number-input";
 import "react-phone-number-input/style.css";
@@ -104,6 +105,7 @@ export default function RegisterStep({ email, onComplete, lang, dict }: Register
           localStorage.removeItem("apple_last_name");
         } catch (e) {}
         
+        trackSuccessfulAuth("sign_up", appleTxnId ? "apple" : "email");
         toast.success("Account created successfully!");
         onComplete();
       } catch (err: any) {

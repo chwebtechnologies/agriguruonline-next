@@ -28,6 +28,7 @@ export function ForceLogout({ lang, token, loginUrl }: { lang: string; token: st
       // Browser storage can be disabled.
     }
 
+    window.dispatchEvent(new Event('auth-state-change'))
     router.replace(loginUrl)
   }, [loginUrl, router, token])
 

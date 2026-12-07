@@ -4,6 +4,9 @@ import { getCategories } from '@/lib/category'
 import { tradingService } from '@/lib/api'
 import { SearchProduct } from '@/types/search'
 import { getSafeLanguage } from '@/lib/seo'
+import { Suspense } from 'react'
+import GoogleAnalytics from '@/components/analytics/GoogleAnalytics'
+import { gaMeasurementId, getAnalyticsAccountId } from '@/lib/google-analytics'
 
 
 interface HeaderProps {
@@ -126,30 +129,48 @@ export default async function Header(props?: HeaderProps) {
     // Graceful fallback during static build / prerendering
   }
 
+  const profile = authState?.userProfile
+  const analytics = gaMeasurementId && (
+    <Suspense fallback={null}>
+      <GoogleAnalytics
+        lang={activeLang}
+        userId={authState?.isAuthenticated
+          ? getAnalyticsAccountId(profile?.id || profile?._id || profile?.customer_id)
+          : undefined}
+      />
+    </Suspense>
+  )
+
   if (authState?.isAuthenticated && authState?.token) {
     const HeaderAuth = (await import('./HeaderAuth')).HeaderAuth;
     return (
-      <HeaderAuth
-        token={authState.token as string}
-        dict={dict}
-        activeLang={activeLang}
-        categories={categories}
-        profile={authState.userProfile}
-        alerts={authState.alertsData}
-        notifications={authState.notificationsData}
-        aiPredicts={authState.aiPredictsData}
-        initialSearchProducts={initialSearchProducts}
-      />
+      <>
+        {analytics}
+        <HeaderAuth
+          token={authState.token as string}
+          dict={dict}
+          activeLang={activeLang}
+          categories={categories}
+          profile={profile}
+          alerts={authState.alertsData}
+          notifications={authState.notificationsData}
+          aiPredicts={authState.aiPredictsData}
+          initialSearchProducts={initialSearchProducts}
+        />
+      </>
     );
   }
 
   const HeaderGuest = (await import('./HeaderGuest')).HeaderGuest;
   return (
-    <HeaderGuest
-      dict={dict}
-      activeLang={activeLang}
-      categories={categories}
-      initialSearchProducts={initialSearchProducts}
-    />
+    <>
+      {analytics}
+      <HeaderGuest
+        dict={dict}
+        activeLang={activeLang}
+        categories={categories}
+        initialSearchProducts={initialSearchProducts}
+      />
+    </>
   )
 }
