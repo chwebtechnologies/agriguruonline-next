@@ -17,8 +17,7 @@ export default function LoginRequiredBanner({ redirectUrl, dict = {} }: LoginReq
   // Helper to format the URL into a friendly page name dynamically
   const getFriendlyPageName = (url: string) => {
     try {
-      // Handle both absolute and relative URLs
-      const path = url.startsWith('http') ? new URL(url).pathname : url;
+      const path = url.startsWith('http') ? new URL(url).pathname : url.split(/[?#]/, 1)[0];
       const parts = path.split('/').filter(Boolean);
       
       // If it has a locale (2 chars), skip it

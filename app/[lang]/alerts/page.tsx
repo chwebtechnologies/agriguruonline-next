@@ -1,8 +1,6 @@
 import { Metadata } from 'next';
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { ForceLogout } from '@/components/auth/ForceLogout';
 import { AlertsClient } from './AlertsClient';
 import { getDictionary } from '@/app/[lang]/dictionaries';
 
@@ -20,20 +18,20 @@ export async function generateMetadata(
 
   return getStandardMetadata({
     pageKey: 'alerts_setups',
-    pathname: 'alerts-setups',
+    pathname: 'alerts',
     lang,
     noIndex: true,
   });
 }
 
-export default async function AlertsSetupsPage(props: { params: Promise<{ lang: string }> }) {
+export default async function AlertsPage(props: { params: Promise<{ lang: string }> }) {
   const token = await getValidAuthToken();
   
   const params = await props.params;
   const lang = params.lang || 'en';
 
   if (!token) {
-    redirect(`/${lang}/login?redirectUrl=/${lang}/alerts-setups`);
+    redirect(`/${lang}/login?redirectUrl=/${lang}/alerts`);
   }
 
   const [alertsList, dict] = await Promise.all([

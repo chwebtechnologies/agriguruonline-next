@@ -877,6 +877,7 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                                   const actionText = getActionText(item.type, notificationType);
                                   
                                   const handleNotificationClick = () => {
+                                    setIsNotificationsOpen(false);
                                     const link = item.url || item.meta_data?.redirect_link;
                                     const typeStr = (item.type || '').toUpperCase();
                                     const ntStr = (notificationType || '').toUpperCase();
@@ -893,19 +894,21 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                                       router.push(`/${activeLang}/profile`);
                                     } else if (link) {
                                       try {
-                                        const urlObj = new URL(link);
-                                        if (urlObj.hostname.includes('agriguruonline.cloud') || urlObj.hostname.includes('agriguruonline.com')) {
-                                          let pathname = urlObj.pathname;
-                                          router.push(`/${activeLang}${pathname}${urlObj.search}`);
+                                        const url = new URL(link, window.location.origin);
+                                        if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+                                        if (url.origin === window.location.origin || /(^|\.)agriguruonline\.(com|cloud)$/.test(url.hostname)) {
+                                          const hasLocale = /^\/(en|ar|zh|fr)(\/|$)/.test(url.pathname);
+                                          const pathname = url.pathname.replace(/^(\/(?:(?:en|ar|zh|fr)\/)?)alerts-setups\/?$/, '$1alerts');
+                                          const localizedPath = hasLocale ? pathname : `/${activeLang}${pathname}`;
+                                          router.push(`${localizedPath}${url.search}${url.hash}`);
                                         } else {
-                                          window.location.href = link;
+                                          window.location.href = url.href;
                                         }
-                                      } catch (e) {
-                                        let cleanLink = link.startsWith('/') ? link : '/' + link;
-                                        router.push(`/${activeLang}${cleanLink}`);
+                                      } catch {
+                                        // Ignore malformed notification links.
                                       }
                                     }
-                                    setIsNotificationsOpen(false);
                                   };
                                   
                                   const cleanMessage = message ? message.replace(/<\/?[^>]+(>|$)/g, "").replace(/&nbsp;/g, ' ') : '';

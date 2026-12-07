@@ -25,6 +25,42 @@ try {
   console.warn('[FCM SW] Could not parse location params:', e);
 }
 
+// Register before Firebase so alert clicks can route through the current site.
+self.addEventListener('notificationclick', (event) => {
+  const data = event.notification.data;
+  const firebaseMessage = data?.FCM_MSG;
+  const targetUrl = data?.click_action || data?.url || firebaseMessage?.data?.click_action ||
+    firebaseMessage?.data?.url || firebaseMessage?.fcmOptions?.link || firebaseMessage?.notification?.click_action;
+  if (!targetUrl) return;
+  let alertsUrl;
+  try {
+    const url = new URL(targetUrl, self.location.origin);
+    if ((url.protocol === 'https:' || url.protocol === 'http:') &&
+        (url.origin === self.location.origin || /(^|\.)agriguruonline\.(com|cloud)$/.test(url.hostname)) &&
+        /^\/(?:(?:en|ar|zh|fr)\/)?alerts(?:-setups)?\/?$/.test(url.pathname)) {
+      const pathname = url.pathname.replace(/\/alerts-setups\/?$/, '/alerts');
+      alertsUrl = new URL(pathname + url.search + url.hash, self.location.origin);
+    }
+  } catch {
+    return;
+  }
+
+  if (!alertsUrl) return;
+  event.stopImmediatePropagation();
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const existingTab = windowClients.find((client) => new URL(client.url).origin === alertsUrl.origin);
+    if (existingTab) {
+      const tab = existingTab.url === alertsUrl.href
+        ? existingTab
+        : await existingTab.navigate(alertsUrl.href).catch(() => null);
+      if (tab) return tab.focus();
+    }
+    return self.clients.openWindow(alertsUrl.href);
+  })());
+});
+
 // 1. Initialize Firebase App & Messaging
 let messaging = null;
 try {
@@ -95,7 +131,7 @@ if (messaging) {
       body,
       icon,
       badge: '/logo.png',
-      data: payload.data || payload,
+      data: { ...(payload.data || payload), url: payload.data?.url || payload.fcmOptions?.link },
       tag: payload.messageId || 'fcm-' + Date.now(),
       renotify: true,
       requireInteraction: true,

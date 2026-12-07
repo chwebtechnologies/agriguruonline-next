@@ -9,6 +9,7 @@ export const PRIVATE_SEO_ROUTES = [
   'profile',
   'my-profile',
   'dashboard',
+  'alerts',
   'alerts-setups',
   'ai-predict',
   'my-inquiries',

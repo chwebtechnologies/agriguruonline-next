@@ -235,21 +235,24 @@ export async function proxy(request: NextRequest) {
     return res;
   };
 
-  // Define protected routes (require auth)
-  const isProtectedRoute = pathname.match(/^\/[a-z]{2}\/(dashboard|profile|my-inquiries|my-offers|alerts-setups|become-member|smart-docs)/);
+  // Keep previously shared Alerts Setups links valid, including notification query parameters.
+  if (pathname === '/alerts-setups' || (pathnameHasLocale && pathname === `/${locale}/alerts-setups`)) {
+    const alertsUrl = request.nextUrl.clone();
+    alertsUrl.pathname = pathnameHasLocale ? `/${locale}/alerts` : '/alerts';
+    return applyNewCookies(NextResponse.redirect(alertsUrl, 308));
+  }
 
-  if (isProtectedRoute && (!token || !isTokenValid)) {
-    // CRITICAL: Server Actions MUST NEVER be redirected via HTTP 307.
-    // Next.js client runtime expects RSC Flight data (text/x-component).
-    // An HTTP 307 redirect to an HTML login page triggers "An unexpected response was received from the server."
-    // Let Server Actions proceed to the Server Action handler, which securely verifies auth and returns a typed error.
-    if (isServerAction) {
-      return applyNewCookies(NextResponse.next({ request: { headers: request.headers } }));
-    }
+  const isUnlocalizedAlerts = pathname === '/alerts';
+  const isAlertsRoute = isUnlocalizedAlerts || (pathnameHasLocale && pathname === `/${locale}/alerts`);
+  const isProtectedRoute = isAlertsRoute || /^\/[a-z]{2}\/(dashboard|profile|my-inquiries|my-offers|become-member|smart-docs)/.test(pathname);
 
+  // Server Actions need a Flight response from the handler, even when unauthenticated.
+  if (isProtectedRoute && (!token || !isTokenValid) && !isServerAction) {
     const loginUrl = new URL(`/${locale}/login`, request.url);
-    loginUrl.searchParams.set('redirectUrl', pathname);
-    return NextResponse.redirect(loginUrl);
+    loginUrl.searchParams.set('redirectUrl', isAlertsRoute ? pathname + request.nextUrl.search : pathname);
+    const loginRedirect = NextResponse.redirect(loginUrl);
+    if (isUnlocalizedAlerts) loginRedirect.headers.append('Vary', 'Accept-Language');
+    return applyNewCookies(loginRedirect);
   }
 
   // Define guest-only routes (redirect if logged in)
@@ -269,6 +272,14 @@ export async function proxy(request: NextRequest) {
 
   // 3. Locale Redirect Logic
   if (pathnameHasLocale) return applyNewCookies(NextResponse.next({ request: { headers: request.headers } }));
+
+  if (isUnlocalizedAlerts) {
+    const localizedUrl = request.nextUrl.clone();
+    localizedUrl.pathname = `/${locale}/alerts`;
+    const alertsResponse = NextResponse.rewrite(localizedUrl, { request: { headers: request.headers } });
+    alertsResponse.headers.append('Vary', 'Accept-Language');
+    return applyNewCookies(alertsResponse);
+  }
 
   // Avoid redirecting static files, api endpoints, images, offline fallback, and next internal files
   const isInternalOrStatic =

@@ -122,8 +122,7 @@ export function AppMenu({
       }
     } catch (e) {}
     await logoutUser();
-    const currentLang = typeof window !== 'undefined' ? window.location.pathname.split('/')[1] || 'en' : 'en';
-    window.location.href = `/${currentLang}/`;
+    window.location.href = `/${lang}/`;
   };
 
   // Helper to safely extract user type string
@@ -154,7 +153,7 @@ export function AppMenu({
       { label: dict?.header?.freight_charts || 'Freight Rate', icon: 'fa-solid fa-chart-area', href: `/${lang}/freight-charts`, iconBg: 'bg-amber-500' },
     ],
     [
-      { label: dict?.header?.alerts || 'Alerts Setups', icon: 'fa-solid fa-bell', href: `/${lang}/alerts-setups`, iconBg: 'bg-rose-500' },
+      { label: dict?.header?.alerts || 'Alerts Setups', icon: 'fa-solid fa-bell', href: `/${lang}/alerts`, iconBg: 'bg-rose-500' },
       { label: dict?.header?.ai_predicts || 'AI Predicts', icon: 'fa-solid fa-microchip', href: `/${lang}/ai-predict`, iconBg: 'bg-purple-500' },
     ],
     [

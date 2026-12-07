@@ -391,7 +391,7 @@ export default function DashboardClient({
             <div className="text-sm font-medium text-muted-foreground">
               Triggers configured
             </div>
-            <Link href={`/${lang}/alerts-setups`} className="mt-3 flex items-center text-[13px] font-medium text-orange-600 dark:text-orange-500 hover:opacity-80 transition-colors w-fit relative z-10">
+            <Link href={`/${lang}/alerts`} className="mt-3 flex items-center text-[13px] font-medium text-orange-600 dark:text-orange-500 hover:opacity-80 transition-colors w-fit relative z-10">
               Manage Alerts <i className="fa-solid fa-arrow-right ml-1"></i>
             </Link>
           </div>

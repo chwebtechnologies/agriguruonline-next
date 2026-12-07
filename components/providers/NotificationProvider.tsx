@@ -124,6 +124,10 @@ export const NotificationProvider = ({ children }: { children: React.ReactNode }
               icon: '/logo.png',
               badge: '/logo.png',
               tag: messageId,
+              data: {
+                click_action: payload?.data?.click_action,
+                url: payload?.data?.url || payload?.fcmOptions?.link,
+              },
             });
           }).catch(() => {
             try {
