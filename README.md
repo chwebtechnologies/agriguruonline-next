@@ -18,7 +18,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
-Inter is served from `public/fonts/inter`. The build uses the bundled fonts without contacting Google Fonts.
+Inter is bundled from `app/fonts/inter` and served with the generated Next.js static assets. The build uses the bundled fonts without contacting Google Fonts.
 
 ## Production Build
 
