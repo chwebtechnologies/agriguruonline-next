@@ -134,7 +134,6 @@ export default async function Header(props?: HeaderProps) {
   const analytics = analyticsEnabled && (
     <Suspense fallback={null}>
       <Analytics
-        lang={activeLang}
         userId={authState?.isAuthenticated
           ? (getAnalyticsAccountId(profile?.id) ?? getAnalyticsAccountId(profile?._id) ?? getAnalyticsAccountId(profile?.customer_id))
           : undefined}

@@ -25,7 +25,7 @@ Each event carries the current `auth_state` (`guest` or `signed_in`). Signed-in 
 
 A successful catalog/modal add that redirects to the homepage, or a successful homepage add that scrolls to the section, starts a follow-up window. Once Product Price is actually visible, subsequent homepage watchlist and chart events in the same tab carry `journey_phase=after_add` and the save's `journey_id` for up to 30 minutes from success. A newer eligible save replaces that attribution. Standalone Product Charts adds currently leave users on the standalone page. They produce `destination=current_page` on success.
 
-Analytics is opt-in. App event payloads use fixed action/field names and allowlisted catalog IDs. Search text, contact details, credentials, alert prices, raw API messages and private favorite IDs are excluded. `option_id` can be absent when a catalog identifier uses another format.
+Detailed market and watchlist events require opting into analytics cookies in the footer. App event payloads use fixed action/field names and allowlisted catalog IDs. Search text, contact details, credentials, alert prices, raw API messages and private favorite IDs are excluded. `option_id` can be absent when a catalog identifier uses another format.
 
 ## Set up GA4
 

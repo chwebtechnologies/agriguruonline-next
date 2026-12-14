@@ -1,4 +1,4 @@
-import { gaMeasurementId, readAnalyticsConsent } from '@/lib/analytics-consent'
+import { gaMeasurementId, readAnalyticsConsent, type AnalyticsConsent } from '@/lib/analytics-consent'
 import { getAnalyticsIdentity } from '@/lib/analytics-identity'
 import { trackClarityAuthEvent } from '@/lib/microsoft-clarity'
 import { PRIVATE_SEO_ROUTES } from '@/lib/seo-policy'
@@ -27,6 +27,7 @@ declare global {
 }
 
 let initialized = false
+let analyticsStorage: AnalyticsConsent = 'denied'
 let tagReady = false
 let previousPage = ''
 let previousPathname = ''
@@ -42,6 +43,7 @@ export function stopAnalytics() {
   win[`ga-disable-${gaMeasurementId}`] = true
   if (initialized && !wasDisabled) {
     win.gtag?.('consent', 'update', { analytics_storage: 'denied' })
+    analyticsStorage = 'denied'
     syncAnalyticsIdentity(null)
   }
   previousPage = ''
@@ -81,7 +83,7 @@ export function trackFeatureEvent(
   if (!context) return false
   try {
     // Queue behind the Google tag while it loads, including on fast client navigation.
-    if (!initialized || window[`ga-disable-${gaMeasurementId}`]) trackAnalyticsPage()
+    if (!initialized || analyticsStorage !== 'granted' || window[`ga-disable-${gaMeasurementId}`]) trackAnalyticsPage()
     syncAnalyticsIdentity(context.userId)
     const url = new URL(window.location.origin)
     url.pathname = pathname
@@ -130,15 +132,17 @@ function initialReferrer() {
 }
 
 export function trackAnalyticsPage() {
-  if (!gaMeasurementId || readAnalyticsConsent() !== 'granted') return
+  if (!gaMeasurementId) return
+  const consent = readAnalyticsConsent()
+  if (consent === 'denied') return
+  const storage = consent ?? 'denied'
   const win = window
-  const wasDisabled = win[`ga-disable-${gaMeasurementId}`]
   win[`ga-disable-${gaMeasurementId}`] = false
 
   const url = new URL(window.location.href)
   const pageLocation = safePageLocation(url)
   const pageChanged = previousPathname !== url.pathname
-  const { userId, authState } = getAnalyticsIdentity()
+  const identity = consent === 'granted' ? getAnalyticsIdentity() : null
   const page = {
     page_location: pageLocation,
     page_referrer: previousPage || initialReferrer(),
@@ -158,10 +162,11 @@ export function trackAnalyticsPage() {
       ad_user_data: 'denied',
       ad_personalization: 'denied',
     })
-    win.gtag('consent', 'update', { analytics_storage: 'granted' })
+    if (storage === 'granted') win.gtag('consent', 'update', { analytics_storage: storage })
+    analyticsStorage = storage
     win.gtag('js', new Date())
     win.gtag('set', page)
-    syncAnalyticsIdentity(userId)
+    syncAnalyticsIdentity(identity?.userId ?? null)
     win.gtag('config', gaMeasurementId, {
       send_page_view: false,
       allow_google_signals: false,
@@ -169,13 +174,21 @@ export function trackAnalyticsPage() {
     })
     initialized = true
   } else {
-    if (wasDisabled) win.gtag?.('consent', 'update', { analytics_storage: 'granted' })
-    syncAnalyticsIdentity(userId)
+    if (analyticsStorage !== storage) {
+      if (storage === 'denied') consentEpoch += 1
+      win.gtag?.('consent', 'update', { analytics_storage: storage })
+      analyticsStorage = storage
+    }
+    syncAnalyticsIdentity(identity?.userId ?? null)
     if (pageChanged) win.gtag?.('set', page)
   }
 
   if (pageChanged) {
-    win.gtag?.('event', 'page_view', { ...page, auth_state: authState, send_to: gaMeasurementId })
+    win.gtag?.('event', 'page_view', {
+      ...page,
+      ...(identity && { auth_state: identity.authState }),
+      send_to: gaMeasurementId,
+    })
     previousPathname = url.pathname
     previousPage = pageLocation
   }
@@ -238,7 +251,7 @@ export function trackSuccessfulAuth(event: AuthEvent, method: AuthMethod) {
       pageLocation: safePageLocation(new URL(window.location.href)),
       expiresAt: Date.now() + 60_000,
     }
-    if (initialized && tagReady) {
+    if (initialized && tagReady && analyticsStorage === 'granted') {
       flushAuthEvent()
     } else {
       // Preserve a completed auth event if the app redirects before the tag loads.

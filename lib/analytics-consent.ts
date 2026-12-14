@@ -8,7 +8,6 @@ export const analyticsEnabled = Boolean(gaMeasurementId || clarityProjectId)
 const legacyConsentKey = 'ag_analytics_consent'
 const consentKey = 'ag_analytics_consent_v2'
 const preferenceChanged = 'analytics-preference-change'
-export const openAnalyticsPreferences = 'open-analytics-preferences'
 
 export type AnalyticsConsent = 'granted' | 'denied'
 let inMemoryConsent: AnalyticsConsent | undefined
@@ -29,7 +28,8 @@ export function readAnalyticsConsent(): AnalyticsConsent | null {
     if (legacy === 'denied') return 'denied'
     if (legacy === 'granted' && !clarityProjectId) return 'granted'
   } catch {
-    // Optional analytics stays off when the saved preference cannot be read.
+    // An existing opt-out cannot be checked if storage is inaccessible.
+    return 'denied'
   }
   return null
 }

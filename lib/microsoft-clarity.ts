@@ -25,6 +25,7 @@ interface PendingAuthEvent {
 const authEventKey = 'ag_clarity_auth_event'
 let tag: HTMLScriptElement | undefined
 let revoking = false
+let analyticsStorage: AnalyticsConsent | undefined
 let previousPathname: string | undefined
 let previousIdentity: ReturnType<typeof getAnalyticsIdentity> | undefined
 let pendingAuthEvent: PendingAuthEvent | null = null
@@ -34,13 +35,17 @@ function sendConsent(consent: AnalyticsConsent) {
 }
 
 export function syncClarity() {
-  if (!clarityProjectId || revoking || readAnalyticsConsent() !== 'granted') return
+  if (!clarityProjectId || revoking) return
+  const consent = readAnalyticsConsent()
+  if (consent === 'denied') return
+  const storage = consent ?? 'denied'
 
   if (!tag) {
     const queue: Clarity = (...command) => { queue.q?.push(command) }
     queue.q = []
     window.clarity ??= queue
-    sendConsent('granted')
+    sendConsent(storage)
+    analyticsStorage = storage
 
     const script = document.createElement('script')
     script.async = true
@@ -54,8 +59,16 @@ export function syncClarity() {
     }
     tag = script
     document.head.appendChild(script)
+  } else if (analyticsStorage !== storage) {
+    sendConsent(storage)
+    analyticsStorage = storage
   }
 
+  if (consent !== 'granted') {
+    previousPathname = undefined
+    previousIdentity = undefined
+    return
+  }
   const identity = getAnalyticsIdentity()
   const pathname = window.location.pathname
   if (
