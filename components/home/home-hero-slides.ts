@@ -41,7 +41,7 @@ export const getHomeHeroSlides = (lang: string, dict: HomeDictionary): HomeHeroS
     id: 'membership-1',
     title: dict?.home?.hero_slide3_title || 'Try It Risk-Free for 90 Days',
     subtitle: dict?.home?.hero_slide3_subtitle || 'Exclusive Silver Plan Trial | Completely Free To Access',
-    description: dict?.home?.hero_slide3_desc || 'The Silver Plan trial costs absolutely nothing. No credit card required, no banking details, and no catch. Just sign up today and gain instant access to explore all our powerful premium features, advanced market insights, and exclusive global trade tools for yourself for a full 90 days.',
+    description: dict?.home?.hero_slide3_desc || 'The Silver Plan trial costs absolutely nothing. No credit card or any bank details required, no banking details, and no catch. Just sign up today and gain instant access to explore all our powerful premium features, advanced market insights, and exclusive global trade tools for yourself for a full 90 days.',
     tag: dict?.home?.hero_slide3_tag || 'Membership Plan',
     link: `/${lang}/register`,
     linkText: dict?.home?.hero_slide3_btn || 'Start Free Trial Now',

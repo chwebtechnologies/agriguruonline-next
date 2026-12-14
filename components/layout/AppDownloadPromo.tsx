@@ -1,25 +1,7 @@
 import Image from 'next/image'
-import downloadAppleBadge from '@/public/download-app/download-apple.svg'
-import downloadAndroidBadge from '@/public/download-app/download-android.svg'
-import appStoreQr from '@/public/download-app/app-store-qr.png'
-import googlePlayQr from '@/public/download-app/google-play-qr.png'
+import { appStores } from '@/lib/app-stores'
 
 export const whatsappUrl = 'https://wa.me/918980131000?text=Hey%2C%20I%20want%20to%20connect!'
-
-const stores = [
-  {
-    name: 'App Store',
-    href: 'https://apps.apple.com/in/app/agriguru-online/id6472804536',
-    badge: downloadAppleBadge,
-    qr: appStoreQr,
-  },
-  {
-    name: 'Google Play',
-    href: 'https://play.google.com/store/apps/details?id=com.app.agriguruonline&hl=en_IN',
-    badge: downloadAndroidBadge,
-    qr: googlePlayQr,
-  },
-]
 
 const socials = [
   { name: 'Facebook', icon: 'fa-facebook-f', href: 'https://www.facebook.com/AgriGuruOnline/', color: 'bg-[#0866ff]' },
@@ -77,7 +59,7 @@ export default function AppDownloadPromo({ copy }: { copy: Partial<PromoCopy> })
             className="size-[96px] [clip-path:circle(45.2%)] lg:size-42"
           />
         </div>
-        {stores.map(({ name, href, badge, qr }) => (
+        {Object.values(appStores).map(({ name, href, badge, qr }) => (
           <div key={name} className="flex w-[136px] min-w-0 max-w-full flex-col items-center gap-2 lg:row-start-1 lg:w-36">
             <a
               href={href}

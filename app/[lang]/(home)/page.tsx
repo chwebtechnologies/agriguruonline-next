@@ -498,7 +498,7 @@ export default async function LocalizedHomePage() {
         <div className="w-full pad-for-badges">
           <div className="max-w-7xl mx-auto pt-3 pb-5">
             <HomeSectionScrollHandler />
-            <header className="px-4 pt-2 pb-3 text-center md:sr-only">
+            <header className="sr-only">
               <h1 className="text-xl font-bold">
                 AgriGuru Online - {dict?.home?.hero_title || 'Global B2B Agricultural Trade Platform'}
               </h1>

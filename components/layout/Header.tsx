@@ -5,8 +5,9 @@ import { tradingService } from '@/lib/api'
 import { SearchProduct } from '@/types/search'
 import { getSafeLanguage } from '@/lib/seo'
 import { Suspense } from 'react'
-import GoogleAnalytics from '@/components/analytics/GoogleAnalytics'
-import { gaMeasurementId, getAnalyticsAccountId } from '@/lib/google-analytics'
+import Analytics from '@/components/analytics/Analytics'
+import { analyticsEnabled } from '@/lib/analytics-consent'
+import { getAnalyticsAccountId } from '@/lib/analytics-identity'
 
 
 interface HeaderProps {
@@ -130,12 +131,12 @@ export default async function Header(props?: HeaderProps) {
   }
 
   const profile = authState?.userProfile
-  const analytics = gaMeasurementId && (
+  const analytics = analyticsEnabled && (
     <Suspense fallback={null}>
-      <GoogleAnalytics
+      <Analytics
         lang={activeLang}
         userId={authState?.isAuthenticated
-          ? getAnalyticsAccountId(profile?.id || profile?._id || profile?.customer_id)
+          ? (getAnalyticsAccountId(profile?.id) ?? getAnalyticsAccountId(profile?._id) ?? getAnalyticsAccountId(profile?.customer_id))
           : undefined}
       />
     </Suspense>

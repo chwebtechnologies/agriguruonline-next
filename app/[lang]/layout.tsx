@@ -1,3 +1,5 @@
+import ClarityMaskedMain from '@/components/analytics/ClarityMaskedMain'
+import { clarityProjectId } from '@/lib/analytics-consent'
 import type { Metadata, Viewport } from 'next'
 import Script from 'next/script'
 import { notFound } from 'next/navigation'
@@ -17,6 +19,7 @@ import { getTradingApiUrl, getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import { getSafeLanguage, getSiteUrl, isValidLanguage, SEO_DICTIONARY, getRobotsMetadata } from '@/lib/seo'
 import { NotificationProvider } from '@/components/providers/NotificationProvider'
 import { NotificationPermissionPopup } from '@/components/modals/NotificationPermissionPopup'
+import GuestAppPromo from '@/components/modals/GuestAppPromo'
 import { ThemeProvider } from '@/components/providers/ThemeProvider'
 import OfflineNotification from '@/components/layout/OfflineNotification'
 
@@ -210,12 +213,17 @@ export default async function LocalizedRootLayout(props: {
             <AnnouncementBar />
             <Header dict={dict} activeLang={activeLang} categories={categories} />
 
-            <main className="flex-grow w-full relative">
-              {children}
-            </main>
+            {clarityProjectId ? (
+              <ClarityMaskedMain>{children}</ClarityMaskedMain>
+            ) : (
+              <main className="flex-grow w-full relative">{children}</main>
+            )}
 
             <Footer />
             <ServiceWorkerRegister />
+            <Suspense fallback={null}>
+              <GuestAppPromo lang={activeLang} />
+            </Suspense>
             <div role="region" aria-label="Notifications">
               <Toaster position="top-right" richColors closeButton />
               <NotificationPermissionPopup />

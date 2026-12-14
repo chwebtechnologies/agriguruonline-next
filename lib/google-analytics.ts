@@ -1,15 +1,10 @@
-import { getUserFromClientCookie } from '@/lib/membership-status'
+import { gaMeasurementId, readAnalyticsConsent } from '@/lib/analytics-consent'
+import { getAnalyticsIdentity } from '@/lib/analytics-identity'
+import { trackClarityAuthEvent } from '@/lib/microsoft-clarity'
 import { PRIVATE_SEO_ROUTES } from '@/lib/seo-policy'
 
-const configuredId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID?.trim() ?? ''
-export const gaMeasurementId = /^G-[A-Z0-9]+$/.test(configuredId) ? configuredId : ''
-
-const consentKey = 'ag_analytics_consent'
 const pendingEventKey = 'ag_analytics_auth_event'
-const preferenceChanged = 'analytics-preference-change'
-export const openAnalyticsPreferences = 'open-analytics-preferences'
 
-type Consent = 'granted' | 'denied'
 type AuthEvent = 'login' | 'sign_up'
 type AuthMethod = 'email' | 'google' | 'apple'
 
@@ -31,51 +26,12 @@ declare global {
   }
 }
 
-let inMemoryConsent: Consent | undefined
 let initialized = false
 let tagReady = false
 let previousPage = ''
 let previousPathname = ''
 let previousUserId: string | null = null
-let fallbackAccountId: string | null | undefined
 let pendingAuthEvent: PendingAuthEvent | null = null
-
-export function readAnalyticsConsent(): Consent | null {
-  if (!gaMeasurementId) return null
-  try {
-    const value = window.localStorage.getItem(consentKey)
-    return value === 'granted' || value === 'denied' ? value : inMemoryConsent ?? null
-  } catch {
-    return inMemoryConsent ?? null
-  }
-}
-
-export function subscribeToAnalyticsConsent(callback: () => void) {
-  function onStorage(event: StorageEvent) {
-    if (event.key === consentKey || event.key === null) callback()
-  }
-
-  window.addEventListener(preferenceChanged, callback)
-  window.addEventListener('storage', onStorage)
-  window.addEventListener('pageshow', callback)
-  return () => {
-    window.removeEventListener(preferenceChanged, callback)
-    window.removeEventListener('storage', onStorage)
-    window.removeEventListener('pageshow', callback)
-  }
-}
-
-export function setAnalyticsConsent(value: Consent) {
-  try {
-    window.localStorage.setItem(consentKey, value)
-    inMemoryConsent = undefined
-  } catch {
-    // Remember the choice for this page when storage is unavailable.
-    inMemoryConsent = value
-  }
-  if (value === 'denied') stopAnalytics()
-  window.dispatchEvent(new Event(preferenceChanged))
-}
 
 export function stopAnalytics() {
   if (!gaMeasurementId) return
@@ -93,29 +49,6 @@ export function stopAnalytics() {
     window.sessionStorage.removeItem(pendingEventKey)
   } catch {
     // Browser storage can be disabled.
-  }
-}
-
-export function getAnalyticsAccountId(accountId: unknown) {
-  // Only use internal numeric, UUID, or ObjectId account identifiers.
-  const id = typeof accountId === 'string' || typeof accountId === 'number' ? String(accountId) : ''
-  return /^(?:\d{1,30}|[a-f\d]{24}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(id) ? id : null
-}
-
-export function setAnalyticsSession(userId: string | null | undefined) {
-  fallbackAccountId = getUserFromClientCookie() ? undefined : userId
-  refreshAnalyticsIdentity()
-}
-
-function getAnalyticsIdentity() {
-  const user = getUserFromClientCookie()
-  if (user) {
-    fallbackAccountId = undefined
-    return { userId: getAnalyticsAccountId(user.id || user.customer_id), authState: 'signed_in' }
-  }
-  return {
-    userId: fallbackAccountId ?? null,
-    authState: fallbackAccountId === undefined ? 'guest' : 'signed_in',
   }
 }
 
@@ -255,6 +188,11 @@ export function markAnalyticsTagReady() {
 }
 
 export function trackSuccessfulAuth(event: AuthEvent, method: AuthMethod) {
+  try {
+    trackClarityAuthEvent(event)
+  } catch {
+    // A third-party tag must never delay sign-in or interfere with GA4.
+  }
   if (!gaMeasurementId || readAnalyticsConsent() !== 'granted') return
   try {
     pendingAuthEvent = {

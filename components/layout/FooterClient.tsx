@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { FooterSections, FooterLinkItem } from '@/types/cms'
 import { whatsappUrl } from './AppDownloadPromo'
-import { AnalyticsPreferencesButton } from '@/components/analytics/GoogleAnalytics'
+import { AnalyticsPreferencesButton } from '@/components/analytics/Analytics'
 
 const scrollButtonClassName = 'flex h-9.5 w-9.5 items-center justify-center rounded-full bg-muted border border-border text-foreground hover:text-brand-blue shadow-lg hover:scale-115 active:scale-95 duration-200 transition-all cursor-pointer'
 

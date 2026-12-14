@@ -44,7 +44,17 @@ Restart the development server after changing the value. Set it before running `
 2. To report guests and signed-in users side by side, create an event-scoped custom dimension under **Admin → Custom definitions** with event parameter `auth_state`. The values are `guest` and `signed_in`. GA4 also receives the internal account ID as User-ID when one is available in a supported format. [Google's User-ID guide](https://developers.google.com/analytics/devguides/collection/ga4/user-id)
 3. Use Tag Assistant and GA4 DebugView on the deployed site. Start as a guest, allow analytics, navigate between pages, sign in, and sign out. Verify one `page_view` per page navigation, `login` after sign-in, and guest status again after sign-out. Complete a new registration to verify `sign_up`. Use **Analytics preferences** in the footer to decline and verify that tracking stops. [Google's verification guide](https://developers.google.com/analytics/devguides/collection/ga4/troubleshoot)
 
-Analytics requires opt-in. The app omits query strings, fragments, and private route details from page locations. It uses a sanitized page path for page titles and keeps only the origin of external referrers.
+Google Analytics requires opt-in. The app omits query strings, fragments, and private route details from GA4 page locations. It uses a sanitized page path for page titles and keeps only the origin of external referrers.
+
+## Microsoft Clarity
+
+Set `NEXT_PUBLIC_CLARITY_PROJECT_ID` to the public project ID shown in **Settings → Setup → Install manually** before building. Use a separate Clarity project for staging. [Microsoft Clarity setup](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup)
+
+1. In the Clarity project, enable consent mode and select **Strict** masking under **Settings → Masking**. The site also masks account, login, payment and Smart Docs content in its markup. Clarity captures page URL metadata, so keep personal information and secrets out of URLs. [Consent V2](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-consent-api-v2) · [Masking](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-masking)
+2. Open the deployed site in a fresh browser profile. Verify there are no Clarity or GA4 tag requests before a choice or after declining. Allow analytics and check for the Clarity tag, successful `/collect` requests and no CSP errors. Reopen **Analytics preferences** in the footer and decline to check that collection stops. Repeat with a second open tab to check that the choice syncs.
+3. Allow analytics as a guest, navigate, then sign in and sign out. In Clarity Recordings, use the `auth_state` custom tag, the `login`, `sign_up` and `logout` events, and **Custom user ID** with an internal account ID. Guest visits use Clarity’s anonymous browser ID. A recording that spans sign-in can contain both auth states. [Identify API](https://learn.microsoft.com/en-us/clarity/setup-and-installation/identify-api)
+
+The shared popup is at the bottom right and is available again from the footer. First-time Clarity rollout asks users with an earlier Google-only grant to choose again. A previous decline still applies.
 
 ## Learn More
 
