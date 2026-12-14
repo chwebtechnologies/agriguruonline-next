@@ -3,6 +3,8 @@
 import { useEffect, useState, useRef } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { forceUnlockScroll } from '@/lib/scroll-lock'
+import { SUPPORTED_LANGUAGES } from '@/lib/seo-policy'
+import HomeHeroSkeleton from '@/components/home/HomeHeroSkeleton'
 import { NAVIGATION_START_EVENT } from './FastLink'
 import PageContentSkeleton from './PageContentSkeleton'
 
@@ -21,14 +23,14 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const [isPending, setIsPending] = useState(false)
-  const [skeletonSourceUrl, setSkeletonSourceUrl] = useState<string | null>(null)
+  const [skeleton, setSkeleton] = useState<{ sourceUrl: string; home: boolean } | null>(null)
   const pendingDestination = useRef<string | null>(null)
   const query = searchParams.toString()
   const currentUrl = query ? `${pathname}?${query}` : pathname
   const previousUrl = useRef(currentUrl)
   const timeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const skeletonDelay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const showSkeleton = isPending && skeletonSourceUrl === currentUrl
+  const showSkeleton = isPending && skeleton?.sourceUrl === currentUrl
 
   useEffect(() => {
     if (currentUrl === previousUrl.current) return
@@ -37,7 +39,7 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
     pendingDestination.current = null
     clearTimeout(timeout.current)
     clearTimeout(skeletonDelay.current)
-    setSkeletonSourceUrl(null)
+    setSkeleton(null)
     setIsPending(false)
     forceUnlockScroll()
     if (!window.location.hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
@@ -48,7 +50,7 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
       clearTimeout(timeout.current)
       clearTimeout(skeletonDelay.current)
       pendingDestination.current = null
-      setSkeletonSourceUrl(null)
+      setSkeleton(null)
       setIsPending(false)
     }
 
@@ -58,13 +60,16 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
       setIsPending(true)
       clearTimeout(skeletonDelay.current)
       const sourceUrl = previousUrl.current
-      if (destination.split('?')[0] !== sourceUrl.split('?')[0]) {
+      const destinationPath = destination.split('?')[0]
+      if (destinationPath !== sourceUrl.split('?')[0]) {
         skeletonDelay.current = setTimeout(() => {
           window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
-          setSkeletonSourceUrl(sourceUrl)
+          const normalizedPath = destinationPath.replace(/\/$/, '')
+          const home = !normalizedPath || SUPPORTED_LANGUAGES.some(lang => normalizedPath === `/${lang}`)
+          setSkeleton({ sourceUrl, home })
         }, 150)
       } else {
-        setSkeletonSourceUrl(null)
+        setSkeleton(null)
       }
       timeout.current = setTimeout(reset, 60_000)
     }
@@ -121,7 +126,14 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
     <>
       {showSkeleton && (
         <div data-navigation-skeleton>
-          <PageContentSkeleton />
+          {skeleton?.home ? (
+            <div className="pad-for-badges min-h-[max(32rem,65svh)]">
+              <div className="mx-auto max-w-7xl pb-5 pt-3">
+                <HomeHeroSkeleton />
+                <div aria-hidden="true" className="mx-auto mb-4 mt-5 h-7 w-48 rounded bg-muted motion-safe:animate-pulse" />
+              </div>
+            </div>
+          ) : <PageContentSkeleton />}
         </div>
       )}
       <div

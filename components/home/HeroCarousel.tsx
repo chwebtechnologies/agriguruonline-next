@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from '@/components/ui/FastLink';
+import { homeHeroFrame } from './HomeHeroSkeleton';
 
 import type { HomeHeroSlide } from './home-hero-slides';
 
@@ -22,7 +23,7 @@ export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]
   return (
     <div
       id="homepage-banners"
-      className="relative mb-4 mt-1.5 grid w-full overflow-hidden rounded-2xl border border-border shadow-xs sm:mt-2 md:block md:h-[310px] lg:h-[320px] xl:h-[340px]"
+      className={`${homeHeroFrame} grid md:block`}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >

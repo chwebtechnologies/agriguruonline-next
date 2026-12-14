@@ -504,9 +504,7 @@ export default async function LocalizedHomePage() {
               </h1>
               <p className="mt-1 text-sm text-muted-foreground">{SEO_DICTIONARY.home[activeLang].description}</p>
             </header>
-            <div className="hidden md:block">
-              <HeroCarousel slides={slides} dict={dict} />
-            </div>
+            <HeroCarousel slides={slides} dict={dict} />
             
             <section id="market-watchlist" className="w-full pt-1 md:pt-6 pb-2 scroll-mt-14 md:scroll-mt-24">
               <WatchlistScrollHandler />
