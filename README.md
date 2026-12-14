@@ -46,6 +46,8 @@ Restart the development server after changing the value. Set it before running `
 
 Google Analytics requires opt-in. The app omits query strings, fragments, and private route details from GA4 page locations. It uses a sanitized page path for page titles and keeps only the origin of external referrers.
 
+The [Market Watchlist and Add Product GA4 guide](docs/ga4-market-watchlist.md) covers event parameters, timing, report setup, BigQuery journey analysis and QA scenarios.
+
 ## Microsoft Clarity
 
 Set `NEXT_PUBLIC_CLARITY_PROJECT_ID` to the public project ID shown in **Settings → Setup → Install manually** before building. Use a separate Clarity project for staging. [Microsoft Clarity setup](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup)

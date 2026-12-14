@@ -15,6 +15,7 @@ import {
 } from '@/lib/analytics-consent'
 import { setAnalyticsSession } from '@/lib/analytics-identity'
 import { markAnalyticsTagReady, refreshAnalyticsIdentity, stopAnalytics, trackAnalyticsPage } from '@/lib/google-analytics'
+import { monitorMarketFollowup } from '@/lib/market-analytics'
 import { stopClarity, syncClarity } from '@/lib/microsoft-clarity'
 
 const messages = {
@@ -109,6 +110,7 @@ export default function Analytics({ lang, userId }: { lang: string; userId?: str
   }, [consent, pathname])
 
   useEffect(() => {
+    if (gaMeasurementId) monitorMarketFollowup()
     const openPreferences = () => {
       trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
       setShowPreferences(true)

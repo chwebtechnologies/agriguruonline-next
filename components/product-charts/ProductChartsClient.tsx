@@ -1,5 +1,9 @@
 'use client';
 
+import { trackAddProductGate, useAddProductAnalytics } from '@/components/analytics/useAddProductAnalytics';
+import { useMarketExposure, useMarketOverlay } from '@/components/analytics/useMarketExposure';
+import { catalogId, marketReason, trackMarketAction, type MarketContext } from '@/lib/market-analytics';
+
 import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
@@ -162,6 +166,11 @@ export default function ProductChartsClient({
   const [loadingPorts, setLoadingPorts] = useState<LoadingPortInfo[]>([]);
   const [destinationPorts, setDestinationPorts] = useState<DestinationPortInfo[]>(initialDestinationPorts);
   const userType = initialUserType;
+  const market: MarketContext = {
+    surface: isHomePage ? 'home_watchlist' : 'product_charts', market_tab: 'product_price',
+  };
+  const listRef = useRef<HTMLDivElement>(null);
+  const addFormRef = useRef<HTMLDivElement>(null);
 
   // Loading indicators for dynamic dropdowns
   const [containersLoading, setContainersLoading] = useState(false);
@@ -197,8 +206,11 @@ export default function ProductChartsClient({
   const [actionItemId, setActionItemId] = useState<number | string | null>(null);
   const [actionItem, setActionItem] = useState<FavoriteItem | null>(null);
 
-  const handleOpenMobileAdd = async () => {
+  const addGate = useRef<ReturnType<typeof analytics.begin>>(null);
+
+  const handleOpenMobileAdd = async (entry: 'form_button' | 'market_ticker' = 'form_button', productId?: string) => {
     if (isCheckingLimit) return;
+    addGate.current = analytics.begin(entry, productId, 'modal');
     setIsCheckingLimit(true);
 
     try {
@@ -207,6 +219,8 @@ export default function ProductChartsClient({
       const isPermitted = canCreate === true || canCreate === 1;
 
       if (!isPermitted) {
+        trackAddProductGate(addGate.current, 'shown', limitRes?.isUnauthorized ? 'login_required' :
+          marketReason(limitRes?.response_indication || limitRes?.data?.response_indication));
         if (limitRes?.isUnauthorized) {
           setKycTitle('Watchlist Access');
           setKycMessage(limitRes?.message || 'Track real-time commodity prices, daily trends, and historical charts. Sign up for a free trial or log in to add products to your watchlist.');
@@ -243,6 +257,7 @@ export default function ProductChartsClient({
   };
 
   const handleGlobalInquiryClick = (e: React.MouseEvent) => {
+    trackMarketAction(market, 'inquiry', { action_value: 'general' });
     e.preventDefault();
     if (!userType) {
       router.push(`/${lang}/login`);
@@ -256,6 +271,7 @@ export default function ProductChartsClient({
   };
 
   const handleBuySellClick = async (item: FavoriteItem, e?: React.MouseEvent) => {
+    trackMarketAction(market, 'inquiry', { product_id: catalogId(item.productId) });
     if (e) e.preventDefault();
     if (!userType) {
       router.push(`/${lang}/login`);
@@ -380,6 +396,7 @@ export default function ProductChartsClient({
   };
 
   const handleDisclaimerClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    trackMarketAction(market, 'disclaimer', { action_value: showDisclaimer ? 'close' : 'open' });
     const rect = e.currentTarget.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
     const spaceNeeded = 180;
@@ -394,6 +411,9 @@ export default function ProductChartsClient({
   // Open / Close bottom sheet
 
   const openBottomSheet = (id: number | string, tab: string = 'Overview') => {
+    trackMarketAction(market, 'chart_select', {
+      product_id: catalogId(addedProducts.find((item) => String(item.id) === String(id))?.productId),
+    });
     setSelectedInitialTab(tab);
     setActiveBottomSheetId(id);
     setIsInitialFullScreen(false);
@@ -401,6 +421,9 @@ export default function ProductChartsClient({
 
   const handleOptionSelect = async (optionKey: 'inquiry' | 'alert' | 'predict' | 'chart') => {
     if (!selectedOptionsItem) return;
+    if (optionKey !== 'chart') {
+      trackMarketAction(market, optionKey, { product_id: catalogId(selectedOptionsItem.productId), action_value: 'card_menu' });
+    }
     const item = selectedOptionsItem;
 
     if (optionKey === 'inquiry') {
@@ -1003,6 +1026,24 @@ export default function ProductChartsClient({
     (!isPodRequired || selectedPOD)
   );
 
+  const analytics = useAddProductAnalytics(market.surface, showMobileAddForm ? 'modal' : 'inline', {
+    category: selectedCategory, country: selectedCountry, product: selectedProduct,
+    ship_by: selectedShipBy, incoterm: selectedTerm, loading_port: selectedPOL, destination_port: selectedPOD,
+  }, isAddProductEnabled, isPodRequired, showMobileAddForm);
+  const closeAddForm = () => {
+    analytics.close();
+    setShowMobileAddForm(false);
+  };
+  useMarketOverlay(showMobileAddForm || isKYCModalOpen || isInquiryModalOpen ||
+    Boolean(selectedOptionsItem || deleteConfirmId || actionIndication?.isOpen));
+  useMarketExposure(listRef, {
+    surface: market.surface, tab: market.market_tab, kind: 'chart_list', covered: isHomePage,
+  });
+  useMarketExposure(addFormRef, {
+    surface: market.surface, tab: market.market_tab, kind: 'add_product_form', ignoreOverlay: true,
+    covered: !showMobileAddForm || Boolean(actionIndication?.isOpen), journeyId: analytics.getJourneyId,
+  });
+
   // Auto-scroll to the note element of the mobile form when all required fields are selected
   // so the user can see the packing details and product price note smoothly.
   useEffect(() => {
@@ -1023,6 +1064,12 @@ export default function ProductChartsClient({
     const prod = (productsData || []).find(p => p.id === selectedProduct);
     if (!prod) return;
 
+    const journey = analytics.submit({
+      category: selectedCategory || prod.category?.id || '',
+      country: selectedCountry || prod.country?.id || '',
+      product: selectedProduct, ship_by: selectedShipBy, incoterm: selectedTerm,
+      loading_port: selectedPOL, destination_port: selectedPOD,
+    });
     setIsAdding(true);
     
     try {
@@ -1042,6 +1089,7 @@ export default function ProductChartsClient({
       const result = await addFavoriteProductAction(payload, lang);
 
       if (result.success) {
+        analytics.result(journey, 'success', undefined, isHomePage);
         const shipByObj = (shippingContainers || []).find(s => s.id === selectedShipBy);
         const termObj = (shippingTerms || []).find(t => t.id === selectedTerm);
         const polObj = (loadingPorts || []).find(p => p.id === selectedPOL);
@@ -1111,6 +1159,7 @@ export default function ProductChartsClient({
           }, 100);
         }
       } else {
+        analytics.result(journey, 'failure', marketReason(result.response_indication, result.error));
         console.error('Failed to add product:', result.error);
         if (result.response_indication) {
           setActionIndication({ 
@@ -1123,6 +1172,7 @@ export default function ProductChartsClient({
         }
       }
     } catch (error) {
+      analytics.result(journey, 'failure', 'request_failed');
       console.error('Error adding product:', error);
       toast.error("An error occurred while adding the product");
     } finally {
@@ -1131,6 +1181,9 @@ export default function ProductChartsClient({
   };
 
   const confirmDelete = (id: number | string) => {
+    trackMarketAction(market, 'remove_prompt', {
+      product_id: catalogId(addedProducts.find((item) => String(item.id) === String(id))?.productId),
+    });
     setDeleteConfirmId(id);
   };
 
@@ -1152,11 +1205,13 @@ export default function ProductChartsClient({
     }
 
     const previousProducts = [...addedProducts];
+    const product_id = catalogId(previousProducts.find((item) => String(item.id) === String(id))?.productId);
     // Optimistic removal
     setAddedProducts(prev => prev.filter((p) => p.id !== id));
 
     try {
       const res = await deleteFavoriteProductAction(id, lang);
+      trackMarketAction(market, 'remove', { product_id, outcome: res.success ? 'success' : 'failure' });
       if (res.success) {
         toast.success("Product deleted successfully!");
 
@@ -1247,7 +1302,7 @@ export default function ProductChartsClient({
 
   return (
     <>
-      <div className="w-full overflow-visible">
+      <div ref={listRef} className="w-full overflow-visible">
       <style>{`
         @keyframes marqueeProductCharts {
           0% { transform: translate3d(0, 0, 0); }
@@ -1281,10 +1336,13 @@ export default function ProductChartsClient({
                     <button 
                       type="button"
                       onClick={() => {
-                        handleProductSelect(p.id);
-                        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-                          handleOpenMobileAdd();
+                        if (window.innerWidth < 1024) {
+                          handleOpenMobileAdd('market_ticker', p.id);
+                        } else {
+                          analytics.begin('market_ticker', p.id);
+                          analytics.field('product', p.id);
                         }
+                        handleProductSelect(p.id);
                       }}
                       aria-label={`Add ${p.name} to chart`}
                       className="ml-4 px-2.5 py-1 bg-brand-blue hover:bg-brand-blue-hover text-white text-[11px] font-semibold rounded cursor-pointer shadow-sm"
@@ -1307,7 +1365,7 @@ export default function ProductChartsClient({
             <SearchableSelect 
               id="desktop-category-select"
               value={selectedCategory}
-              onChange={handleCategorySelect}
+              onChange={(value) => { analytics.field('category', value); handleCategorySelect(value); }}
               options={categories}
               placeholder={common.category || "Category"}
               disabled={false}
@@ -1320,7 +1378,7 @@ export default function ProductChartsClient({
             <SearchableSelect 
               id="desktop-country-select"
               value={selectedCountry}
-              onChange={handleCountrySelect}
+              onChange={(value) => { analytics.field('country', value); handleCountrySelect(value); }}
               options={countries}
               placeholder={common.country || "Country"}
               disabled={countries.length === 0}
@@ -1333,7 +1391,7 @@ export default function ProductChartsClient({
             <SearchableSelect 
               id="desktop-product-select"
               value={selectedProduct}
-              onChange={handleProductSelect}
+              onChange={(value) => { analytics.field('product', value); handleProductSelect(value); }}
               options={filteredProducts}
               placeholder={common.product_name || "Product Name"}
               disabled={filteredProducts.length === 0}
@@ -1346,7 +1404,7 @@ export default function ProductChartsClient({
             <SearchableSelect 
               id="desktop-shipby-select"
               value={selectedShipBy}
-              onChange={handleShipBySelect}
+              onChange={(value) => { analytics.field('ship_by', value); handleShipBySelect(value); }}
               options={shippingContainers}
               placeholder={!selectedProduct ? "Ship by" : containersLoading ? "Loading..." : shippingContainers.length === 0 ? "No containers" : "Ship by"}
               disabled={!selectedProduct || containersLoading || shippingContainers.length === 0}
@@ -1359,7 +1417,7 @@ export default function ProductChartsClient({
             <SearchableSelect 
               id="desktop-term-select"
               value={selectedTerm}
-              onChange={handleTermSelect}
+              onChange={(value) => { analytics.field('incoterm', value); handleTermSelect(value); }}
               options={shippingTerms}
               placeholder={common.term || "Term"}
               disabled={!selectedProduct || !selectedShipBy || shippingTerms.length === 0}
@@ -1372,7 +1430,7 @@ export default function ProductChartsClient({
             <SearchableSelect 
               id="desktop-pol-select"
               value={selectedPOL}
-              onChange={handlePOLSelect}
+              onChange={(value) => { analytics.field('loading_port', value); handlePOLSelect(value); }}
               options={loadingPorts}
               placeholder={!selectedTerm ? "POL" : polLoading ? "Loading..." : loadingPorts.length === 0 ? "No POL" : "POL"}
               disabled={!selectedTerm || polLoading || loadingPorts.length === 0}
@@ -1385,7 +1443,7 @@ export default function ProductChartsClient({
             <SearchableSelect 
               id="desktop-pod-select"
               value={isPodRequired ? selectedPOD : ''}
-              onChange={handlePODSelect}
+              onChange={(value) => { analytics.field('destination_port', value); handlePODSelect(value); }}
               options={destinationPorts}
               placeholder={!isPodRequired ? "POD" : !selectedPOL ? "POD" : podLoading ? "Loading..." : destinationPorts.length === 0 ? "No POD" : "POD"}
               disabled={!isPodRequired || !selectedPOL || podLoading || destinationPorts.length === 0}
@@ -1427,7 +1485,7 @@ export default function ProductChartsClient({
             <>
               {/* Mobile/Tablet Compact Card Empty State */}
               <ChartMobileEmptyCard
-                onClick={handleOpenMobileAdd}
+                onClick={() => handleOpenMobileAdd()}
                 icon="fa-solid fa-chart-area"
                 badgeLabel="Watchlist"
                 countLabel="0 Products"
@@ -1634,6 +1692,7 @@ export default function ProductChartsClient({
                     title={!isAddProductEnabled ? "Please complete all steps to unlock" : ""}
                     onClick={() => {
                       if (isAddProductEnabled) handleAddProduct();
+                      else trackMarketAction(market, 'add_submit', { action_value: 'incomplete_form', outcome: 'blocked' });
                     }}
                     className={`group h-[74px] rounded-xl p-1 flex items-center justify-center border select-none w-full min-w-0 overflow-hidden transition-all ${
                       !isAddProductEnabled
@@ -1718,10 +1777,14 @@ export default function ProductChartsClient({
                           if (item.chartStatus) {
                             openBottomSheet(item.id, 'Overview');
                           } else {
+                            trackMarketAction(market, 'card_options', { product_id: catalogId(item.productId) });
                             setSelectedOptionsItem(item);
                           }
                         }}
-                        onOptionsClick={() => setSelectedOptionsItem(item)}
+                        onOptionsClick={() => {
+                          trackMarketAction(market, 'card_options', { product_id: catalogId(item.productId) });
+                          setSelectedOptionsItem(item);
+                        }}
                         row3Left={`POL: ${item.pol}`}
                         row3Middle={`(${item.shipBy} - PMT)`}
                         changeValue={item.change}
@@ -1805,7 +1868,7 @@ export default function ProductChartsClient({
             {/* Desktop Add Product Button - Left of Exclamation if View All is on Right */}
             <button 
               type="button"
-              onClick={handleOpenMobileAdd}
+              onClick={() => handleOpenMobileAdd()}
               disabled={isCheckingLimit}
               className="hidden lg:inline-flex items-center justify-center h-[42px] px-4 py-2 sm:px-5 sm:py-2.5 bg-brand-green hover:bg-brand-green-hover text-white font-bold rounded-xl text-xs sm:text-sm shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all whitespace-nowrap cursor-pointer active:scale-[0.98] disabled:opacity-70 disabled:pointer-events-none"
             >
@@ -1838,6 +1901,7 @@ export default function ProductChartsClient({
                 onPointerEnter={() => { try { router.prefetch(`/${lang}/product-charts`); } catch {} }}
                 onTouchStart={() => { try { router.prefetch(`/${lang}/product-charts`); } catch {} }}
                 onClick={() => {
+                  trackMarketAction(market, 'view_all');
                   setLastHomeSection('market-watchlist');
                   router.push(`/${lang}/product-charts`);
                 }}
@@ -1871,7 +1935,7 @@ export default function ProductChartsClient({
           {/* Right Action (Add Product) - Mobile Only */}
           <div className="flex-1 min-w-0 lg:hidden">
             <ChartAddButton
-              onClick={handleOpenMobileAdd}
+              onClick={() => handleOpenMobileAdd()}
               loading={isCheckingLimit}
               label="Add Product"
               variant="mobile-sticky"
@@ -1927,7 +1991,8 @@ export default function ProductChartsClient({
         if (!activeItem) return null;
         return (
           <ChartBottomSheetContainer 
-            activeItem={activeItem} 
+            activeItem={activeItem}
+            analyticsMarket={market}
             onClose={closeBottomSheet} 
             userType={userType} 
             defaultFullScreen={isInitialFullScreen}
@@ -1988,10 +2053,10 @@ export default function ProductChartsClient({
 
       {/* Responsive Add Product Form Modal */}
       {showMobileAddForm && (
-        <div 
+        <div ref={addFormRef}
           className="fixed inset-0 z-[700] flex flex-col lg:items-center lg:justify-center bg-background lg:bg-black/60 lg:backdrop-blur-xs p-0 lg:p-4 overscroll-contain"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setShowMobileAddForm(false);
+            if (e.target === e.currentTarget) closeAddForm();
           }}
         >
           <div className="bg-background lg:bg-card w-full h-full lg:h-auto lg:max-h-[90vh] lg:max-w-[500px] lg:rounded-2xl lg:shadow-2xl lg:border lg:border-border flex flex-col my-0 lg:my-auto animate-in slide-in-from-bottom-2 lg:slide-in-from-bottom-0 lg:zoom-in-95 duration-200 overflow-hidden">
@@ -2000,7 +2065,7 @@ export default function ProductChartsClient({
               {/* Mobile back button */}
               <button 
                 type="button"
-                onClick={() => setShowMobileAddForm(false)}
+                onClick={() => closeAddForm()}
                 className="lg:hidden w-8 h-8 rounded-full bg-card border border-border text-foreground flex items-center justify-center transition-transform hover:bg-muted active:scale-95 shadow-xs cursor-pointer"
                 aria-label="Back"
               >
@@ -2022,7 +2087,7 @@ export default function ProductChartsClient({
               <button 
                 type="button"
                 onClick={() => {
-                  setShowMobileAddForm(false);
+                  closeAddForm();
                   openHeaderSearch();
                 }}
                 className="lg:hidden w-8 h-8 rounded-full bg-card border border-border text-foreground flex items-center justify-center transition-transform hover:bg-muted active:scale-95 shadow-xs cursor-pointer"
@@ -2034,7 +2099,7 @@ export default function ProductChartsClient({
               {/* Desktop Close Button */}
               <button 
                 type="button"
-                onClick={() => setShowMobileAddForm(false)}
+                onClick={() => closeAddForm()}
                 className="hidden lg:flex w-8 h-8 rounded-full bg-muted hover:bg-muted-foreground/20 text-foreground items-center justify-center transition-colors cursor-pointer"
                 aria-label="Close"
               >
@@ -2052,7 +2117,7 @@ export default function ProductChartsClient({
                   <div className="mobile-add-select">
                     <SearchableSelect 
                       id="select-category"
-                      value={selectedCategory} onChange={handleCategorySelect} options={categories}
+                      value={selectedCategory} onChange={(value) => { analytics.field('category', value); handleCategorySelect(value); }} options={categories}
                       placeholder={common.select_category || "Select Category"} disabled={false} loading={false}
                       variant="mobile"
                     />
@@ -2065,7 +2130,7 @@ export default function ProductChartsClient({
                   <div className="mobile-add-select">
                     <SearchableSelect 
                       id="select-country"
-                      value={selectedCountry} onChange={handleCountrySelect} options={countries}
+                      value={selectedCountry} onChange={(value) => { analytics.field('country', value); handleCountrySelect(value); }} options={countries}
                       placeholder={common.select_country || "Select Country"} disabled={countries.length === 0} loading={false}
                       variant="mobile"
                     />
@@ -2078,7 +2143,7 @@ export default function ProductChartsClient({
                   <div className="mobile-add-select">
                     <SearchableSelect 
                       id="select-product"
-                      value={selectedProduct} onChange={handleProductSelect} options={filteredProducts}
+                      value={selectedProduct} onChange={(value) => { analytics.field('product', value); handleProductSelect(value); }} options={filteredProducts}
                       placeholder={common.select_product || "Select Product"} disabled={filteredProducts.length === 0} loading={false}
                       variant="mobile"
                     />
@@ -2091,7 +2156,7 @@ export default function ProductChartsClient({
                   <div className="mobile-add-select">
                     <SearchableSelect 
                       id="select-shipby"
-                      value={selectedShipBy} onChange={handleShipBySelect} options={shippingContainers}
+                      value={selectedShipBy} onChange={(value) => { analytics.field('ship_by', value); handleShipBySelect(value); }} options={shippingContainers}
                       placeholder={!selectedProduct ? "Select Ship By" : containersLoading ? "Loading..." : shippingContainers.length === 0 ? "No containers" : "Select Ship By"}
                       disabled={!selectedProduct || containersLoading || shippingContainers.length === 0} loading={containersLoading}
                       variant="mobile"
@@ -2105,7 +2170,7 @@ export default function ProductChartsClient({
                   <div className="mobile-add-select">
                     <SearchableSelect 
                       id="select-term"
-                      value={selectedTerm} onChange={handleTermSelect} options={shippingTerms}
+                      value={selectedTerm} onChange={(value) => { analytics.field('incoterm', value); handleTermSelect(value); }} options={shippingTerms}
                       placeholder={common.select_incoterm || "Select Incoterm"} disabled={!selectedProduct || !selectedShipBy || shippingTerms.length === 0} loading={false}
                       menuPosition="top"
                       variant="mobile"
@@ -2119,7 +2184,7 @@ export default function ProductChartsClient({
                   <div className="mobile-add-select">
                     <SearchableSelect 
                       id="select-port"
-                      value={selectedPOL} onChange={handlePOLSelect} options={loadingPorts}
+                      value={selectedPOL} onChange={(value) => { analytics.field('loading_port', value); handlePOLSelect(value); }} options={loadingPorts}
                       placeholder={!selectedTerm ? "Select Port" : polLoading ? "Loading..." : loadingPorts.length === 0 ? "No Port" : "Select Port"}
                       disabled={!selectedTerm || polLoading || loadingPorts.length === 0} loading={polLoading}
                       menuPosition="top"
@@ -2134,7 +2199,7 @@ export default function ProductChartsClient({
                   <div className="mobile-add-select">
                     <SearchableSelect 
                       id="select-pod"
-                      value={isPodRequired ? selectedPOD : ''} onChange={handlePODSelect} options={destinationPorts}
+                      value={isPodRequired ? selectedPOD : ''} onChange={(value) => { analytics.field('destination_port', value); handlePODSelect(value); }} options={destinationPorts}
                       placeholder={!isPodRequired ? "Select Destination Port (N/A)" : !selectedPOL ? "Select Destination Port" : podLoading ? "Loading..." : destinationPorts.length === 0 ? "No Destination Port" : "Select Destination Port"}
                       disabled={!isPodRequired || !selectedPOL || podLoading || destinationPorts.length === 0} loading={podLoading}
                       menuPosition="top"
@@ -2173,7 +2238,7 @@ export default function ProductChartsClient({
                   onClick={async () => {
                     await handleAddProduct();
                     if (isAddProductEnabled) {
-                      setShowMobileAddForm(false);
+                      closeAddForm();
                     }
                   }}
                   disabled={!isAddProductEnabled}
@@ -2211,6 +2276,9 @@ export default function ProductChartsClient({
         onClose={() => setIsInquiryModalOpen(false)}
         item={actionItem}
         lang={lang}
+        onSuccess={() => trackMarketAction(market, 'inquiry_result', {
+          outcome: 'success', action_value: inquiryAction, product_id: catalogId(actionItem?.productId),
+        })}
         actionType={inquiryAction}
         packingTypes={inquiryData?.product?.packing_types || actionItem?.packingTypes || []}
         containers={inquiryData?.product?.containers || []}
@@ -2219,9 +2287,14 @@ export default function ProductChartsClient({
 
       <ActionIndicationModal
         isOpen={isKYCModalOpen}
-        onClose={() => setIsKYCModalOpen(false)}
+        onClose={() => {
+          trackAddProductGate(addGate.current, 'closed');
+          addGate.current = null;
+          setIsKYCModalOpen(false);
+        }}
         onConfirm={() => {
           setIsKYCModalOpen(false);
+          trackAddProductGate(addGate.current, 'continue');
           router.push(kycRedirectUrl);
         }}
         title={kycTitle}
@@ -2231,6 +2304,7 @@ export default function ProductChartsClient({
         secondaryActionText={kycSecondaryText}
         onSecondaryAction={kycSecondaryText ? () => {
           setIsKYCModalOpen(false);
+          trackAddProductGate(addGate.current, 'login');
           router.push(kycSecondaryUrl || `/${lang}/login`);
         } : undefined}
       />

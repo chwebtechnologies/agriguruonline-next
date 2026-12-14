@@ -41,9 +41,10 @@ interface FreshInquiryModalProps {
   lang: string;
   isSeller: boolean;
   onClose: () => void;
+  onSubmitResult?: (outcome: 'success' | 'failure' | 'blocked') => void;
 }
 
-export function FreshInquiryModal({ kind, lang, isSeller, onClose }: FreshInquiryModalProps) {
+export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResult }: FreshInquiryModalProps) {
   const router = useRouter();
   const [options, setOptions] = useState<Awaited<ReturnType<typeof loadFreshInquiry>> | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -178,15 +179,18 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose }: FreshInquir
         comment: read('comment'),
       }, lang);
       if (result.success) {
+        onSubmitResult?.('success');
         toast.success(result.message);
         onClose();
         const page = result.isSeller ? 'my-offers' : 'my-inquiries';
         router.push(`/${lang}/${page}?tab=${kind}`);
       } else {
+        onSubmitResult?.(result.status === 'login' ? 'blocked' : 'failure');
         setError(result.message);
         if (result.status === 'login') router.push(`/${lang}/login`);
       }
     } catch {
+      onSubmitResult?.('failure');
       setError(`Could not submit your ${action}. Please try again.`);
     } finally {
       submittingRef.current = false;

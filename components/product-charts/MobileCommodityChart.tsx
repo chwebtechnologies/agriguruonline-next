@@ -1,5 +1,7 @@
 'use client';
 
+import { useMarketExposure } from '@/components/analytics/useMarketExposure';
+import { catalogId, trackMarketAction, type MarketContext } from '@/lib/market-analytics';
 import React, { useState, useEffect, useLayoutEffect, useMemo, memo, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -270,8 +272,19 @@ export const normalizeStr = (str?: string | null): string => {
     .trim();
 };
 
+const chartSections: Record<string, string> = {
+  Overview: 'overview',
+  'Alert Setups': 'alert_setups',
+  'AI Predict': 'ai_predict',
+  Historical: 'historical',
+  Specifications: 'specifications',
+};
+
 export default function MobileCommodityChart({
   item,
+  analyticsMarket,
+  analyticsMode,
+  analyticsProductId,
   isFullScreen = false,
   onClose,
   userType,
@@ -288,6 +301,9 @@ export default function MobileCommodityChart({
   initialApiDetails,
 }: {
   item: CommodityItemData;
+  analyticsMarket?: MarketContext;
+  analyticsMode?: 'overlay' | 'page';
+  analyticsProductId?: string;
   isFullScreen?: boolean;
   onClose?: () => void;
   userType?: string | null;
@@ -356,8 +372,65 @@ export default function MobileCommodityChart({
     return false;
   }, [item.category, item.pol, item.pod, item.productId, item.product]);
 
+  const chartRef = useRef<HTMLDivElement>(null);
+  const chartSection = chartSections[activeTab] ?? 'overview';
+  const publicProductId = catalogId(analyticsProductId ?? item.productId);
+  useMarketExposure(chartRef, {
+    surface: analyticsMarket?.surface ?? 'product_detail',
+    tab: analyticsMarket?.market_tab ?? 'product_price',
+    kind: 'chart_detail',
+    chartSection, chartMode: analyticsMode, productId: publicProductId,
+    covered: !analyticsMarket || isInquiryModalOpen || isKYCModalOpen || showSpecsModal,
+    ignoreOverlay: analyticsMode === 'overlay',
+  });
+
+  const chartAction = useCallback((
+    action: Parameters<typeof trackMarketAction>[1],
+    actionValue?: string,
+    outcome?: 'success' | 'failure' | 'blocked',
+  ) => {
+    if (analyticsMarket) trackMarketAction(analyticsMarket, action, {
+      chart_section: chartSection, chart_mode: analyticsMode, product_id: publicProductId,
+      action_value: actionValue, outcome,
+    });
+  }, [analyticsMarket, chartSection, analyticsMode, publicProductId]);
+
+  function selectChartTab(tab: string) {
+    if (tab !== activeTab) chartAction('chart_tab', chartSections[tab]);
+    setActiveTab(tab);
+  }
+
+  function openSpecifications() {
+    chartAction('specifications', 'open');
+    setShowSpecsModal(true);
+  }
+
+  function selectHistoryFilter(filter: typeof historicalFilter) {
+    if (filter !== historicalFilter) chartAction('history_filter', filter);
+    setHistoricalFilter(filter);
+  }
+
+  const brushAnalyticsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => {
+    clearTimeout(searchTimer.current);
+    clearTimeout(brushAnalyticsTimer.current);
+  }, []);
+
+  function changeHistorySearch(value: string) {
+    clearTimeout(searchTimer.current);
+    setHistoricalSearch(value);
+    if (!value.trim()) {
+      if (historicalSearch.trim()) chartAction('history_clear');
+      return;
+    }
+    // A settled search is counted once. The user's search text is never passed to GA.
+    searchTimer.current = setTimeout(() => chartAction('history_search'), 500);
+  }
+
   const handleBuySellClick = async (e: React.MouseEvent) => {
     e.preventDefault();
+    chartAction('inquiry', isFreight ? 'freight' : userType === 'seller' ? 'sell' : 'buy');
     if (!userType) {
       router.push(`/${lang}/login`);
       return;
@@ -635,6 +708,7 @@ export default function MobileCommodityChart({
 
   const handleAIPredictClick = async () => {
     if (isAnalysing || abortControllerRef.current) return;
+    chartAction('predict', 'request');
 
     const controller = new AbortController();
     const { signal } = controller;
@@ -650,6 +724,7 @@ export default function MobileCommodityChart({
       const isPermitted = canCreate === true || canCreate === 1;
 
       if (!isPermitted) {
+        chartAction('predict', limitRes?.isUnauthorized ? 'login_required' : 'access_gate', 'blocked');
         if (limitRes?.isUnauthorized) {
           router.push(`/${lang || 'en'}/login`);
           return;
@@ -851,6 +926,7 @@ export default function MobileCommodityChart({
       }
     } catch (error) {
       if (!signal.aborted) {
+        chartAction('predict', 'request', 'failure');
         const message = error instanceof Error ? error.message : 'AI Price Analysis failed.';
         setAnalysisError(message);
         setActiveTab('AI Predict');
@@ -860,7 +936,10 @@ export default function MobileCommodityChart({
         setIsCheckingAnalysisLimit(false);
         setIsAnalysing(false);
         if (!completed) setAiAnalysis('');
-        if (completed) setRefreshAiPredicts(prev => prev + 1);
+        if (completed) {
+          chartAction('predict', 'request', 'success');
+          setRefreshAiPredicts(prev => prev + 1);
+        }
       }
       abortControllerRef.current = null;
     }
@@ -1557,6 +1636,7 @@ export default function MobileCommodityChart({
   const currentIsPositive = currentChangeVal >= 0;
 
   const handleCreateAlertClick = async () => {
+    chartAction('alert', 'create');
     const hasAuth = Boolean(
       userType ||
       (typeof document !== 'undefined' && (document.cookie.includes('auth_token=') || document.cookie.includes('user_info=') || document.cookie.includes('__Secure-uid=')))
@@ -1624,8 +1704,11 @@ export default function MobileCommodityChart({
   };
 
   const handleAlertSubmit = async () => {
+    const alertAction = editingAlertId ? 'edit' : 'create';
+    chartAction('alert_submit', alertAction);
     const val = Number(alertInputValue);
     if (!val || isNaN(val) || val <= 0) {
+      chartAction('alert_submit', 'invalid_price', 'blocked');
       setAlertError('Please enter a valid price.');
       return;
     }
@@ -1635,6 +1718,7 @@ export default function MobileCommodityChart({
       const maxLimit = alertRange?.max || (!isFreight ? supportResistance?.resistance : undefined);
 
       if (minLimit !== undefined && maxLimit !== undefined && (val < minLimit || val > maxLimit)) {
+        chartAction('alert_submit', 'out_of_range', 'blocked');
         setAlertError(`Price must be between ${minLimit} and ${maxLimit}.`);
         return;
       }
@@ -1684,6 +1768,7 @@ export default function MobileCommodityChart({
         /forbidden/i.test(resMsg);
 
       if (!isErrorMsg && res?.success) {
+        chartAction('alert_submit', alertAction, 'success');
         setShowAlertInput(false);
         setAlertInputValue('');
         setEditingAlertId(null);
@@ -1697,6 +1782,7 @@ export default function MobileCommodityChart({
         }
         setRefreshAlerts(prev => prev + 1);
       } else {
+        chartAction('alert_submit', alertAction, 'failure');
         const errorText = res?.error || res?.message || 'Failed to save alert.';
         setAlertSuccess('');
         setAlertError(errorText);
@@ -1741,6 +1827,7 @@ export default function MobileCommodityChart({
       }
     } catch (e: any) {
       toast.error('Network error. Please try again.');
+      chartAction('alert_submit', alertAction, 'failure');
       setAlertError('Network error. Please try again.');
     }
   };
@@ -1915,6 +2002,7 @@ export default function MobileCommodityChart({
         className="cursor-pointer group select-none"
         onClick={(e) => {
           e.stopPropagation();
+          chartAction('comment_open');
           setSelectedCommentPoint(payload);
         }}
       >
@@ -1968,15 +2056,20 @@ export default function MobileCommodityChart({
 
   const handleBrushChange = useCallback((newIndex: any) => {
     if (!newIndex || newIndex.startIndex === undefined) return;
+    if (analyticsMarket && (newIndex.startIndex !== brushStartIndex || newIndex.endIndex !== brushEndIndex)) {
+      clearTimeout(brushAnalyticsTimer.current);
+      brushAnalyticsTimer.current = setTimeout(() => chartAction('chart_brush'), 500);
+    }
     if (brushRafRef.current) cancelAnimationFrame(brushRafRef.current);
     brushRafRef.current = requestAnimationFrame(() => {
       setBrushStartIndex(newIndex.startIndex);
       setBrushEndIndex(newIndex.endIndex);
     });
-  }, []);
+  }, [analyticsMarket, brushStartIndex, brushEndIndex, chartAction]);
 
   return (
     <div
+      ref={chartRef}
       className="w-full h-full flex flex-col bg-background text-foreground select-none min-h-0 relative"
       onClick={() => {
         if (selectedCommentPoint) setSelectedCommentPoint(null);
@@ -2021,6 +2114,7 @@ export default function MobileCommodityChart({
               prefetch={true}
               onClick={(e) => {
                 e.preventDefault();
+                chartAction('chart_back');
                 const targetHref = isFreight ? `/${lang || 'en'}/freight-charts` : `/${lang || 'en'}/product-charts`;
                 if (typeof window !== 'undefined') {
                   window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -2102,7 +2196,7 @@ export default function MobileCommodityChart({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setShowSpecsModal(true);
+                openSpecifications();
               }}
               className="flex items-center justify-center w-5 h-5 rounded-full bg-brand-blue/10 text-brand-blue border border-brand-blue/30 shadow-xs hover:scale-110 active:scale-90 transition-transform cursor-pointer shrink-0 ml-1"
               title="View Specifications & Description"
@@ -2118,7 +2212,7 @@ export default function MobileCommodityChart({
           {tabs.map(tab => (
             <button
               key={tab}
-              onClick={() => setActiveTab(tab)}
+              onClick={() => selectChartTab(tab)}
               className={`py-1.5 px-3.5 text-[13px] font-bold rounded-lg  cursor-pointer ${activeTab === tab
                   ? 'bg-card text-brand-blue shadow-xs font-bold'
                   : 'text-foreground/75 hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5'
@@ -2172,7 +2266,7 @@ export default function MobileCommodityChart({
           <button
             key={tab}
             onClick={() => {
-              setActiveTab(tab);
+              selectChartTab(tab);
               if (typeof window !== 'undefined' && window.innerWidth < 1024 && tabContentRef.current) {
                 tabContentRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
               }
@@ -2484,6 +2578,7 @@ export default function MobileCommodityChart({
                   <button
                     key={range}
                     onClick={() => {
+                      if (timeRange !== range) chartAction('time_range', range);
                       setTimeRange(range);
                       setHoveredPoint(null);
                       setSelectedCommentPoint(null);
@@ -2539,7 +2634,7 @@ export default function MobileCommodityChart({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setShowSpecsModal(true)}
+                      onClick={openSpecifications}
                       className="text-[11px] font-bold px-2.5 py-1 bg-brand-blue text-white hover:opacity-90 rounded-lg shadow-xs flex items-center gap-1 cursor-pointer transition-opacity"
                     >
                       <i className="fa-solid fa-up-right-from-square text-[10px]"></i>
@@ -2772,6 +2867,7 @@ export default function MobileCommodityChart({
                                       setShowAlertInput(false);
                                       setEditingAlertId(null);
                                     } else {
+                                      chartAction('alert_edit');
                                       setEditingAlertId(alert.id);
                                       setAlertInputValue(String(alertPriceVal));
                                       setShowAlertInput(true);
@@ -2789,6 +2885,7 @@ export default function MobileCommodityChart({
                                       setShowAlertInput(false);
                                       setEditingAlertId(null);
                                     } else {
+                                      chartAction('alert_edit');
                                       setEditingAlertId(alert.id);
                                       setAlertInputValue(String(alertPriceVal));
                                       setShowAlertInput(true);
@@ -3038,6 +3135,7 @@ export default function MobileCommodityChart({
                       };
 
                       const handleSelectPredict = async () => {
+                        chartAction('prediction_open');
                         if (isAnalysing || abortControllerRef.current) return;
                         const text = predict.details || predict.analysis || predict.ai_analysis || predict.description || predict.content || predict.analysis_text;
                         setAnalysisError('');
@@ -3123,7 +3221,7 @@ export default function MobileCommodityChart({
                     {/* Filter Pills */}
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
                       <button
-                        onClick={() => setHistoricalFilter('all')}
+                        onClick={() => selectHistoryFilter('all')}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-bold  shrink-0 cursor-pointer ${historicalFilter === 'all'
                             ? 'bg-foreground text-background shadow-xs'
                             : 'bg-card text-foreground/80 border border-border hover:bg-muted'
@@ -3133,7 +3231,7 @@ export default function MobileCommodityChart({
                       </button>
                       {!isFreight && (
                         <button
-                          onClick={() => setHistoricalFilter('product_only')}
+                          onClick={() => selectHistoryFilter('product_only')}
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold  shrink-0 flex items-center gap-1 cursor-pointer ${historicalFilter === 'product_only'
                               ? 'bg-foreground text-background shadow-xs'
                               : 'bg-card text-foreground/80 border border-border hover:bg-muted'
@@ -3144,7 +3242,7 @@ export default function MobileCommodityChart({
                         </button>
                       )}
                       <button
-                        onClick={() => setHistoricalFilter('freight_only')}
+                        onClick={() => selectHistoryFilter('freight_only')}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-bold  shrink-0 flex items-center gap-1 cursor-pointer ${historicalFilter === 'freight_only'
                             ? 'bg-foreground text-background shadow-xs'
                             : 'bg-card text-foreground/80 border border-border hover:bg-muted'
@@ -3162,13 +3260,13 @@ export default function MobileCommodityChart({
                         type="text"
                         aria-label="Search remark or date"
                         value={historicalSearch}
-                        onChange={(e) => setHistoricalSearch(e.target.value)}
+                        onChange={(e) => changeHistorySearch(e.target.value)}
                         placeholder={common.search_remark_date || "Search remark or date..."}
                         className="w-full bg-background text-foreground pl-7 pr-7 py-1 text-[11px] rounded-lg border border-border focus:outline-hidden focus:border-brand-blue"
                       />
                       {historicalSearch && (
                         <button
-                          onClick={() => setHistoricalSearch('')}
+                          onClick={() => changeHistorySearch('')}
                           className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground/40 hover:text-foreground text-[11px] cursor-pointer"
                         >
                           <i className="fa-solid fa-xmark"></i>
@@ -3424,7 +3522,7 @@ export default function MobileCommodityChart({
                       </div>
                       <button
                         type="button"
-                        onClick={() => setShowSpecsModal(true)}
+                        onClick={openSpecifications}
                         className="text-[10px] font-bold px-2 py-0.5 bg-brand-blue/10 text-brand-blue hover:bg-brand-blue/20 rounded-md flex items-center gap-1 cursor-pointer "
                       >
                         <i className="fa-solid fa-info-circle text-[10px]"></i>
@@ -3664,7 +3762,7 @@ export default function MobileCommodityChart({
                   Commodity Specifications
                 </span>
                 <button
-                  onClick={() => setShowSpecsModal(true)}
+                  onClick={openSpecifications}
                   className="text-[11px] font-bold text-brand-blue hover:underline cursor-pointer flex items-center gap-1"
                 >
                   <span>Full View</span>
@@ -3682,7 +3780,7 @@ export default function MobileCommodityChart({
               </div>
 
               <button
-                onClick={() => setShowSpecsModal(true)}
+                onClick={openSpecifications}
                 className="w-full py-2 bg-blue-50 dark:bg-blue-900/20 text-brand-blue dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/40 font-bold text-xs rounded-xl border border-blue-200/80 dark:border-blue-800/60  cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <i className="fa-solid fa-file-lines text-xs"></i>
@@ -3991,6 +4089,7 @@ export default function MobileCommodityChart({
         isOpen={isInquiryModalOpen}
         onClose={() => setIsInquiryModalOpen(false)}
         onSuccess={() => {
+          chartAction('inquiry_result', inquiryAction, 'success');
           setIsInquiryModalOpen(false);
           onClose?.();
         }}

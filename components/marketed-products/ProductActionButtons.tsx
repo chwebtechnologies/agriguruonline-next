@@ -1,5 +1,8 @@
 'use client';
 
+import { startAddProductJourney, trackAddProductGate } from '@/components/analytics/useAddProductAnalytics';
+import { marketReason } from '@/lib/market-analytics';
+
 import React, { Suspense, useEffect, useEffectEvent, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { lazyWithRetry } from '@/lib/dynamic-import';
@@ -64,6 +67,7 @@ export function ProductActionButtons({
   onModalOpenChange
 }: ProductActionButtonsProps) {
   const router = useRouter();
+  const [addJourney, setAddJourney] = useState<ReturnType<typeof startAddProductJourney>>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [modalAction, setModalAction] = useState<'buy' | 'sell' | 'add'>('buy');
@@ -155,6 +159,10 @@ export function ProductActionButtons({
     
     if (isLoading) return;
     
+    const journey = action === 'add'
+      ? startAddProductJourney('product_catalog', 'catalog_button', 'catalog_modal', productSlugOrId)
+      : null;
+    setAddJourney(journey);
     setModalAction(action);
     setIsLoading(true);
     
@@ -166,6 +174,8 @@ export function ProductActionButtons({
         const isPermitted = canCreate === true || canCreate === 1;
 
         if (!isPermitted) {
+          trackAddProductGate(journey, 'shown',
+            limitResponse?.isUnauthorized ? 'login_required' : marketReason(indication));
           if (limitResponse?.isUnauthorized) {
             setKycTitle('Watchlist Access');
             setKycMessage('Track real-time commodity prices, daily trends, and historical charts. Sign up for a free trial or log in to add products to your watchlist.');
@@ -277,6 +287,7 @@ export function ProductActionButtons({
         setIsModalOpen(true);
       }
     } catch (error) {
+      if (action === 'add') trackAddProductGate(journey, 'error', 'request_failed');
       console.error("Failed to fetch product details", error);
     } finally {
       setIsLoading(false);
@@ -410,6 +421,7 @@ export function ProductActionButtons({
       {isAddModalOpen && (
         <AddFavoriteProductModal 
           isOpen={isAddModalOpen}
+          analyticsJourney={addJourney}
           onClose={() => setIsAddModalOpen(false)}
           onSuccess={handleActionSuccess}
           productId={modalData?.product?.id || productSlugOrId}
@@ -427,9 +439,13 @@ export function ProductActionButtons({
       {isKYCModalOpen && (
         <ActionIndicationModal
           isOpen={isKYCModalOpen}
-          onClose={() => setIsKYCModalOpen(false)}
+          onClose={() => {
+            trackAddProductGate(addJourney, 'closed');
+            setIsKYCModalOpen(false);
+          }}
           onConfirm={() => {
             handleActionSuccess();
+            trackAddProductGate(addJourney, 'continue');
             router.push(kycRedirectUrl);
           }}
           title={kycTitle}
@@ -439,6 +455,7 @@ export function ProductActionButtons({
           secondaryActionText={kycSecondaryText}
           onSecondaryAction={kycSecondaryText ? () => {
             handleActionSuccess();
+            trackAddProductGate(addJourney, 'login');
             router.push(kycSecondaryUrl || `/${lang}/login`);
           } : undefined}
         />

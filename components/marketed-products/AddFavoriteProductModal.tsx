@@ -1,5 +1,9 @@
 'use client';
 
+import { startAddProductJourney, useAddProductAnalytics } from '@/components/analytics/useAddProductAnalytics';
+import { useMarketExposure, useMarketOverlay } from '@/components/analytics/useMarketExposure';
+import { marketReason } from '@/lib/market-analytics';
+
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useScrollLock } from '@/lib/scroll-lock';
@@ -27,6 +31,7 @@ import {
 
 export interface AddFavoriteProductModalProps {
   isOpen: boolean;
+  analyticsJourney?: ReturnType<typeof startAddProductJourney>;
   onClose: () => void;
   lang?: string;
   common?: any;
@@ -43,6 +48,7 @@ export interface AddFavoriteProductModalProps {
 
 export function AddFavoriteProductModal({
   isOpen,
+  analyticsJourney,
   onClose,
   lang = 'en',
   common = {},
@@ -501,6 +507,22 @@ export function AddFavoriteProductModal({
   );
 
 
+  const formRef = useRef<HTMLDivElement>(null);
+  const analytics = useAddProductAnalytics('product_catalog', 'catalog_modal', {
+    category: selectedCategory, country: selectedCountry, product: selectedProduct,
+    ship_by: selectedShipBy, incoterm: selectedTerm, loading_port: selectedPOL, destination_port: selectedPOD,
+  }, isAddProductEnabled, isPodRequired, isOpen && mounted, analyticsJourney);
+  useMarketOverlay(isOpen && mounted);
+  useMarketExposure(formRef, {
+    surface: 'product_catalog', tab: 'product_price', kind: 'add_product_form',
+    covered: !isOpen || !mounted || actionIndication.isOpen,
+    ignoreOverlay: true, journeyId: analytics.getJourneyId,
+  });
+  const closeForm = () => {
+    analytics.close();
+    onClose();
+  };
+
   // Auto-scroll to the note element when all required fields are ready
   useEffect(() => {
     if (isAddProductEnabled && isOpen) {
@@ -519,6 +541,12 @@ export function AddFavoriteProductModal({
     if (!isAddProductEnabled || isAdding) return;
 
     const prod = (productsData || []).find(p => p.id === selectedProduct);
+    const journey = analytics.submit({
+      category: selectedCategory || prod?.category?.id || categoryId,
+      country: selectedCountry || prod?.country?.id || countryId,
+      product: selectedProduct, ship_by: selectedShipBy, incoterm: selectedTerm,
+      loading_port: selectedPOL, destination_port: selectedPOD,
+    });
     setIsAdding(true);
 
     try {
@@ -538,6 +566,7 @@ export function AddFavoriteProductModal({
       const result = await addFavoriteProductAction(payload, lang);
 
       if (result.success) {
+        analytics.result(journey, 'success', undefined, true);
         toast.success("Product added successfully!");
         onClose();
         if (onSuccess) {
@@ -567,6 +596,7 @@ export function AddFavoriteProductModal({
           router.push(`/${lang}#market-watchlist`);
         }
       } else {
+        analytics.result(journey, 'failure', marketReason(result.response_indication, result.error));
         console.error('Failed to add product:', result.error);
         if (result.response_indication) {
           setActionIndication({ 
@@ -579,6 +609,7 @@ export function AddFavoriteProductModal({
         }
       }
     } catch (error) {
+      analytics.result(journey, 'failure', 'request_failed');
       console.error('Error adding product:', error);
       toast.error("An error occurred while adding the product");
     } finally {
@@ -592,10 +623,11 @@ export function AddFavoriteProductModal({
     <>
       <div 
         className="fixed inset-0 z-[1000001] flex flex-col sm:items-center sm:justify-center bg-background sm:bg-black/80 sm:backdrop-blur-xs p-0 sm:p-4 overflow-y-auto overscroll-contain"
+        ref={formRef}
         role="dialog"
         aria-modal="true"
         onClick={(e) => {
-          if (e.target === e.currentTarget) onClose();
+          if (e.target === e.currentTarget) closeForm();
         }}
       >
         <div className="bg-background sm:bg-card w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-[480px] sm:rounded-2xl sm:shadow-2xl sm:border sm:border-border flex flex-col my-0 sm:my-auto animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
@@ -617,7 +649,7 @@ export function AddFavoriteProductModal({
             </div>
             <button 
               type="button"
-              onClick={onClose}
+              onClick={closeForm}
               className="w-8 h-8 rounded-full bg-muted hover:bg-muted-foreground/20 text-foreground flex items-center justify-center transition-colors shrink-0 cursor-pointer ml-2"
               aria-label="Close"
             >
@@ -638,7 +670,7 @@ export function AddFavoriteProductModal({
                   <SearchableSelect 
                     id="modal-select-category"
                     value={selectedCategory} 
-                    onChange={handleCategorySelect} 
+                    onChange={(value) => { analytics.field('category', value); handleCategorySelect(value); }}
                     options={categories}
                     placeholder={common.select_category || "Select Category"} 
                     disabled={false} 
@@ -657,7 +689,7 @@ export function AddFavoriteProductModal({
                   <SearchableSelect 
                     id="modal-select-country"
                     value={selectedCountry} 
-                    onChange={handleCountrySelect} 
+                    onChange={(value) => { analytics.field('country', value); handleCountrySelect(value); }}
                     options={countries}
                     placeholder={common.select_country || "Select Country"} 
                     disabled={countries.length === 0} 
@@ -676,7 +708,7 @@ export function AddFavoriteProductModal({
                   <SearchableSelect 
                     id="modal-select-product"
                     value={selectedProduct} 
-                    onChange={handleProductSelect} 
+                    onChange={(value) => { analytics.field('product', value); handleProductSelect(value); }}
                     options={filteredProducts}
                     placeholder={common.select_product || "Select Product"} 
                     disabled={filteredProducts.length === 0} 
@@ -695,7 +727,7 @@ export function AddFavoriteProductModal({
                   <SearchableSelect 
                     id="modal-select-shipby"
                     value={selectedShipBy} 
-                    onChange={handleShipBySelect} 
+                    onChange={(value) => { analytics.field('ship_by', value); handleShipBySelect(value); }}
                     options={shippingContainers}
                     placeholder={!selectedProduct ? "Select Ship By" : containersLoading ? "Loading..." : shippingContainers.length === 0 ? "No containers" : "Select Ship By"}
                     disabled={!selectedProduct || containersLoading || shippingContainers.length === 0} 
@@ -714,7 +746,7 @@ export function AddFavoriteProductModal({
                   <SearchableSelect 
                     id="modal-select-term"
                     value={selectedTerm} 
-                    onChange={handleTermSelect} 
+                    onChange={(value) => { analytics.field('incoterm', value); handleTermSelect(value); }}
                     options={shippingTerms}
                     placeholder={common.select_incoterm || "Select Incoterm"} 
                     disabled={!selectedProduct || !selectedShipBy || shippingTerms.length === 0} 
@@ -733,7 +765,7 @@ export function AddFavoriteProductModal({
                   <SearchableSelect 
                     id="modal-select-port"
                     value={selectedPOL} 
-                    onChange={handlePOLSelect} 
+                    onChange={(value) => { analytics.field('loading_port', value); handlePOLSelect(value); }}
                     options={loadingPorts}
                     placeholder={!selectedTerm ? "Select Port" : polLoading ? "Loading..." : loadingPorts.length === 0 ? "No Port" : "Select Port"}
                     disabled={!selectedTerm || polLoading || loadingPorts.length === 0} 
@@ -752,7 +784,7 @@ export function AddFavoriteProductModal({
                   <SearchableSelect 
                     id="modal-select-pod"
                     value={isPodRequired ? selectedPOD : ''} 
-                    onChange={handlePODSelect} 
+                    onChange={(value) => { analytics.field('destination_port', value); handlePODSelect(value); }}
                     options={destinationPorts}
                     placeholder={!isPodRequired ? "Select Destination Port (N/A)" : !selectedPOL ? "Select Destination Port" : podLoading ? "Loading..." : destinationPorts.length === 0 ? "No Destination Port" : "Select Destination Port"}
                     disabled={!isPodRequired || !selectedPOL || podLoading || destinationPorts.length === 0} 

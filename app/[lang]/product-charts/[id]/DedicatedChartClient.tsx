@@ -44,7 +44,10 @@ export default function DedicatedChartClient({
   return (
     <div className="w-full flex flex-col bg-background">
       <MobileCommodityChart 
-        item={item} 
+        item={item}
+        analyticsMarket={{ surface: 'product_detail', market_tab: 'product_price' }}
+        analyticsMode="page"
+        analyticsProductId={productId}
         isFullScreen={true} 
         userType={initialUserType} 
         lang={lang}

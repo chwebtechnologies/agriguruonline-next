@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useEffectEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { useMarketOverlay } from '@/components/analytics/useMarketExposure';
+import { catalogId, trackMarketAction, type MarketContext } from '@/lib/market-analytics';
 import { useScrollLock } from '@/lib/scroll-lock';
 import MobileCommodityChart from '@/components/product-charts/MobileCommodityChart';
 
@@ -29,6 +31,7 @@ export interface ChartBottomSheetItem {
 
 interface ChartBottomSheetContainerProps {
   activeItem: ChartBottomSheetItem | null;
+  analyticsMarket?: MarketContext;
   onClose: () => void;
   userType?: string | null;
   defaultFullScreen?: boolean;
@@ -41,6 +44,7 @@ interface ChartBottomSheetContainerProps {
 
 export function ChartBottomSheetContainer({
   activeItem,
+  analyticsMarket,
   onClose,
   userType = null,
   defaultFullScreen = true,
@@ -52,11 +56,24 @@ export function ChartBottomSheetContainer({
 }: ChartBottomSheetContainerProps) {
   // Lock document body scroll while modal is open
   useScrollLock(Boolean(activeItem));
+  useMarketOverlay(Boolean(activeItem));
+
+  function closeChart(method: 'escape' | 'close') {
+    if (analyticsMarket) {
+      trackMarketAction(analyticsMarket, 'chart_close', {
+        action_value: method, chart_mode: 'overlay', product_id: catalogId(activeItem?.productId),
+      });
+    }
+    onClose();
+  }
+  const closeOnEscape = useEffectEvent(() => {
+    if (activeItem) closeChart('escape');
+  });
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        closeOnEscape();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -64,7 +81,7 @@ export function ChartBottomSheetContainer({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose]);
+  }, []);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -80,8 +97,10 @@ export function ChartBottomSheetContainer({
         <MobileCommodityChart
           key={`${activeItem.id}-${initialTab || 'Overview'}`}
           item={activeItem}
+          analyticsMarket={analyticsMarket}
+          analyticsMode="overlay"
           isFullScreen={true}
-          onClose={onClose}
+          onClose={() => closeChart('close')}
           userType={userType}
           lang={lang}
           initialTab={initialTab}

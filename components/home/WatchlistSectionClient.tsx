@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useMarketExposure, useMarketOverlay } from '@/components/analytics/useMarketExposure';
+import { trackMarketAction } from '@/lib/market-analytics';
 import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
 import { FreshInquiryModal } from '@/components/inquiries/FreshInquiryModal';
 import { getWatchlistFreightAction } from '@/app/actions/watchlist';
@@ -18,7 +20,10 @@ interface WatchlistSectionClientProps {
 export default function WatchlistSectionClient({ dict, lang = 'en', initialProductData }: WatchlistSectionClientProps) {
   const [activeTab, setActiveTab] = useState<'products' | 'freight'>('products');
   
-  const [freshInquiry, setFreshInquiry] = useState<FreshInquiryKind | null>(null);
+  const [freshInquiry, setFreshInquiry] = useState<{
+    kind: FreshInquiryKind;
+    tab: 'product_price' | 'freight_rate';
+  } | null>(null);
   const userType = (initialProductData.userType || '').trim().toLowerCase();
   const productInquiryLabel = userType === 'seller' ? 'Product Offer' : userType === 'buyer' ? 'Product Inquiry' : 'Inquiry / Offer';
 
@@ -52,6 +57,25 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
     };
   }, []);
 
+  const watchlistRef = useRef<HTMLDivElement>(null);
+  const marketTab = activeTab === 'products' ? 'product_price' : 'freight_rate';
+  useMarketOverlay(Boolean(freshInquiry));
+  useMarketExposure(watchlistRef, { surface: 'home_watchlist', tab: marketTab, kind: 'watchlist_tab' });
+
+  function selectTab(tab: typeof activeTab) {
+    if (tab === activeTab) return;
+    trackMarketAction(
+      { surface: 'home_watchlist', market_tab: tab === 'products' ? 'product_price' : 'freight_rate' },
+      'tab_select', { action_value: marketTab },
+    );
+    setActiveTab(tab);
+  }
+
+  function openInquiry(kind: FreshInquiryKind) {
+    trackMarketAction({ surface: 'home_watchlist', market_tab: marketTab }, 'inquiry', { action_value: kind });
+    setFreshInquiry({ kind, tab: marketTab });
+  }
+
   // Proactively fetch freight data on initial mount or when switching to freight tab
   useEffect(() => {
     let mounted = true;
@@ -72,11 +96,11 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
   }, [activeTab, lang, freightData]);
 
   return (
-    <div className="mt-5 relative w-full">
+    <div ref={watchlistRef} className="mt-5 relative w-full">
       {/* Tabs */}
       <div className="flex w-full items-center gap-2 sm:gap-4 mb-2 md:mb-6">
         <button
-          onClick={() => setActiveTab('products')}
+          onClick={() => selectTab('products')}
           className={`flex-1 py-3 sm:py-4 px-4 rounded-xl text-sm sm:text-base font-bold transition-all duration-300 ${
             activeTab === 'products'
               ? 'bg-primary text-white shadow-md'
@@ -87,7 +111,7 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
           {dict?.home?.watchlist_tab_products || 'Products Price'}
         </button>
         <button
-          onClick={() => setActiveTab('freight')}
+          onClick={() => selectTab('freight')}
           className={`flex-1 py-3 sm:py-4 px-4 rounded-xl text-sm sm:text-base font-bold transition-all duration-300 ${
             activeTab === 'freight'
               ? 'bg-primary text-white shadow-md'
@@ -114,7 +138,7 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
             initialMarketedProducts={initialProductData.marketedProducts}
             lang={lang}
             isHomePage={true}
-            onFreshInquiry={setFreshInquiry}
+            onFreshInquiry={openInquiry}
             productInquiryLabel={productInquiryLabel}
           />
         </div>
@@ -135,7 +159,7 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
               initialUserType={freightData.userType}
               lang={lang}
               isHomePage={true}
-              onFreshInquiry={setFreshInquiry}
+              onFreshInquiry={openInquiry}
               productInquiryLabel={productInquiryLabel}
             />
           ) : (
@@ -147,8 +171,12 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
       </div>
       {freshInquiry && (
         <FreshInquiryModal
-          key={freshInquiry}
-          kind={freshInquiry}
+          key={freshInquiry.kind}
+          kind={freshInquiry.kind}
+          onSubmitResult={(outcome) => trackMarketAction(
+            { surface: 'home_watchlist', market_tab: freshInquiry.tab },
+            'inquiry_result', { action_value: freshInquiry.kind, outcome },
+          )}
           lang={lang}
           isSeller={userType === 'seller'}
           onClose={() => setFreshInquiry(null)}

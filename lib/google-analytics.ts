@@ -32,11 +32,13 @@ let previousPage = ''
 let previousPathname = ''
 let previousUserId: string | null = null
 let pendingAuthEvent: PendingAuthEvent | null = null
+let consentEpoch = 0
 
 export function stopAnalytics() {
   if (!gaMeasurementId) return
   const win = window
   const wasDisabled = win[`ga-disable-${gaMeasurementId}`]
+  if (!wasDisabled) consentEpoch += 1
   win[`ga-disable-${gaMeasurementId}`] = true
   if (initialized && !wasDisabled) {
     win.gtag?.('consent', 'update', { analytics_storage: 'denied' })
@@ -61,6 +63,40 @@ function syncAnalyticsIdentity(userId: string | null) {
 export function refreshAnalyticsIdentity() {
   if (initialized && readAnalyticsConsent() === 'granted') {
     syncAnalyticsIdentity(getAnalyticsIdentity().userId)
+  }
+}
+
+export function getAnalyticsContext() {
+  if (!gaMeasurementId || readAnalyticsConsent() !== 'granted') return null
+  const { userId, authState } = getAnalyticsIdentity()
+  return { userId, authState, consentEpoch }
+}
+
+export function trackFeatureEvent(
+  name: string,
+  parameters: Record<string, string | number | undefined>,
+  pathname = window.location.pathname,
+) {
+  const context = getAnalyticsContext()
+  if (!context) return false
+  try {
+    // Queue behind the Google tag while it loads, including on fast client navigation.
+    if (!initialized || window[`ga-disable-${gaMeasurementId}`]) trackAnalyticsPage()
+    syncAnalyticsIdentity(context.userId)
+    const url = new URL(window.location.origin)
+    url.pathname = pathname
+    const pageLocation = safePageLocation(url)
+    window.gtag?.('event', name, {
+      ...parameters,
+      auth_state: context.authState,
+      page_location: pageLocation,
+      page_title: new URL(pageLocation).pathname,
+      send_to: gaMeasurementId,
+    })
+    return true
+  } catch {
+    // Measurement must never block a user interaction.
+    return false
   }
 }
 
