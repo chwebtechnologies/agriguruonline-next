@@ -186,6 +186,7 @@ export default function EmailStep({
           </label>
           <input
             type="email"
+            data-clarity-mask="true"
             id="email"
             inputMode="email"
             autoCapitalize="none"

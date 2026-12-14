@@ -1,137 +1,106 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { getTradingApiUrl, sanitizeErrorMessage } from '@/lib/api-utils';
+import { getSafeLang, getTradingApiUrl, sanitizeErrorMessage } from '@/lib/api-utils';
 import { getValidAuthToken } from '@/lib/auth-token';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+const unavailable = 'AI Price Analysis is temporarily unavailable. Please try again shortly.';
+
+async function forwardResponse(response: Response) {
+  if (response.ok && response.headers.get('content-type')?.includes('text/event-stream')) {
+    return new NextResponse(response.body, {
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
+      },
+    });
+  }
+
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    return NextResponse.json({
+      success: false,
+      response_indication: data?.response_indication ?? data?.data?.response_indication,
+      message: response.status >= 500 ? unavailable : sanitizeErrorMessage(data?.message || data?.error, unavailable),
+    }, { status: response.status });
+  }
+  return data
+    ? NextResponse.json(data, { status: response.status })
+    : NextResponse.json({ success: false, message: unavailable }, { status: 502 });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const token = await getValidAuthToken();
-    
     if (!token) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
-    const { searchParams } = new URL(req.url);
-    const lang_code = searchParams.get('lang_code') || 'en';
-    
-    const formData = await req.formData();
-    
-    const url = `${getTradingApiUrl()}/price-analysis?lang_code=${lang_code}&source=web`;
-    
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25000);
-    const res = await fetch(url, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Authorization': `Bearer ${token}`
-      },
-      body: formData
-    });
-    clearTimeout(timer);
-
-    const rawText = await res.text().catch(() => '');
-    let data: any = null;
-    try {
-      data = JSON.parse(rawText);
-    } catch {}
-
-    if (!res.ok) {
-      const rawMsg = data?.message || data?.error;
-      const isExpress404 = /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(rawMsg) || res.status === 404;
-      if (isExpress404) {
-        try {
-          const { createPriceAnalysisAction } = await import('@/app/actions/charts');
-          const fallbackRes = await createPriceAnalysisAction(formData, lang_code);
-          if (fallbackRes.success && fallbackRes.data) {
-            return NextResponse.json({
-              success: true,
-              message: 'Price analysis generated successfully',
-              data: fallbackRes.data,
-              ...fallbackRes.data,
-            });
-          }
-        } catch {}
-      }
-      const errorMsg = sanitizeErrorMessage(rawMsg, 'AI Price Analysis is temporarily unavailable. Please try again shortly.');
-      return NextResponse.json(
-        data ? { ...data, success: false, message: errorMsg } : { success: false, message: errorMsg }, 
-        { status: res.status }
-      );
+    const formData = await req.formData().catch(() => null);
+    const recordId = formData?.get('favourite_record_id');
+    const type = formData?.get('type');
+    const chart = formData?.get('chart');
+    if (!formData || typeof recordId !== 'string' || !recordId.trim() ||
+        (type !== 'PRODUCT' && type !== 'FREIGHT') ||
+        !(chart instanceof File) || chart.type !== 'image/png' || chart.size < 24) {
+      return NextResponse.json({ success: false, message: 'A chart PNG, record ID and analysis type are required.' }, { status: 400 });
     }
 
-    return NextResponse.json(data || {}, { status: res.status });
-  } catch (error: unknown) {
-    console.error('Error in price-analysis proxy POST:', error);
-    const err = error as Error;
-    return NextResponse.json({ success: false, message: err.message }, { status: 500 });
+    const png = Buffer.from(await chart.slice(0, 24).arrayBuffer());
+    if (png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' ||
+        png.toString('ascii', 12, 16) !== 'IHDR' ||
+        png.readUInt32BE(16) < 2 || png.readUInt32BE(20) < 2) {
+      return NextResponse.json({ success: false, message: 'The chart image could not be read. Please try again.' }, { status: 400 });
+    }
+
+    const lang = getSafeLang(req.nextUrl.searchParams.get('lang_code') || 'en');
+    const response = await fetch(`${getTradingApiUrl()}/v2/price-analysis?lang_code=${lang}&source=web`, {
+      method: 'POST',
+      signal: AbortSignal.any([req.signal, AbortSignal.timeout(25_000)]),
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      body: formData,
+    });
+    return await forwardResponse(response);
+  } catch (error) {
+    console.error('Price analysis creation failed:', error);
+    return NextResponse.json({ success: false, message: unavailable }, { status: 502 });
   }
 }
 
 export async function GET(req: NextRequest) {
   try {
     const token = await getValidAuthToken();
-    
     if (!token) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
-    const { searchParams } = new URL(req.url);
-    const action = searchParams.get('action');
-    const lang_code = searchParams.get('lang_code') || 'en';
-    const typeParam = searchParams.get('type') || 'product';
-    const type = typeParam.toLowerCase().includes('freight') ? 'freight' : 'product';
-    const job_id = searchParams.get('job_id');
+    const params = req.nextUrl.searchParams;
+    const action = params.get('action');
+    const lang = getSafeLang(params.get('lang_code') || 'en');
+    const type = params.get('type')?.toLowerCase() === 'freight' ? 'freight' : 'product';
+    const jobId = params.get('job_id');
 
-    if (!job_id) {
-       return NextResponse.json({ success: false, message: 'Job ID missing' }, { status: 400 });
+    if (!jobId || jobId === '.' || jobId === '..' || (action !== 'status' && action !== 'stream')) {
+      return NextResponse.json({ success: false, message: 'A valid job ID and action are required.' }, { status: 400 });
     }
 
-    if (action === 'status') {
-      const url = `${getTradingApiUrl()}/price-analysis/status/${type}/${job_id}?lang_code=${lang_code}&source=web`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
-      const res = await fetch(url, {
-        signal: controller.signal,
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      clearTimeout(timer);
-      const data = await res.json().catch(() => ({}));
-      return NextResponse.json(data, { status: res.status });
-    } 
-    
-    if (action === 'stream') {
-      const url = `${getTradingApiUrl()}/price-analysis/stream/${type}/${job_id}?lang_code=${lang_code}&source=web`;
-      const res = await fetch(url, {
-        headers: { 
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'text/event-stream'
-        }
-      });
-      
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({ message: 'Stream connection failed' }));
-        return NextResponse.json(errorData, { status: res.status });
-      }
-
-      return new NextResponse(res.body, {
-        status: res.status,
+    const endpoint = action === 'status' ? 'job-status' : 'stream';
+    const response = await fetch(
+      `${getTradingApiUrl()}/price-analysis/${endpoint}/${type}/${encodeURIComponent(jobId)}?lang_code=${lang}&source=web`,
+      {
+        cache: 'no-store',
+        signal: AbortSignal.any([req.signal, AbortSignal.timeout(action === 'stream' ? 60_000 : 10_000)]),
         headers: {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
-          'Connection': 'keep-alive',
-          'X-Accel-Buffering': 'no',
+          Authorization: `Bearer ${token}`,
+          Accept: action === 'stream' ? 'text/event-stream' : 'application/json',
         },
-      });
-    }
-
-    return NextResponse.json({ success: false, message: 'Invalid action' }, { status: 400 });
-  } catch (error: unknown) {
-    console.error('Error in price-analysis proxy GET:', error);
-    const err = error as Error;
-    return NextResponse.json({ success: false, message: err.message }, { status: 500 });
+      }
+    );
+    return await forwardResponse(response);
+  } catch (error) {
+    console.error('Price analysis job request failed:', error);
+    return NextResponse.json({ success: false, message: unavailable }, { status: 502 });
   }
 }

@@ -245,7 +245,7 @@ export default function OtpStep({ email, onBack, onVerify, lang, dict }: OtpStep
       <p className="text-sm text-foreground/80 mb-2 text-center">
         We sent a verification code to
       </p>
-      <p className="text-sm font-medium text-foreground mb-8 text-center">
+      <p data-clarity-mask="true" className="text-sm font-medium text-foreground mb-8 text-center">
         {email}
       </p>
 
@@ -262,6 +262,7 @@ export default function OtpStep({ email, onBack, onVerify, lang, dict }: OtpStep
               }}
               type="text"
               name={`otp-code-${index}`}
+              data-clarity-mask="true"
               data-lpignore="true"
               inputMode="numeric"
               pattern="[0-9]*"

@@ -121,7 +121,7 @@ export default function RegisterStep({ email, onComplete, lang, dict }: Register
         It looks like you don't have an account yet. Let's get you set up.
       </p>
       <div className="w-full flex justify-center mb-8">
-        <span className="text-sm font-medium text-foreground bg-foreground/5 border border-foreground/10 py-1.5 px-4 rounded-full">
+        <span data-clarity-mask="true" className="text-sm font-medium text-foreground bg-foreground/5 border border-foreground/10 py-1.5 px-4 rounded-full">
           {email}
         </span>
       </div>

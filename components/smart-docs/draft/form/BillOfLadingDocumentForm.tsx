@@ -1,5 +1,6 @@
 'use client';
 
+import DocumentContactText from './DocumentContactText';
 import { readShipBy } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
@@ -2462,7 +2463,7 @@ export default function BillOfLadingDocumentForm({
                 EXPORTER / SELLER:
               </div>
               <div className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide px-0.5 whitespace-pre-line leading-relaxed">
-                {exporterText || '-'}
+                <DocumentContactText text={exporterText || '-'} />
               </div>
             </div>
 
@@ -2472,7 +2473,7 @@ export default function BillOfLadingDocumentForm({
                 CONSIGNEE / BUYER:
               </div>
               <div className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide px-0.5 whitespace-pre-line leading-relaxed">
-                {consigneeText || '-'}
+                <DocumentContactText text={consigneeText || '-'} />
               </div>
             </div>
           </div>
@@ -2719,17 +2720,17 @@ export default function BillOfLadingDocumentForm({
           <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border bg-card">
             <div className="p-2.5 sm:p-3 text-center min-h-[44px] flex items-center justify-center">
               <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed">
-                {notifyParty1 || '-'}
+                <DocumentContactText text={notifyParty1 || '-'} />
               </span>
             </div>
             <div className="p-2.5 sm:p-3 text-center min-h-[44px] flex items-center justify-center">
               <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed">
-                {notifyParty2 || '-'}
+                <DocumentContactText text={notifyParty2 || '-'} />
               </span>
             </div>
             <div className="p-2.5 sm:p-3 text-center min-h-[44px] flex items-center justify-center">
               <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed">
-                {notifyParty3 || '-'}
+                <DocumentContactText text={notifyParty3 || '-'} />
               </span>
             </div>
           </div>
@@ -2752,17 +2753,17 @@ export default function BillOfLadingDocumentForm({
               <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border bg-card">
                 <div className="p-2.5 sm:p-3 text-center min-h-[44px] flex items-center justify-center">
                   <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed">
-                    {notifyParty4 || '-'}
+                    <DocumentContactText text={notifyParty4 || '-'} />
                   </span>
                 </div>
                 <div className="p-2.5 sm:p-3 text-center min-h-[44px] flex items-center justify-center">
                   <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed">
-                    {notifyParty5 || '-'}
+                    <DocumentContactText text={notifyParty5 || '-'} />
                   </span>
                 </div>
                 <div className="p-2.5 sm:p-3 text-center min-h-[44px] flex items-center justify-center">
                   <span className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide whitespace-pre-line leading-relaxed">
-                    {notifyParty6 || '-'}
+                    <DocumentContactText text={notifyParty6 || '-'} />
                   </span>
                 </div>
               </div>

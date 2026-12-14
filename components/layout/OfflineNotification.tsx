@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 export default function OfflineNotification() {
   const [status, setStatus] = useState<'online' | 'offline' | 'restored' | 'slow'>('online')
   const router = useRouter()
+  const wasOffline = useRef(false)
   const timeoutRefs = useRef<NodeJS.Timeout[]>([])
 
   const clearTimeouts = useCallback(() => {
@@ -14,49 +15,34 @@ export default function OfflineNotification() {
   }, [])
 
   const handleOnline = useCallback(() => {
-    setStatus(prev => {
-      // ONLY trigger "Back Online" message and page refresh if we were actually offline previously!
-      if (prev !== 'offline') {
-        return prev;
-      }
+    if (!wasOffline.current) return
+    wasOffline.current = false
 
-      clearTimeouts();
+    clearTimeouts()
+    setStatus('restored')
+    router.refresh()
 
-      // 1. Soft refresh to re-fetch missing server components/data without full page reload
-      router.refresh();
-
-      // 2. Retry broken images that failed to load while offline
-      const imgTimeout = setTimeout(() => {
-        const images = document.querySelectorAll('img');
-        images.forEach(img => {
-          if (!img.complete || img.naturalWidth === 0) {
-            const currentSrc = img.src;
-            img.src = '';
-            img.src = currentSrc;
-          }
-        });
-      }, 500);
-
-      // 3. Hide the "Back Online" message after 2.5 seconds
-      const hideTimeout = setTimeout(() => {
-        setStatus('online');
-      }, 2500);
-
-      timeoutRefs.current = [imgTimeout, hideTimeout];
-      return 'restored';
-    });
+    const imgTimeout = setTimeout(() => {
+      document.querySelectorAll('img').forEach(img => {
+        if (!img.complete || img.naturalWidth === 0) {
+          const src = img.src
+          img.src = ''
+          img.src = src
+        }
+      })
+    }, 500)
+    const hideTimeout = setTimeout(() => setStatus('online'), 2500)
+    timeoutRefs.current = [imgTimeout, hideTimeout]
   }, [clearTimeouts, router])
 
   const handleOffline = useCallback(() => {
+    wasOffline.current = true
     clearTimeouts()
     setStatus('offline')
   }, [clearTimeouts])
 
   useEffect(() => {
-    // 1. Initial mount check
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setStatus('offline')
-    }
+    if (!navigator.onLine) handleOffline()
 
     // 2. Slow connection events from fetcher
     const handleSlowConnection = () => {
@@ -76,17 +62,8 @@ export default function OfflineNotification() {
       setStatus(prev => (prev === 'slow' ? 'online' : prev))
     }
 
-    // 3. Auto-recovery on tab focus or interaction if network is back
     const handleRecheckOnActivity = () => {
-      if (typeof navigator !== 'undefined' && navigator.onLine) {
-        setStatus(current => {
-          if (current === 'offline') {
-            handleOnline()
-            return 'restored'
-          }
-          return current
-        })
-      }
+      if (navigator.onLine) handleOnline()
     }
 
     window.addEventListener('online', handleOnline)

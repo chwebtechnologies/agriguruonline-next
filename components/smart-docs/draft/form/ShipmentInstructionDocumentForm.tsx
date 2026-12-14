@@ -1,5 +1,6 @@
 'use client';
 
+import DocumentContactText from './DocumentContactText';
 import { useDraftChanges } from './useDraftChanges';
 import { formatFclTypeDisplay, readShipBy, VESSEL_IMO_LABEL } from '../shipment-details';
 import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
@@ -3541,7 +3542,7 @@ export function ShipmentInstructionDocumentForm({
 
               <div className="flex flex-col gap-1 px-0.5">                
                 <div className="text-[13px] font-medium text-foreground whitespace-pre-line leading-relaxed">
-                  {formatPartyDetailsWithCompany(shipperName, shipperDetails)}
+                  <DocumentContactText text={formatPartyDetailsWithCompany(shipperName, shipperDetails)} />
                 </div>
               </div>
             </div>

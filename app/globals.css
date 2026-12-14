@@ -61,6 +61,86 @@ main {
   max-width: 100%;
 }
 
+.ai-predict-report {
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+  .ai-predict-report {
+    font-size: 1rem;
+  }
+}
+
+.ai-predict-report p {
+  text-align: justify;
+}
+
+.ai-predict-report :is(h1, h2, h3, h4) {
+  margin-block: 1.35em 0.5em;
+  line-height: 1.3;
+}
+
+.ai-predict-report h1 { font-size: 1.375rem; }
+.ai-predict-report h2 { font-size: 1.25rem; }
+.ai-predict-report h3 { font-size: 1.125rem; }
+.ai-predict-report h4 { font-size: 1rem; }
+
+.ai-predict-report > :first-child {
+  margin-block-start: 0;
+}
+
+.ai-predict-report > :last-child {
+  margin-block-end: 0;
+}
+
+.ai-predict-table {
+  max-width: 100%;
+  margin-block: 1.25rem;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.ai-predict-table:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+.ai-predict-table table {
+  margin: 0;
+  font-size: inherit;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  overflow-wrap: break-word;
+}
+
+.ai-predict-table thead {
+  background: var(--muted);
+}
+
+.ai-predict-table tbody tr:nth-child(odd) {
+  background: var(--table-row-odd);
+}
+
+.ai-predict-table tbody tr {
+  border-color: var(--border);
+}
+
+.ai-predict-table table :is(th, td) {
+  padding: 0.625rem 0.75rem;
+  min-width: 6rem;
+  text-align: start;
+  vertical-align: top;
+}
+
+.ai-predict-table table [align="right"] { text-align: right; }
+.ai-predict-table table [align="center"] { text-align: center; }
+.ai-predict-table :is(th, td) p { text-align: inherit; }
+
 /* Zero CLS baseline sizing for all FontAwesome icons */
 i[class*="fa-"] {
   display: inline-block;

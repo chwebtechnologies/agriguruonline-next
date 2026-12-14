@@ -1,5 +1,6 @@
 'use client';
 
+import DocumentContactText from './DocumentContactText';
 import { formatQuantityMt, getShipmentDetails, readShipBy, VESSEL_IMO_LABEL, type ShipmentDetails } from '../shipment-details';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
@@ -2723,7 +2724,7 @@ export function CommercialInvoiceDocumentForm({
                   EXPORTER / SELLER:
                 </label>
                 <div className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide px-0.5 whitespace-pre-line leading-relaxed select-all">
-                  {formatPartyDetails(companyName, sellerDetails) || '-'}
+                  <DocumentContactText text={formatPartyDetails(companyName, sellerDetails) || '-'} />
                 </div>
               </div>
 
@@ -2737,7 +2738,7 @@ export function CommercialInvoiceDocumentForm({
                   CONSIGNEE / BUYER:
                 </label>
                 <div className="text-[13px] sm:text-[14px] font-medium text-foreground tracking-wide px-0.5 whitespace-pre-line leading-relaxed select-all">
-                  {consigneeDisplayText || '-'}
+                  <DocumentContactText text={consigneeDisplayText || '-'} />
                 </div>
               </div>
             </div>

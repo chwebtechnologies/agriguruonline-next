@@ -195,6 +195,7 @@ export function DocNotesEditor({
           ref={editorRef}
           id={id}
           contentEditable={!disabled}
+          data-clarity-mask="true"
           onInput={handleInput}
           onKeyUp={updateActiveStates}
           onMouseUp={updateActiveStates}

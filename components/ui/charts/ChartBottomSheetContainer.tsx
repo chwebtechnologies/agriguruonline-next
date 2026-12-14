@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useScrollLock } from '@/lib/scroll-lock';
 import MobileCommodityChart from '@/components/product-charts/MobileCommodityChart';
@@ -50,10 +50,8 @@ export function ChartBottomSheetContainer({
   initialExpandedPredictId,
   onFreightInquiry
 }: ChartBottomSheetContainerProps) {
-  const [headerHeight, setHeaderHeight] = useState(0);
-
   // Lock document body scroll while modal is open
-  useScrollLock(true);
+  useScrollLock(Boolean(activeItem));
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -68,35 +66,13 @@ export function ChartBottomSheetContainer({
     };
   }, [onClose]);
 
-  // Dynamically measure header
-  useEffect(() => {
-    const measureHeader = () => {
-      const headerEl = document.querySelector('header');
-      if (headerEl) {
-        const rect = headerEl.getBoundingClientRect();
-        setHeaderHeight(Math.max(Math.round(rect.bottom), 0));
-      }
-    };
-    
-    measureHeader();
-    
-    const handleResize = () => {
-      measureHeader();
-    };
-
-    window.addEventListener('resize', handleResize);
-    return () => {
-      window.removeEventListener('resize', handleResize);
-    };
-  }, []);
-
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
   if (!activeItem || !mounted) return null;
 
   const content = (
-    <div className="fixed inset-0 z-[500] flex flex-col items-center justify-center pointer-events-auto select-none bg-background lg:bg-black/40 lg:backdrop-blur-sm lg:p-4 xl:p-8 overscroll-contain">
+    <div className="fixed inset-0 z-[500] flex flex-col items-center justify-center pointer-events-auto select-none bg-background lg:bg-black/55 lg:p-4 xl:p-8 overscroll-contain">
       <div
         className="relative z-10 w-full h-full lg:h-[92vh] lg:max-h-[880px] lg:max-w-6xl xl:max-w-7xl bg-background lg:rounded-2xl xl:rounded-3xl lg:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.7)] lg:border lg:border-border flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}

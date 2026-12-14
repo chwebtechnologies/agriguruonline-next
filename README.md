@@ -18,7 +18,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
-Inter is bundled from `app/fonts/inter` and served with the generated Next.js static assets. The build uses the bundled fonts without contacting Google Fonts.
+Inter is served from `public/fonts/inter/v1` over same-origin URLs. Keep the URLs in `app/inter.css` root-relative so they work whether Next.js inlines the styles or serves a stylesheet. If the font binaries change, use a new versioned directory and update both the CSS and the Latin preload in the localized root layout. Versioned font URLs are cached as immutable.
 
 ## Production Build
 
@@ -50,9 +50,10 @@ Google Analytics requires opt-in. The app omits query strings, fragments, and pr
 
 Set `NEXT_PUBLIC_CLARITY_PROJECT_ID` to the public project ID shown in **Settings → Setup → Install manually** before building. Use a separate Clarity project for staging. [Microsoft Clarity setup](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup)
 
-1. In the Clarity project, enable consent mode and select **Strict** masking under **Settings → Masking**. The site also masks account, login, payment and Smart Docs content in its markup. Clarity captures page URL metadata, so keep personal information and secrets out of URLs. [Consent V2](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-consent-api-v2) · [Masking](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-masking)
+1. In the Clarity project, enable consent mode and select **Relaxed** under **Settings → Masking**. Remove any old element rules that mask whole sections. Clarity masks native form inputs and dropdowns in every mode. The site also explicitly masks displayed account email addresses, OTP fields and the rich-text form editor. Keep personal information and secrets out of URLs because Clarity captures page URL metadata. [Consent V2](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-consent-api-v2) · [Masking](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-masking)
 2. Open the deployed site in a fresh browser profile. Verify there are no Clarity or GA4 tag requests before a choice or after declining. Allow analytics and check for the Clarity tag, successful `/collect` requests and no CSP errors. Reopen **Analytics preferences** in the footer and decline to check that collection stops. Repeat with a second open tab to check that the choice syncs.
 3. Allow analytics as a guest, navigate, then sign in and sign out. In Clarity Recordings, use the `auth_state` custom tag, the `login`, `sign_up` and `logout` events, and **Custom user ID** with an internal account ID. Guest visits use Clarity’s anonymous browser ID. A recording that spans sign-in can contain both auth states. [Identify API](https://learn.microsoft.com/en-us/clarity/setup-and-installation/identify-api)
+4. Check a new production recording for styles, icons and visible page content. Verify the email and OTP values are masked. Keep versioned CSS and fonts from previous releases publicly available for the recording retention window so that replays can still fetch assets linked during navigation. [Troubleshoot recordings](https://learn.microsoft.com/en-us/clarity/session-recordings/troubleshooting-recordings)
 
 The shared popup is at the bottom right and is available again from the footer. First-time Clarity rollout asks users with an earlier Google-only grant to choose again. A previous decline still applies.
 

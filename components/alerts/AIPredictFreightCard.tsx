@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { getPriceAnalysisDetailsAction } from '@/app/actions/charts';
-import { marked } from 'marked';
+import { AIPredictReport } from './AIPredictReport';
 import Image from 'next/image';
 
 export function AIPredictFreightCard({ 
@@ -133,7 +133,7 @@ export function AIPredictFreightCard({
       return longestString;
     }
 
-    return typeof obj === 'object' && obj !== null ? (obj.analysis || obj.result || obj.message || JSON.stringify(obj, null, 2)) : String(obj);
+    return typeof obj === 'object' ? `\`\`\`json\n${JSON.stringify(obj, null, 2)}\n\`\`\`` : String(obj);
   };
 
   const dateStr = predict.created_at ? new Date(predict.created_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Recently';
@@ -276,22 +276,7 @@ export function AIPredictFreightCard({
               <i className="fa-solid fa-circle-notch fa-spin text-brand-blue text-2xl"></i>
             </div>
           ) : details ? (
-            <div className="text-sm sm:text-[15px] text-foreground leading-snug">
-              <div 
-                className="prose prose-sm sm:prose-base dark:prose-invert max-w-none 
-                           [&_h1]:mt-4 [&_h1]:mb-2 [&_h1]:text-[18px] sm:[&_h1]:text-[20px] [&_h1]:font-bold [&_h1]:leading-tight
-                           [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:text-[17px] sm:[&_h2]:text-[19px] [&_h2]:font-bold [&_h2]:leading-tight
-                           [&_h3]:mt-3 [&_h3]:mb-1.5 [&_h3]:text-[16px] sm:[&_h3]:text-[18px] [&_h3]:font-bold [&_h3]:leading-tight
-                           [&_h4]:mt-2 [&_h4]:mb-1 [&_h4]:text-[15px] sm:[&_h4]:text-[16px] [&_h4]:font-bold [&_h4]:leading-tight
-                           [&_p]:mt-0 [&_p]:mb-2
-                           [&_ul]:my-1.5 [&_ol]:my-1.5 [&_li]:my-0.5 [&_li>p]:my-0
-                           [&_table]:mt-2 [&_table]:mb-4 [&_th]:py-1.5 [&_td]:py-1.5 [&_th]:px-2 [&_td]:px-2
-                           [&_hr]:my-4 [&_blockquote]:my-2 [&_blockquote]:py-1"
-                dangerouslySetInnerHTML={{ 
-                  __html: marked.parse(extractMarkdownContent(details)) as string
-                }} 
-              />
-            </div>
+            <AIPredictReport markdown={extractMarkdownContent(details)} />
           ) : (
             <div className="text-sm sm:text-[15px] text-muted-foreground text-center p-4">
               <i className="fa-solid fa-circle-exclamation mr-2"></i>

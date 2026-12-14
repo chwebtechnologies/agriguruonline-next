@@ -1,5 +1,3 @@
-import ClarityMaskedMain from '@/components/analytics/ClarityMaskedMain'
-import { clarityProjectId } from '@/lib/analytics-consent'
 import type { Metadata, Viewport } from 'next'
 import Script from 'next/script'
 import { notFound } from 'next/navigation'
@@ -162,7 +160,7 @@ export default async function LocalizedRootLayout(props: {
       className="h-full antialiased"
       suppressHydrationWarning
     >
-      <head>
+      <head data-clarity-unmask="true">
         <script
           id="theme-initializer"
           dangerouslySetInnerHTML={{
@@ -187,6 +185,7 @@ export default async function LocalizedRootLayout(props: {
             </>
           );
         })()}
+        <link rel="preload" href="/fonts/inter/v1/inter-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/webfonts/fa-brands-400.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/webfonts/fa-regular-400.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
@@ -213,11 +212,7 @@ export default async function LocalizedRootLayout(props: {
             <AnnouncementBar />
             <Header dict={dict} activeLang={activeLang} categories={categories} />
 
-            {clarityProjectId ? (
-              <ClarityMaskedMain>{children}</ClarityMaskedMain>
-            ) : (
-              <main className="flex-grow w-full relative">{children}</main>
-            )}
+            <main className="flex-grow w-full relative">{children}</main>
 
             <Footer />
             <ServiceWorkerRegister />

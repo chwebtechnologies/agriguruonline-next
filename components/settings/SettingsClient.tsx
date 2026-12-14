@@ -325,7 +325,7 @@ export function SettingsClient({
                 <p className="text-sm font-semibold text-foreground truncate">
                   {userProfile.first_name} {userProfile.last_name || ''}
                 </p>
-                <p className="text-xs text-muted-foreground truncate">{userProfile.email}</p>
+                <p data-clarity-mask="true" className="text-xs text-muted-foreground truncate">{userProfile.email}</p>
               </div>
               <Link
                 href={`/${lang}/profile`}
@@ -545,7 +545,7 @@ export function SettingsClient({
                   To confirm deletion, type your registered email address:
                 </span>
                 <span className="text-xs font-semibold text-foreground select-none pointer-events-none break-all">
-                  {userProfile?.email || 'your registered email'}
+                  {userProfile?.email ? <span data-clarity-mask="true">{userProfile.email}</span> : 'your registered email'}
                 </span>
               </div>
 
@@ -559,7 +559,7 @@ export function SettingsClient({
                     toast.error('Copy-paste is disabled. Please type your email manually.');
                   }}
                   onDrop={(e) => e.preventDefault()}
-                  placeholder={userProfile?.email || 'Enter your email'}
+                  placeholder="Enter your email"
                   autoComplete="off"
                   autoCorrect="off"
                   autoCapitalize="off"

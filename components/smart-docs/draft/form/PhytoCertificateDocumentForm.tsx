@@ -1,5 +1,6 @@
 'use client';
 
+import DocumentContactText from './DocumentContactText';
 import { useDraftChanges } from './useDraftChanges';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -1306,7 +1307,7 @@ export function PhytoCertificateDocumentForm({
               </label>
               <div className="flex-1 min-w-0 flex flex-col gap-1 px-0.5">
                 <div className="text-[14px] font-normal text-foreground tracking-wide whitespace-pre-line leading-relaxed select-all">
-                  {resolveString(sellerDetails || sellerName, '-')}
+                  <DocumentContactText text={resolveString(sellerDetails || sellerName, '-')} />
                 </div>
               </div>
             </div>
@@ -1322,7 +1323,7 @@ export function PhytoCertificateDocumentForm({
               </label>
               <div className="flex-1 min-w-0 flex flex-col gap-1 px-0.5">
                 <div className="text-[14px] font-normal text-foreground tracking-wide whitespace-pre-line leading-relaxed select-all">
-                  {resolveString(consigneeDetails || consigneeName, '-')}
+                  <DocumentContactText text={resolveString(consigneeDetails || consigneeName, '-')} />
                 </div>
               </div>
             </div>
@@ -1350,23 +1351,23 @@ export function PhytoCertificateDocumentForm({
               <div className="p-2.5 sm:p-3 flex flex-col gap-1 justify-start">
                 {notifyParty1Name && resolveString(notifyParty1Name) && (
                   <div className="text-[14px] font-normal text-foreground tracking-wide select-all">
-                    {resolveString(notifyParty1Name)}
+                    <DocumentContactText text={resolveString(notifyParty1Name)} />
                   </div>
                 )}
                 <div className="text-[14px] font-normal text-foreground tracking-wide whitespace-pre-line leading-relaxed select-all">
-                  {resolveString(notifyParty1Details) || (!resolveString(notifyParty1Name) ? '-' : '')}
+                  <DocumentContactText text={resolveString(notifyParty1Details) || (!resolveString(notifyParty1Name) ? '-' : '')} />
                 </div>
               </div>
 
               <div className="p-2.5 sm:p-3 flex flex-col justify-start">
                 <div className="text-[14px] font-normal text-foreground tracking-wide whitespace-pre-line leading-relaxed select-all">
-                  {resolveString(notifyParty2, '-')}
+                  <DocumentContactText text={resolveString(notifyParty2, '-')} />
                 </div>
               </div>
 
               <div className="p-2.5 sm:p-3 flex flex-col justify-start">
                 <div className="text-[14px] font-normal text-foreground tracking-wide whitespace-pre-line leading-relaxed select-all">
-                  {resolveString(notifyParty3, '-')}
+                  <DocumentContactText text={resolveString(notifyParty3, '-')} />
                 </div>
               </div>
             </div>

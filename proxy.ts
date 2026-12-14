@@ -270,6 +270,6 @@ export default proxy;
 export const config = {
   matcher: [
     // Match all paths except internal paths, static files, and metadata routes
-    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|manifest.json|robots.txt|sitemap.xml|image-sitemap.xml|llms.txt|.*\\.(?:png|jpg|jpeg|svg|gif|webp|ico|css|js|xml|txt|json)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|manifest.json|robots.txt|sitemap.xml|image-sitemap.xml|llms.txt|.*\\.(?:png|jpg|jpeg|svg|gif|webp|ico|css|js|xml|txt|json|woff2)$).*)',
   ],
 };

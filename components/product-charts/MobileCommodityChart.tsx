@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, memo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, memo, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, Brush, CartesianGrid, ReferenceLine } from 'recharts';
+import type { TooltipContentProps } from 'recharts';
 import { getPriceHistoryAction, getProductDetailsAction, savePriceAlertAction, updatePriceAlertAction, getAlertSetupsAction, getAiPredictsAction, getFavoriteProductsAction, getPriceAnalysisDetailsAction, checkPriceAlertLimitAction, checkPriceAnalysisLimitAction } from '@/app/actions/charts';
 import { getFavoritePortsAction } from '@/app/actions/freight';
 import { decryptData } from '@/lib/crypto-utils';
@@ -17,10 +18,10 @@ import { ProductAlertCard } from '@/components/alerts/ProductAlertCard';
 import { FreightAlertCard } from '@/components/alerts/FreightAlertCard';
 import { AIPredictProductCard } from '@/components/alerts/AIPredictProductCard';
 import { AIPredictFreightCard } from '@/components/alerts/AIPredictFreightCard';
+import { AIPredictReport } from '@/components/alerts/AIPredictReport';
 import { toast } from 'sonner';
-import { toPng } from 'html-to-image';
-import DOMPurify from 'isomorphic-dompurify';
-import { marked } from 'marked';
+import { toBlob } from 'html-to-image';
+import { PriceAnalysisStreamError, readPriceAnalysisStream } from '@/lib/price-analysis-stream';
 import { tradingService } from '@/lib/api/trading.service';
 import { useScrollLock } from '@/lib/scroll-lock';
 
@@ -28,6 +29,8 @@ export interface CommodityItemData {
   id: number | string;
   productId?: number | string;
   favoriteProductId?: number | string;
+  favoritePortId?: number | string;
+  favouritePortId?: number | string;
   category?: string;
   country?: string;
   countryFlag?: string;
@@ -65,6 +68,54 @@ interface PriceHistoryItem {
   changePct?: number;
 }
 
+function PriceTooltip({ active, payload }: TooltipContentProps) {
+  const pt: PriceHistoryItem | undefined = payload[0]?.payload;
+  if (!active || !pt) return null;
+
+  const hasProductNote = Boolean(pt.product_comment);
+  const hasFreightNote = Boolean(pt.freight_comment);
+  const hasGeneralNote = Boolean(pt.comment && !pt.product_comment);
+
+  return (
+    <div className="bg-card text-foreground text-[11px] font-bold px-3 py-2 rounded-xl shadow-2xl border border-border max-w-[270px] z-50">
+      <div className="flex items-center justify-between gap-3 text-foreground/75 text-[10px] font-normal">
+        <span>{pt.formattedDate}</span>
+        <span className="text-[13px] text-foreground font-black">${pt.price.toFixed(0)}</span>
+      </div>
+
+      {hasProductNote && (
+        <div className="mt-1.5 pt-1.5 border-t border-border text-left">
+          <div className="text-[9px] font-extrabold text-brand-blue uppercase tracking-wider flex items-center gap-1">
+            <i className="fa-solid fa-wheat-awn text-[9px]"></i>
+            <span>Product Note</span>
+          </div>
+          <div className="text-[11px] font-normal text-foreground/80 leading-snug mt-0.5">
+            {pt.product_comment}
+          </div>
+        </div>
+      )}
+
+      {hasFreightNote && (
+        <div className="mt-1.5 pt-1.5 border-t border-border text-left">
+          <div className="text-[9px] font-extrabold text-brand-blue uppercase tracking-wider flex items-center gap-1">
+            <i className="fa-solid fa-ship text-[9px]"></i>
+            <span>Freight & Logistics</span>
+          </div>
+          <div className="text-[11px] font-normal text-foreground/80 leading-snug mt-0.5">
+            {pt.freight_comment}
+          </div>
+        </div>
+      )}
+
+      {hasGeneralNote && (
+        <div className="mt-1.5 pt-1.5 border-t border-border text-left text-[11px] font-normal text-foreground/80 leading-snug">
+          {pt.comment}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface PriceHistoryApiResponse {
   message?: string;
   data?: {
@@ -90,8 +141,7 @@ const productDetailsCache = new Map<string, any>();
 const AI_LOADING_MESSAGES = [
   'AgriGuru Online AI is analyzing chart patterns...',
   'Evaluating price momentum & historical trends...',
-  'Analyzing supply, demand & seasonal indicators...',
-  'Synthesizing global trade dynamics...',
+  'Reviewing the selected price range...',
   'Generating predictive commodity intelligence...',
 ];
 
@@ -475,188 +525,127 @@ export default function MobileCommodityChart({
     return !priceHistoryCache.has(cacheKey);
   });
 
-  const [displayChartData, setDisplayChartData] = useState<PriceHistoryItem[]>(() => {
-    if (initialPriceHistory && initialPriceHistory.length > 0) {
-      return initialPriceHistory;
-    }
-    if (priceHistoryCache.has(cacheKey)) {
-      return priceHistoryCache.get(cacheKey)!.history;
-    }
-    return [];
-  });
-  const [showDots, setShowDots] = useState<boolean>(true);
-  const [isChartDrawn, setIsChartDrawn] = useState<boolean>(false);
-  const hasAnimatedInitialRef = useRef<boolean>(true);
-
-  // Trigger smooth left-to-right drawing animation on initial open and when timeRange changes
-  useEffect(() => {
-    if (displayChartData.length > 0) {
-      setIsChartDrawn(false);
-      const timer = setTimeout(() => {
-        setIsChartDrawn(true);
-      }, 1000);
-      return () => clearTimeout(timer);
-    }
-  }, [displayChartData.length, timeRange, item?.id]);
-
   const [chartAlerts, setChartAlerts] = useState<any[]>([]);
   const [isFetchingAlerts, setIsFetchingAlerts] = useState<boolean>(false);
   const [refreshAlerts, setRefreshAlerts] = useState<number>(0);
   const [chartAiPredicts, setChartAiPredicts] = useState<any[]>([]);
   const [isFetchingAiPredicts, setIsFetchingAiPredicts] = useState<boolean>(false);
   const [refreshAiPredicts, setRefreshAiPredicts] = useState<number>(0);
+  const [isCheckingAnalysisLimit, setIsCheckingAnalysisLimit] = useState(false);
   const [isAnalysing, setIsAnalysing] = useState<boolean>(false);
   const [aiAnalysis, setAiAnalysis] = useState<string>('');
   const historicalRef = useRef<HTMLDivElement>(null);
-  const chartCardRef = useRef<HTMLDivElement>(null);
+  const chartPlotRef = useRef<HTMLDivElement>(null);
   const mainScrollContainerRef = useRef<HTMLDivElement>(null);
   const aiCardRef = useRef<HTMLDivElement>(null);
-  const aiBottomRef = useRef<HTMLDivElement>(null);
+  const followAnalysisRef = useRef<(() => void) | null>(null);
   const tabContentRef = useRef<HTMLDivElement>(null);
-  const lastScrollTimeRef = useRef<number>(0);
 
   const [aiLoadingMessageIndex, setAiLoadingMessageIndex] = useState<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  // Typewriter streaming queue refs
-  const streamQueueRef = useRef<string>('');
-  const isTypewritingRef = useRef<boolean>(false);
-  const streamFinishedRef = useRef<boolean>(false);
-  const streamRafRef = useRef<number | null>(null);
+  const [analysisError, setAnalysisError] = useState('');
+  const [analysisWasCached, setAnalysisWasCached] = useState(false);
 
-  // Cycle loading messages when analysing and no text has arrived yet
   useEffect(() => {
-    if (isAnalysing && !aiAnalysis) {
-      const timer = setInterval(() => {
-        setAiLoadingMessageIndex(prev => (prev + 1) % AI_LOADING_MESSAGES.length);
-      }, 2200);
-      return () => clearInterval(timer);
-    } else {
-      setAiLoadingMessageIndex(0);
-    }
+    if (!isAnalysing || aiAnalysis) return;
+    const timer = setInterval(() => {
+      setAiLoadingMessageIndex(prev => (prev + 1) % AI_LOADING_MESSAGES.length);
+    }, 2200);
+    return () => clearInterval(timer);
   }, [isAnalysing, aiAnalysis]);
 
-  const scrollToBottom = useCallback((smooth = false) => {
-    // 1. Scroll desktop container
-    if (historicalRef.current && historicalRef.current.scrollHeight > historicalRef.current.clientHeight) {
-      if (smooth) {
-        historicalRef.current.scrollTo({ top: historicalRef.current.scrollHeight, behavior: 'smooth' });
-      } else {
-        historicalRef.current.scrollTop = historicalRef.current.scrollHeight;
-      }
-    }
-    // 2. Scroll mobile container
-    if (mainScrollContainerRef.current && mainScrollContainerRef.current.scrollHeight > mainScrollContainerRef.current.clientHeight) {
-      if (smooth) {
-        mainScrollContainerRef.current.scrollTo({ top: mainScrollContainerRef.current.scrollHeight, behavior: 'smooth' });
-      } else {
-        mainScrollContainerRef.current.scrollTop = mainScrollContainerRef.current.scrollHeight;
-      }
-    }
-    // 3. Fallback element scroll
-    if (aiBottomRef.current) {
-      aiBottomRef.current.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'end' });
-    }
-  }, []);
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
 
-  // Push incoming chunk/text into typewriter stream queue
-  const pushToStreamQueue = useCallback((text: string) => {
-    if (!text) return;
-    streamQueueRef.current += text;
-    if (!isTypewritingRef.current) {
-      isTypewritingRef.current = true;
-      runTypewriterTick();
-    }
-  }, []);
+  const isChartModal = Boolean(onClose);
 
-  const runTypewriterTick = useCallback(() => {
-    if (streamRafRef.current) cancelAnimationFrame(streamRafRef.current);
-
-    const step = () => {
-      const qLen = streamQueueRef.current.length;
-      if (qLen > 0) {
-        let sliceSize = 2;
-        if (qLen > 800) {
-          sliceSize = Math.min(45, Math.ceil(qLen / 20));
-        } else if (qLen > 300) {
-          sliceSize = 20;
-        } else if (qLen > 100) {
-          sliceSize = 8;
-        } else if (qLen > 25) {
-          sliceSize = 4;
-        }
-
-        const nextChars = streamQueueRef.current.slice(0, sliceSize);
-        streamQueueRef.current = streamQueueRef.current.slice(sliceSize);
-
-        setAiAnalysis(prev => prev + nextChars);
-
-        // Auto-scroll follow
-        const now = Date.now();
-        if (now - lastScrollTimeRef.current > 100) {
-          lastScrollTimeRef.current = now;
-          scrollToBottom(false);
-        }
-
-        streamRafRef.current = requestAnimationFrame(step);
-      } else {
-        isTypewritingRef.current = false;
-        if (streamFinishedRef.current) {
-          setIsAnalysing(false);
-          setTimeout(() => scrollToBottom(true), 100);
-        }
-      }
-    };
-
-    streamRafRef.current = requestAnimationFrame(step);
-  }, [scrollToBottom]);
-
-  const finishStream = useCallback(() => {
-    streamFinishedRef.current = true;
-    if (!isTypewritingRef.current && streamQueueRef.current.length === 0) {
-      setIsAnalysing(false);
-      setTimeout(() => scrollToBottom(true), 100);
-    }
-  }, [scrollToBottom]);
-
-  // Cleanup typewriter on unmount
   useEffect(() => {
-    return () => {
-      if (streamRafRef.current) cancelAnimationFrame(streamRafRef.current);
-      if (abortControllerRef.current) abortControllerRef.current.abort();
-    };
-  }, []);
+    const card = aiCardRef.current;
+    if (activeTab !== 'AI Predict' || !isAnalysing || !card) return;
 
-  const renderMarkdown = (text: string) => {
-    if (!text) return { __html: '' };
-    try {
-      const textToRender = isAnalysing
-        ? text + ' <span class="ai-cursor inline-block w-1.5 h-3.5 ml-0.5 bg-brand-blue rounded-xs animate-pulse align-middle"></span>'
-        : text;
-      const html = marked.parse(textToRender) as string;
-      return { __html: DOMPurify.sanitize(html) };
-    } catch (e) {
-      console.error('Failed to parse markdown', e);
-      return { __html: text };
-    }
-  };
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const watchScroll = () => {
+      const scroller = isChartModal
+        ? (desktop.matches ? historicalRef.current : mainScrollContainerRef.current)
+        : (document.scrollingElement as HTMLElement | null);
+      if (!scroller) return;
+
+      const scrollTarget = isChartModal ? scroller : document;
+      const previousAnchor = scroller.style.overflowAnchor;
+      scroller.style.overflowAnchor = 'none';
+      const inset = 16;
+      const viewport = () => isChartModal
+        ? { top: scroller.getBoundingClientRect().top, height: scroller.clientHeight }
+        : { top: 0, height: window.innerHeight };
+      const distanceToEnd = () => {
+        const { top, height } = viewport();
+        return card.getBoundingClientRect().bottom - (top + height - inset);
+      };
+      let following = true;
+      let lastScrollTop = scroller.scrollTop;
+
+      const scrollBy = (distance: number) => {
+        if (Math.abs(distance) < 1) return;
+        scroller.scrollBy({ top: distance, behavior: 'instant' });
+        lastScrollTop = scroller.scrollTop;
+      };
+
+      const onScroll = () => {
+        if (scroller.scrollTop === lastScrollTop) return;
+        lastScrollTop = scroller.scrollTop;
+        following = Math.abs(distanceToEnd()) <= 48;
+      };
+
+      const follow = () => {
+        onScroll();
+        if (following) scrollBy(Math.max(0, distanceToEnd()));
+      };
+
+      const startOffset = card.getBoundingClientRect().top - viewport().top - inset;
+      scrollBy(startOffset < 0 ? startOffset : Math.min(startOffset, Math.max(0, distanceToEnd())));
+      scrollTarget.addEventListener('scroll', onScroll, { passive: true });
+      const observer = new ResizeObserver(follow);
+      observer.observe(card);
+      followAnalysisRef.current = follow;
+
+      return () => {
+        observer.disconnect();
+        scrollTarget.removeEventListener('scroll', onScroll);
+        scroller.style.overflowAnchor = previousAnchor;
+        followAnalysisRef.current = null;
+      };
+    };
+
+    let stopWatching = watchScroll();
+    const onViewportChange = () => {
+      stopWatching?.();
+      stopWatching = watchScroll();
+    };
+    if (isChartModal) desktop.addEventListener('change', onViewportChange);
+    return () => {
+      desktop.removeEventListener('change', onViewportChange);
+      stopWatching?.();
+    };
+  }, [activeTab, isAnalysing, isChartModal]);
+
+  // Align the latest text after React lays it out, including the final chunk.
+  useLayoutEffect(() => {
+    followAnalysisRef.current?.();
+  }, [aiAnalysis, isAnalysing]);
 
   const handleAIPredictClick = async () => {
-    if (isAnalysing) return;
+    if (isAnalysing || abortControllerRef.current) return;
 
-    const hasAuth = Boolean(
-      userType ||
-      (typeof document !== 'undefined' && (document.cookie.includes('auth_token=') || document.cookie.includes('user_info=') || document.cookie.includes('__Secure-uid=')))
-    );
-
-    if (!hasAuth) {
-      router.push(`/${lang || 'en'}/login`);
-      return;
-    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    abortControllerRef.current = controller;
+    setIsCheckingAnalysisLimit(true);
+    let completed = false;
+    const type = isFreight ? 'FREIGHT' : 'PRODUCT';
 
     try {
-      const type = (isFreight || String(item.category || '').toUpperCase().includes('FREIGHT')) ? 'FREIGHT' : 'PRODUCT';
       const limitRes = await checkPriceAnalysisLimitAction(type, lang);
+      signal.throwIfAborted();
       const canCreate = limitRes?.data?.can_create ?? limitRes?.can_create;
       const isPermitted = canCreate === true || canCreate === 1;
 
@@ -667,6 +656,9 @@ export default function MobileCommodityChart({
         }
         const indication = limitRes?.response_indication || limitRes?.data?.response_indication;
         const isKyc = indication === 'NOT_VERIFIED' || indication === 'KYC_REQUIRED';
+        if (!isKyc && canCreate === undefined && !['MEMBERSHIP_REQUIRED', 'LIMIT_OVER'].includes(indication)) {
+          throw new Error('Could not check AI Predict access. Please try again.');
+        }
         setKycTitle(isKyc ? 'Verification Required' : 'Feature Limit Reached');
         setKycMessage(
           isKyc
@@ -688,90 +680,56 @@ export default function MobileCommodityChart({
         setIsKYCModalOpen(true);
         return;
       }
-    } catch (err) {
-      console.error('Error checking price analysis limit:', err);
-    }
+      setActiveTab('AI Predict');
+      setIsCheckingAnalysisLimit(false);
+      setIsAnalysing(true);
+      setAiAnalysis('');
+      setAnalysisError('');
+      setAnalysisWasCached(false);
+      setAiLoadingMessageIndex(0);
 
-    // 1. Switch to AI Predict tab and start analysis only after limit check passes
-    setActiveTab('AI Predict');
-    setIsAnalysing(true);
-    setAiAnalysis('');
-
-    // Reset typewriter queue & any previous stream
-    if (streamRafRef.current) cancelAnimationFrame(streamRafRef.current);
-    if (abortControllerRef.current) abortControllerRef.current.abort();
-    streamQueueRef.current = '';
-    isTypewritingRef.current = false;
-    streamFinishedRef.current = false;
-
-    // Smoothly scroll down so the AI Predict card is in view
-    setTimeout(() => {
-      if (aiCardRef.current) {
-        aiCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }, 50);
-
-    try {
-      // 2. Safe background snapshot of chart
-      let chartBlob: Blob | null = null;
-      try {
-        const targetNode = chartCardRef.current || historicalRef.current;
-        if (targetNode) {
-          const dataUrl = await Promise.race([
-            toPng(targetNode, {
-              cacheBust: true,
-              backgroundColor: '#ffffff',
-              pixelRatio: 1,
-              filter: (node: any) => !node?.classList?.contains('no-export'),
-            }),
-            new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), 1200))
-          ]).catch(() => null);
-
-          if (dataUrl && typeof dataUrl === 'string' && dataUrl.includes(',')) {
-            const arr = dataUrl.split(',');
-            const mime = arr[0].match(/:(.*?);/)?.[1] || 'image/png';
-            const bstr = atob(arr[1]);
-            let n = bstr.length;
-            const u8arr = new Uint8Array(n);
-            while (n--) {
-              u8arr[n] = bstr.charCodeAt(n);
-            }
-            chartBlob = new Blob([u8arr], { type: mime });
-          }
-        }
-      } catch (snapshotErr) {
-        console.warn('[PriceAnalysis] Snapshot bypassed:', snapshotErr);
+      if (isLoading || priceHistory.filter(point => Number.isFinite(point.price) && Number.isFinite(Date.parse(point.date))).length < 2) {
+        throw new Error(isLoading
+          ? 'Wait for the price chart to load, then try again.'
+          : 'AI Predict needs at least two historical prices for this chart.');
       }
 
-      if (!chartBlob) {
-        chartBlob = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 65, 84, 120, 156, 99, 0, 1, 0, 0, 5, 0, 1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130])], { type: 'image/png' });
+      const plot = chartPlotRef.current;
+      const chartBlob = plot?.querySelector('.recharts-area-curve')
+        ? await toBlob(plot, {
+            backgroundColor: getComputedStyle(plot.parentElement ?? plot).backgroundColor,
+            pixelRatio: 1,
+            skipFonts: true,
+            filter: node => !node.classList?.contains('no-export'),
+          }).catch(() => null)
+        : null;
+      signal.throwIfAborted();
+      if (!chartBlob?.size) {
+        throw new Error('The chart image could not be captured. Please try again.');
       }
 
-      const type = (isFreight || String(item.category || '').toUpperCase().includes('FREIGHT')) ? 'FREIGHT' : 'PRODUCT';
-      const targetFavId = item.favoriteProductId || (item as any).favoritePortId || (item as any).favouritePortId || item.id;
+      const targetFavId = (isFreight
+        ? item.favoritePortId || item.favouritePortId
+        : item.favoriteProductId) || apiProduct?.favourite_record_id || apiProduct?.id || item.id;
       const formData = new FormData();
       formData.append('favourite_record_id', String(targetFavId));
       formData.append('type', type);
       formData.append('chart', chartBlob, 'chart.png');
-      formData.append('commodity_name', String(item.product || (item as any).name || (item as any).title || ''));
-      formData.append('category_name', String(item.category || ''));
-      formData.append('current_price', String(item.price || (item as any).current_price || ''));
-      formData.append('loading_port', String(item.pol || (item as any).originPort || ''));
-      formData.append('destination_port', String(item.pod || (item as any).destinationPort || ''));
-      formData.append('incoterm', String(item.term || 'FOB'));
-      formData.append('shipping_container', String(item.shipBy || ''));
-      formData.append('country', String(item.country || ''));
-      
-      const response = await tradingService.createPriceAnalysis(formData, lang);
-      
-      if (!response.ok) {
+
+      const response = await tradingService.createPriceAnalysis(formData, lang, signal);
+      const contentType = response.headers.get('content-type') || '';
+      const json = contentType.includes('application/json') ? await response.json() : null;
+      const indication = json?.data?.response_indication ?? json?.response_indication;
+
+      const canCreateAnalysis = json?.data?.can_create;
+      if (!response.ok || json?.success === false || json?.success === 0 || canCreateAnalysis === false || canCreateAnalysis === 0) {
         if (response.status === 401) {
           router.push(`/${lang || 'en'}/login`);
           setIsAnalysing(false);
           return;
         }
 
-        const errorJson = await response.json().catch(() => ({}));
+        const errorJson = json ?? {};
         const rawErrorMsg = errorJson.message || errorJson.error || '';
         const errorMsg = /^Cannot (POST|PATCH|GET|PUT|DELETE)\b/i.test(rawErrorMsg) || /^\/api\//i.test(rawErrorMsg)
           ? 'AI Price Analysis is temporarily unavailable. Please try again later.'
@@ -783,8 +741,9 @@ export default function MobileCommodityChart({
           /limit over/i.test(errorMsg) ||
           /limit reached/i.test(errorMsg) ||
           /quota/i.test(errorMsg) ||
-          errorJson.response_indication === 'MEMBERSHIP_REQUIRED' ||
-          errorJson.response_indication === 'LIMIT_OVER';
+          indication === 'MEMBERSHIP_REQUIRED' ||
+          indication === 'LIMIT_OVER' ||
+          indication === 'UPGRADE_PLAN';
 
         if (isMembershipRestricted) {
           const status = getMembershipStatus(null, lang);
@@ -805,197 +764,105 @@ export default function MobileCommodityChart({
           }
           setIsKYCModalOpen(true);
         } else {
-          toast.error(errorMsg);
+          throw new Error(errorMsg);
         }
-
-        setIsAnalysing(false);
         return;
       }
 
-      const contentType = response.headers.get('content-type') || '';
-      
-      const parseStreamReader = async (body: ReadableStream<Uint8Array>) => {
-        const reader = body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let receivedAny = false;
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          buffer = buffer.replace(/\r\n/g, '\n');
-
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
-
-          let currentEvent = 'message';
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line) continue;
-
-            if (line.startsWith('event:')) {
-              currentEvent = line.substring(6).trim();
-              continue;
-            }
-
-            if (line.startsWith('data:')) {
-              const dataStr = line.substring(5).trim();
-              if (!dataStr) continue;
-
-              if (dataStr === '[DONE]' || dataStr === '"[DONE]"') {
-                return true;
-              }
-
-              receivedAny = true;
-
-              try {
-                const dataObj = JSON.parse(dataStr);
-                const parsedType = dataObj.type || currentEvent;
-
-                if (parsedType === 'replay' || dataObj.is_cached) {
-                  const replayText = dataObj.content ?? dataObj.details ?? dataObj.data?.details ?? '';
-                  if (replayText) pushToStreamQueue(replayText);
-                  continue;
-                }
-
-                if (parsedType === 'done') {
-                  return true;
-                }
-
-                if (parsedType === 'error') {
-                  pushToStreamQueue(`\n\n**Error:** ${dataObj.message || 'Stream error'}`);
-                  return true;
-                }
-
-                const chunkContent = 
-                  dataObj.chunk ?? 
-                  dataObj.content ?? 
-                  dataObj.text ?? 
-                  dataObj.delta?.content ?? 
-                  dataObj.choices?.[0]?.delta?.content ?? 
-                  dataObj.data?.chunk ?? 
-                  dataObj.data?.content ?? 
-                  '';
-
-                if (chunkContent) {
-                  pushToStreamQueue(chunkContent);
-                } else if (dataObj.details || dataObj.data?.details) {
-                  pushToStreamQueue(dataObj.details || dataObj.data?.details);
-                } else if (typeof dataObj === 'string') {
-                  pushToStreamQueue(dataObj);
-                }
-              } catch {
-                pushToStreamQueue(dataStr.replace(/\\n/g, '\n'));
-              }
-            }
-          }
-        }
-
-        // Check leftover in buffer
-        if (buffer.trim().startsWith('data:')) {
-          const dataStr = buffer.trim().substring(5).trim();
-          if (dataStr && dataStr !== '[DONE]') {
-            try {
-              const dataObj = JSON.parse(dataStr);
-              const chunk = dataObj.chunk ?? dataObj.content ?? dataObj.details ?? '';
-              if (chunk) pushToStreamQueue(chunk);
-            } catch {
-              pushToStreamQueue(dataStr.replace(/\\n/g, '\n'));
-            }
-          }
-        }
-
-        return receivedAny;
+      let report = '';
+      const showText = (text: string, replace = false, cached = false) => {
+        if (cached) setAnalysisWasCached(true);
+        report = replace ? text : report + text;
+        setAiAnalysis(report);
       };
 
-      if (contentType.includes('application/json')) {
-        const json = await response.json();
-        
-        // 1. Cached response or instant details
-        if (json.data && (json.data.is_cached || !json.data.job_id) && json.data.details) {
-          pushToStreamQueue(json.data.details);
-          finishStream();
-          return;
-        } 
-        
-        // 2. Job created with job_id -> Connect SSE stream immediately
-        if (
-          json.message?.includes('Price analysis job created') || 
-          json.data?.response_indication === 'CREATED' || 
-          json.data?.job_id
-        ) {
-          const jobId = json.data?.job_id || '';
-          const jobType = (json.data?.type || type).toLowerCase();
-          
-          const abortController = new AbortController();
-          abortControllerRef.current = abortController;
-          
-          let sseSuccess = false;
-          try {
-            const streamUrl = tradingService.getPriceAnalysisStreamUrl(jobType, jobId, lang);
-            const streamResponse = await fetch(streamUrl, {
-              headers: { 'Accept': 'text/event-stream' },
-              signal: abortController.signal
-            });
-            
-            if (streamResponse.ok && streamResponse.body) {
-              const received = await parseStreamReader(streamResponse.body);
-              sseSuccess = Boolean(received || streamQueueRef.current);
-            }
-          } catch (e: any) {
-            if (e.name !== 'AbortError') {
-              console.warn('[PriceAnalysis] Immediate SSE Stream connection failed:', e);
-            }
-          }
-
-          // Fallback to polling if stream didn't deliver data
-          if (!sseSuccess && !streamQueueRef.current) {
-            let attempts = 0;
-            while (attempts < 15) {
-              await new Promise(resolve => setTimeout(resolve, 1500));
-              attempts++;
-              try {
-                const pollRes = await tradingService.getPriceAnalysisStatus(jobType, jobId, lang);
-                if (pollRes.ok) {
-                  const pollJson = await pollRes.json();
-                  const status = String(
-                    pollJson.data?.phase || 
-                    pollJson.phase || 
-                    pollJson.data?.status || 
-                    pollJson.status || 
-                    pollJson.data?.job_status || 
-                    ''
-                  ).toUpperCase();
-
-                  if (status === 'COMPLETED' || status === 'FINISHED' || pollJson.data?.details) {
-                    if (pollJson.data?.details) {
-                      pushToStreamQueue(pollJson.data.details);
-                    }
-                    break;
-                  } else if (status === 'ERROR' || status === 'FAILED') {
-                    pushToStreamQueue('An error occurred during analysis: ' + (pollJson.message || pollJson.data?.error || 'Failed'));
-                    break;
-                  }
-                }
-              } catch (pollErr) {
-                console.error('[PriceAnalysis] Fallback poll error:', pollErr);
-              }
-            }
-          }
-        } else {
-          pushToStreamQueue(json.message || 'No analysis available.');
-        }
-      } else if (response.body) {
-        await parseStreamReader(response.body);
+      const details = json?.data?.details ?? json?.details;
+      const jobId = json?.data?.job_id ?? json?.job_id;
+      const cached = Boolean(json?.data?.is_cached ?? json?.is_cached);
+      if (typeof details === 'string' && details.trim() && (cached || !jobId)) {
+        setAnalysisWasCached(cached);
+        showText(details, true);
+        completed = true;
+        return;
       }
-    } catch (err: any) {
-      console.error('Failed to analyze chart:', err);
-      toast.error(`Failed to analyze chart: ${err.message || 'Unknown error'}`);
+
+      if (contentType.includes('text/event-stream') && response.body) {
+        completed = await readPriceAnalysisStream(response.body, showText) && Boolean(report.trim());
+      } else if (jobId) {
+        const jobType = String(json?.data?.type ?? json?.type ?? type).toLowerCase();
+        const jobSignal = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
+        const streamUrl = tradingService.getPriceAnalysisStreamUrl(jobType, String(jobId), lang);
+        for (let attempt = 0; !completed; attempt++) {
+          if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1500));
+          signal.throwIfAborted();
+          if (jobSignal.aborted) break;
+
+          const statusResponse = await tradingService.getPriceAnalysisStatus(jobType, String(jobId), lang, jobSignal).catch(() => null);
+          if (!statusResponse) continue;
+          if (statusResponse.status === 401) {
+            router.push(`/${lang}/login`);
+            return;
+          }
+          if (statusResponse.status === 404) {
+            throw new Error('This analysis job could not be found. Please start a new analysis.');
+          }
+          if (!statusResponse.ok) continue;
+          const statusJson = await statusResponse.json().catch(() => null);
+          if (!statusJson) continue;
+          const statusData = statusJson.data ?? statusJson;
+          const status = String(statusData.phase ?? statusData.status ?? statusData.job_status ?? '').toUpperCase();
+          if (status === 'ERROR' || status === 'FAILED') {
+            throw new Error(statusData.error || statusData.message || statusJson.message || 'AI Price Analysis failed.');
+          }
+          if (status === 'NOT_FOUND') {
+            throw new Error('This analysis job could not be found. Please start a new analysis.');
+          }
+          if (status === 'COMPLETED' && typeof statusData.details === 'string' && statusData.details.trim()) {
+            setAnalysisWasCached(Boolean(statusData.is_cached));
+            showText(statusData.details, true);
+            completed = true;
+            break;
+          }
+          if (status !== 'GENERATING' && status !== 'COMPLETED') continue;
+
+          try {
+            const stream = await fetch(streamUrl, { headers: { Accept: 'text/event-stream' }, signal: jobSignal });
+            if (stream.status === 401) {
+              router.push(`/${lang}/login`);
+              return;
+            }
+            if (stream.ok && stream.body && stream.headers.get('content-type')?.includes('text/event-stream')) {
+              completed = await readPriceAnalysisStream(stream.body, showText) && Boolean(report.trim());
+            }
+          } catch (error) {
+            if (error instanceof PriceAnalysisStreamError) throw error;
+            // The next connection replays any text generated while the stream was interrupted.
+          }
+        }
+        if (!completed && jobSignal.aborted) {
+          throw new Error('The analysis took too long. Please try again.');
+        }
+      } else if (json?.data?.is_job_exist) {
+        throw new Error(json.message || 'An analysis is already in progress. Please try again shortly.');
+      }
+
+      if (!completed) {
+        throw new Error('The server did not return a complete analysis. Please try again.');
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        const message = error instanceof Error ? error.message : 'AI Price Analysis failed.';
+        setAnalysisError(message);
+        setActiveTab('AI Predict');
+      }
     } finally {
-      finishStream();
-      setRefreshAiPredicts(prev => prev + 1);
+      if (!signal.aborted) {
+        setIsCheckingAnalysisLimit(false);
+        setIsAnalysing(false);
+        if (!completed) setAiAnalysis('');
+        if (completed) setRefreshAiPredicts(prev => prev + 1);
+      }
+      abortControllerRef.current = null;
     }
   };
 
@@ -1492,16 +1359,6 @@ export default function MobileCommodityChart({
     return priceHistory;
   }, [priceHistory, item.price, item.change, isFreight, isLoading]);
 
-  // Clean data updates without artificial timer delay
-  useEffect(() => {
-    if (chartData.length === 0) {
-      setDisplayChartData([]);
-      return;
-    }
-    setDisplayChartData(chartData);
-    setShowDots(true);
-  }, [chartData]);
-
   // Isolated Specifications Parsing (Runs ONLY when product details change)
   const parsedSpecs = useMemo(() => {
     const rawSpecsHtml = productDetails?.quality_specification || apiProduct?.product?.quality_specification;
@@ -1530,9 +1387,9 @@ export default function MobileCommodityChart({
   }, [productDetails, apiProduct, item.product]);
 
   const filteredData = useMemo(() => {
-    if (brushStartIndex === undefined || brushEndIndex === undefined) return displayChartData;
-    return displayChartData.slice(brushStartIndex, brushEndIndex + 1);
-  }, [displayChartData, brushStartIndex, brushEndIndex]);
+    if (brushStartIndex === undefined || brushEndIndex === undefined) return chartData;
+    return chartData.slice(brushStartIndex, brushEndIndex + 1);
+  }, [chartData, brushStartIndex, brushEndIndex]);
 
   // 52-Week Range (Runs ONLY when full priceHistory updates)
   const { low52, high52 } = useMemo(() => {
@@ -2036,22 +1893,8 @@ export default function MobileCommodityChart({
   const numericCapacity = numericCapacityMatch ? parseFloat(numericCapacityMatch[1]) : 26;
   const fobPrice = apiProduct?.fob_price != null ? apiProduct.fob_price : (productDetails?.loading_ports?.[0]?.price ?? null);
 
-  const activeCommentItem = useMemo(() => {
-    if (hoveredPoint && (hoveredPoint.product_comment || hoveredPoint.freight_comment || hoveredPoint.comment)) {
-      return hoveredPoint;
-    }
-    if (selectedCommentPoint) {
-      return selectedCommentPoint;
-    }
-    return null;
-  }, [hoveredPoint, selectedCommentPoint]);
-
-  const activeCommentDateRef = useRef<string | null>(null);
-  activeCommentDateRef.current = activeCommentItem?.date || null;
-
   // Lightweight 60fps Custom Dot Renderer (zero raster/pulse GPU thrashing)
   const renderCustomDot = useCallback((props: any) => {
-    if (!showDots) return null;
     const { cx, cy, payload } = props;
     if (!payload || cx == null || cy == null) return null;
 
@@ -2064,7 +1907,7 @@ export default function MobileCommodityChart({
 
     if (!hasComment) return null;
 
-    const isSelected = (activeCommentDateRef.current === payload.date);
+    const isSelected = selectedCommentPoint?.date === payload.date;
 
     return (
       <g
@@ -2098,7 +1941,7 @@ export default function MobileCommodityChart({
         />
       </g>
     );
-  }, [showDots]);
+  }, [selectedCommentPoint?.date]);
 
   // Throttled mouse move to prevent 60fps re-renders of the entire 4,000-line component
   const lastHoveredDateRef = useRef<string | null>(null);
@@ -2352,13 +2195,12 @@ export default function MobileCommodityChart({
           : 'overflow-hidden'
         }`}>
         {/* LEFT COLUMN: Chart + Dynamic Tab Content */}
-        <div className="w-full lg:flex-1 lg:overflow-y-auto lg:pr-2.5 space-y-3.5 scrollbar-thin min-w-0 bg-background" ref={historicalRef}>
+        <div className="w-full lg:flex-1 lg:overflow-y-auto lg:pr-2.5 lg:[scrollbar-gutter:stable] space-y-3.5 scrollbar-thin min-w-0 bg-background" ref={historicalRef}>
           {/* Chart Card */}
           <div 
-            ref={chartCardRef}
             className={`w-full bg-card rounded-2xl border border-border p-2.5 min-[390px]:p-3.5 lg:p-4 shadow-xs ${
             activeTab === 'Alert Setups'
-              ? 'sticky top-0 z-20 bg-background/95 backdrop-blur-xs lg:static lg:top-auto'
+              ? 'sticky top-0 z-20 bg-background lg:static lg:top-auto'
               : ''
           }`}>
             {/* Over timeframe header with exact date range */}
@@ -2405,13 +2247,13 @@ export default function MobileCommodityChart({
             </div>
 
             {/* Area / Line Chart with Range Slider Brush & Direct Tooltip Comments */}
-            <div className="w-full h-[140px] min-[390px]:h-[175px] sm:h-[210px] lg:h-[270px] xl:h-[300px] relative animate-in fade-in duration-200">
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none opacity-[0.1] dark:opacity-[0.00] z-0 select-none">
+            <div ref={chartPlotRef} className="w-full h-[140px] min-[390px]:h-[175px] sm:h-[210px] lg:h-[270px] xl:h-[300px] relative">
+              <div className="absolute inset-0 flex flex-col items-center justify-center no-export pointer-events-none opacity-[0.1] dark:opacity-[0.00] z-0 select-none">
                 <Image src="/logo.svg" alt="Agriguru Watermark" width={200} height={50} className="w-[60%] max-w-[200px] h-auto grayscale object-contain" />
               </div>
               
-              {isLoading && displayChartData.length === 0 && (
-                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-background/80 animate-pulse rounded-md">
+              {isLoading && chartData.length === 0 && (
+                <div className="no-export absolute inset-0 z-10 flex flex-col items-center justify-center bg-background/80 rounded-md">
                    <div className="w-full h-full flex flex-col justify-end p-4 opacity-30 gap-2">
                      <div className="h-1/3 border-b border-border w-full flex items-end"><div className="w-full h-[2px] bg-brand-blue/30 scale-x-75 origin-left rounded-full"></div></div>
                      <div className="h-1/3 border-b border-border w-full flex items-end"><div className="w-full h-[2px] bg-brand-blue/30 scale-x-50 origin-left rounded-full"></div></div>
@@ -2419,22 +2261,22 @@ export default function MobileCommodityChart({
                    </div>
                    <div className="absolute inset-0 flex items-center justify-center">
                      <div className="flex items-center gap-2 bg-background px-3 py-1.5 rounded-full shadow-sm border border-border">
-                        <i className="fa-solid fa-chart-line fa-fade text-brand-blue"></i>
+                        <i className="fa-solid fa-chart-line text-brand-blue"></i>
                         <span className="text-[12px] font-medium text-foreground/70">Loading Chart...</span>
                      </div>
                    </div>
                 </div>
               )}
 
-              {isLoading && displayChartData.length > 0 && (
-                <div className="absolute top-2 right-4 z-10 flex items-center gap-1.5 bg-background/90 px-2 py-1 rounded-full shadow-sm border border-border">
+              {isLoading && chartData.length > 0 && (
+                <div className="no-export absolute top-2 right-4 z-10 flex items-center gap-1.5 bg-background/90 px-2 py-1 rounded-full shadow-sm border border-border">
                   <i className="fa-solid fa-circle-notch fa-spin text-brand-blue text-[10px]"></i>
                   <span className="text-[10px] font-semibold text-foreground/70">Updating...</span>
                 </div>
               )}
               <ResponsiveContainer width="100%" height="100%">
                   <AreaChart
-                    data={displayChartData}
+                    data={chartData}
                     margin={{ top: 12, right: 6, left: 0, bottom: 0 }}
                     onMouseMove={handleChartMouseMove}
                     onMouseLeave={handleChartMouseLeave}
@@ -2478,54 +2320,10 @@ export default function MobileCommodityChart({
                     />
                     <Tooltip
                       isAnimationActive={false}
-                      content={({ active, payload }) => {
-                        if (active && payload && payload.length) {
-                          const pt = payload[0].payload;
-                          const hasProductNote = Boolean(pt.product_comment);
-                          const hasFreightNote = Boolean(pt.freight_comment);
-                          const hasGeneralNote = Boolean(pt.comment && !pt.product_comment);
-
-                          return (
-                            <div className="bg-card text-foreground text-[11px] font-bold px-3 py-2 rounded-xl shadow-2xl border border-border max-w-[270px] z-50">
-                              <div className="flex items-center justify-between gap-3 text-foreground/75 text-[10px] font-normal">
-                                <span>{pt.formattedDate}</span>
-                                <span className="text-[13px] text-foreground font-black">${pt.price.toFixed(0)}</span>
-                              </div>
-
-                              {hasProductNote && (
-                                <div className="mt-1.5 pt-1.5 border-t border-border text-left">
-                                  <div className="text-[9px] font-extrabold text-brand-blue uppercase tracking-wider flex items-center gap-1">
-                                    <i className="fa-solid fa-wheat-awn text-[9px]"></i>
-                                    <span>Product Note</span>
-                                  </div>
-                                  <div className="text-[11px] font-normal text-foreground/80 leading-snug mt-0.5">
-                                    {pt.product_comment}
-                                  </div>
-                                </div>
-                              )}
-
-                              {hasFreightNote && (
-                                <div className="mt-1.5 pt-1.5 border-t border-border text-left">
-                                  <div className="text-[9px] font-extrabold text-brand-blue uppercase tracking-wider flex items-center gap-1">
-                                    <i className="fa-solid fa-ship text-[9px]"></i>
-                                    <span>Freight & Logistics</span>
-                                  </div>
-                                  <div className="text-[11px] font-normal text-foreground/80 leading-snug mt-0.5">
-                                    {pt.freight_comment}
-                                  </div>
-                                </div>
-                              )}
-
-                              {hasGeneralNote && (
-                                <div className="mt-1.5 pt-1.5 border-t border-border text-left text-[11px] font-normal text-foreground/80 leading-snug">
-                                  {pt.comment}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        }
-                        return null;
-                      }}
+                      wrapperStyle={{ pointerEvents: 'none' }}
+                      wrapperClassName="no-export"
+                      cursor={{ className: "no-export" }}
+                      content={PriceTooltip}
                     />
 
                     {showAlertInput && (
@@ -2573,20 +2371,15 @@ export default function MobileCommodityChart({
                     )}
 
                     <Area
-                      key={`area-${item?.id || ''}-${timeRange}-${displayChartData.length}`}
                       type="monotone"
                       dataKey="price"
                       stroke={strokeColor}
                       strokeWidth={2.5}
                       fillOpacity={1}
                       fill={`url(#${fillColorId})`}
-                      activeDot={isChartDrawn ? { r: 5, fill: strokeColor, stroke: "var(--card)", strokeWidth: 2 } : false}
-                      dot={isChartDrawn ? renderCustomDot : false}
-                      isAnimationActive={!isChartDrawn}
-                      animationDuration={900}
-                      animationEasing="ease-out"
-                      animationBegin={70}
-                      onAnimationEnd={() => setIsChartDrawn(true)}
+                      activeDot={{ r: 5, fill: strokeColor, stroke: "var(--card)", strokeWidth: 2, className: 'no-export pointer-events-none' }}
+                      dot={renderCustomDot}
+                      isAnimationActive={false}
                     />
 
                     {/* Interactive Chart Range Slider Brush */}
@@ -2605,15 +2398,12 @@ export default function MobileCommodityChart({
                 </ResponsiveContainer>
             </div>
 
-            {/* Highlighting Blue Blinking Dot Notice */}
-            {commentPointsCount > 0 && isChartDrawn && (
-              <div className="flex items-center justify-between text-[11px] text-brand-blue font-semibold pt-2 pb-0.5 px-1.5 animate-in fade-in duration-300">
+            {/* Market note markers */}
+            {commentPointsCount > 0 && (
+              <div className="flex items-center justify-between text-[11px] text-brand-blue font-semibold pt-2 pb-0.5 px-1.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="relative flex h-2.5 w-2.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-blue opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-brand-blue"></span>
-                  </span>
-                  <span>Blue blinking dots on chart indicate market notes</span>
+                  <span className="inline-flex h-2.5 w-2.5 rounded-full bg-brand-blue" />
+                  <span>Blue dots on the chart indicate market notes</span>
                 </div>
                 <span className="text-[10px] bg-brand-blue/10 px-2 py-0.5 rounded-md font-bold text-brand-blue">
                   {commentPointsCount} {commentPointsCount === 1 ? 'Note' : 'Notes'}
@@ -2621,21 +2411,20 @@ export default function MobileCommodityChart({
               </div>
             )}
 
-            {/* Direct Market Comment Intelligence Banner */}
-            {activeCommentItem && (
+            {/* Keep the inline note tied to an explicit selection so hovering
+                over the graph cannot change the height of the scroll area. */}
+            {selectedCommentPoint && (
               <div
-                className="mt-2.5 bg-card border border-brand-blue/30 rounded-2xl p-3 shadow-md animate-in fade-in slide-in-from-top-1  relative"
+                className="relative mt-2.5 bg-card border border-brand-blue/30 rounded-2xl p-3 shadow-md"
                 onClick={(e) => e.stopPropagation()}
               >
-                {selectedCommentPoint && (
-                  <button
-                    onClick={() => setSelectedCommentPoint(null)}
-                    className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-background text-foreground/80 hover:text-brand-blue shadow-xs flex items-center justify-center text-[10px] transition-transform active:scale-90 cursor-pointer border border-border"
-                    aria-label="Close note"
-                  >
-                    <i className="fa-solid fa-xmark"></i>
-                  </button>
-                )}
+                <button
+                  onClick={() => setSelectedCommentPoint(null)}
+                  className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-background text-foreground/80 hover:text-brand-blue shadow-xs flex items-center justify-center text-[10px] transition-transform active:scale-90 cursor-pointer border border-border"
+                  aria-label="Close note"
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
 
                 <div className="flex items-center gap-2 mb-1.5 pr-6">
                   <div className="w-6 h-6 rounded-full bg-brand-blue text-white flex items-center justify-center text-[10px] shrink-0 shadow-xs">
@@ -2647,40 +2436,40 @@ export default function MobileCommodityChart({
                     </span>
                     <span className="text-foreground/30">•</span>
                     <span className="text-[11px] font-bold text-foreground">
-                      {activeCommentItem.formattedDate} (${activeCommentItem.price.toFixed(0)} PMT)
+                      {selectedCommentPoint.formattedDate} (${selectedCommentPoint.price.toFixed(0)} PMT)
                     </span>
                   </div>
                 </div>
 
                 <div className="space-y-1.5 pt-1.5 border-t border-border">
-                  {activeCommentItem.product_comment && (
+                  {selectedCommentPoint.product_comment && (
                     <div className="bg-background/60 rounded-xl px-2.5 py-2 border border-border">
                       <div className="text-[9px] font-bold text-brand-blue uppercase flex items-center gap-1 mb-0.5">
                         <i className="fa-solid fa-wheat-awn text-[9px]"></i>
                         <span>Product Insight</span>
                       </div>
                       <p className="text-[11px] font-medium text-foreground leading-snug">
-                        {activeCommentItem.product_comment}
+                        {selectedCommentPoint.product_comment}
                       </p>
                     </div>
                   )}
 
-                  {activeCommentItem.freight_comment && (
+                  {selectedCommentPoint.freight_comment && (
                     <div className="bg-background/60 rounded-xl px-2.5 py-2 border border-border">
                       <div className="text-[9px] font-bold text-purple-600 dark:text-purple-400 uppercase flex items-center gap-1 mb-0.5">
                         <i className="fa-solid fa-ship text-[9px]"></i>
                         <span>Freight & Logistics</span>
                       </div>
                       <p className="text-[11px] font-medium text-foreground leading-snug">
-                        {activeCommentItem.freight_comment}
+                        {selectedCommentPoint.freight_comment}
                       </p>
                     </div>
                   )}
 
-                  {activeCommentItem.comment && !activeCommentItem.product_comment && (
+                  {selectedCommentPoint.comment && !selectedCommentPoint.product_comment && (
                     <div className="bg-background/60 rounded-xl px-2.5 py-2 border border-border">
                       <p className="text-[11px] font-medium text-foreground leading-snug">
-                        {activeCommentItem.comment}
+                        {selectedCommentPoint.comment}
                       </p>
                     </div>
                   )}
@@ -2897,9 +2686,9 @@ export default function MobileCommodityChart({
                   </div>
                 ) : (
                   <div className="space-y-3.5">
-                    {/* Create New Alert Input Form if adding a new alert */}
+                    {/* Desktop inline create form. Mobile and tablet use the bottom action bar. */}
                     {showAlertInput && !editingAlertId && (
-                      <div className="bg-card rounded-2xl border border-brand-blue/50 p-4 shadow-md mb-3 animate-in fade-in slide-in-from-top-2 duration-200">
+                      <div className="hidden lg:block bg-card rounded-2xl border border-brand-blue/50 p-4 shadow-md mb-3 animate-in fade-in slide-in-from-top-2 duration-200">
                         <div className="flex items-center justify-between mb-3 border-b border-border pb-2">
                           <div className="flex items-center gap-2">
                             <div className="w-6 h-6 rounded-full bg-brand-blue/10 text-brand-blue flex items-center justify-center text-xs font-bold">
@@ -3010,9 +2799,9 @@ export default function MobileCommodityChart({
                                 />
                               )}
 
-                              {/* Inline Edit Input Form directly under the clicked card */}
+                              {/* Desktop inline edit form. Mobile and tablet update from the bottom action bar. */}
                               {isEditingThisCard && (
-                                <div id="active-alert-edit-form" className="bg-card rounded-2xl border border-brand-blue/50 p-4 shadow-md mt-2 animate-in fade-in slide-in-from-top-2 duration-200">
+                                <div id="active-alert-edit-form" className="hidden lg:block bg-card rounded-2xl border border-brand-blue/50 p-4 shadow-md mt-2 animate-in fade-in slide-in-from-top-2 duration-200">
                                   <div className="flex items-center justify-between mb-3 border-b border-border pb-2">
                                     <div className="flex items-center gap-2">
                                       <div className="w-6 h-6 rounded-full bg-brand-blue/10 text-brand-blue flex items-center justify-center text-xs font-bold">
@@ -3127,16 +2916,16 @@ export default function MobileCommodityChart({
             ) : activeTab === 'AI Predict' ? (
               <div className="space-y-3.5">
                 {/* 1. Live/Active AI Price Analysis Box (when analysing OR analysis is available) */}
-                {(isAnalysing || aiAnalysis) && (
-                  <div ref={aiCardRef} className="bg-card rounded-2xl border border-border p-3.5 sm:p-5 shadow-xs flex flex-col transition-all">
+                {(isAnalysing || aiAnalysis || analysisError) && (
+                  <div ref={aiCardRef} className="bg-card rounded-2xl border border-border p-3.5 sm:p-5 shadow-xs flex flex-col">
                     <div className="flex items-center justify-between mb-4 border-b border-border pb-3">
                        <div className="flex items-center gap-2.5">
                          <div className="w-8 h-8 rounded-full bg-brand-blue/10 text-brand-blue flex items-center justify-center text-sm font-bold shadow-xs shrink-0">
                            <i className="fa-solid fa-microchip"></i>
                          </div>
                          <div>
-                           <h2 className="font-extrabold text-[15px] text-foreground">AI Price Analysis</h2>
-                           <p className="text-[11px] text-foreground/60 leading-tight">Powered by Advanced Machine Learning</p>
+                           <h2 className="text-base font-bold text-foreground sm:text-lg">AI Price Analysis</h2>
+                           {analysisWasCached && <p className="text-xs text-muted-foreground">Previously generated analysis</p>}
                          </div>
                        </div>
                        <div className="flex items-center gap-2">
@@ -3144,8 +2933,7 @@ export default function MobileCommodityChart({
                            <button 
                              onClick={() => {
                                setAiAnalysis('');
-                               if (streamRafRef.current) cancelAnimationFrame(streamRafRef.current);
-                               streamQueueRef.current = '';
+                               setAnalysisWasCached(false);
                              }} 
                              className="text-[11px] font-bold bg-muted hover:bg-muted/80 text-foreground px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
                              title="Close analysis"
@@ -3156,6 +2944,7 @@ export default function MobileCommodityChart({
                        </div>
                     </div>
                     
+                    {analysisError && <p className="text-sm text-brand-red" role="alert">{analysisError}</p>}
                     {isAnalysing && !aiAnalysis ? (
                       <div className="flex-1 flex flex-col items-center justify-center py-6 sm:py-10 px-3 text-center animate-in fade-in duration-300">
                         {/* Centered Transparent GIF with Soft Glow */}
@@ -3186,7 +2975,7 @@ export default function MobileCommodityChart({
                           {AI_LOADING_MESSAGES[aiLoadingMessageIndex]}
                         </h3>
                         <p className="text-[12px] text-foreground/60 mt-1 max-w-[320px]">
-                          Synthesizing real-time price signals, trade indicators & market patterns...
+                          Waiting for analysis of this chart’s historical prices…
                         </p>
 
                         {/* Shimmering Progress Line */}
@@ -3195,11 +2984,10 @@ export default function MobileCommodityChart({
                         </div>
                       </div>
                     ) : aiAnalysis ? (
-                      /* Non-scrollable result part: card expands naturally, whole modal scrolls! */
-                      <div className="w-full text-[13px] leading-relaxed prose prose-sm dark:prose-invert max-w-none prose-p:text-foreground/80 prose-headings:text-foreground prose-strong:text-foreground prose-a:text-brand-blue">
-                        <div dangerouslySetInnerHTML={renderMarkdown(aiAnalysis)} />
+                      <div className="min-w-0">
+                        <AIPredictReport markdown={aiAnalysis} />
                         {isAnalysing && (
-                          <div className="flex items-center gap-2 mt-3 pt-2 text-xs text-brand-blue font-semibold not-prose">
+                          <div className="mt-4 flex items-center gap-2 border-t border-border pt-3 text-sm font-medium text-brand-blue" role="status">
                             <span className="relative flex h-2.5 w-2.5">
                               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-blue opacity-75"></span>
                               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-brand-blue"></span>
@@ -3207,7 +2995,6 @@ export default function MobileCommodityChart({
                             <span className="animate-pulse">Thinking & writing analysis...</span>
                           </div>
                         )}
-                        <div ref={aiBottomRef} className="h-2" />
                       </div>
                     ) : null}
                   </div>
@@ -3251,22 +3038,30 @@ export default function MobileCommodityChart({
                       };
 
                       const handleSelectPredict = async () => {
-                        const text = predict.analysis || predict.ai_analysis || predict.description || predict.content || predict.analysis_text;
-                        if (text) {
+                        if (isAnalysing || abortControllerRef.current) return;
+                        const text = predict.details || predict.analysis || predict.ai_analysis || predict.description || predict.content || predict.analysis_text;
+                        setAnalysisError('');
+                        setAnalysisWasCached(true);
+                        if (typeof text === 'string' && text.trim()) {
                           setAiAnalysis(text);
                           toast.success('Loaded AI prediction analysis');
                         } else if (predict.id) {
                           setIsAnalysing(true);
                           try {
-                            const type = (predict.alert_type || predict.predict_type || '').toLowerCase().includes('freight') ? 'freight' : 'product';
+                            const type = isFreight ? 'freight' : 'product';
                             const res = await getPriceAnalysisDetailsAction(type, predict.id, lang);
                             if (res.success && res.data) {
-                              const fetchedText = typeof res.data === 'string' ? res.data : (res.data.analysis || res.data.content || res.data.description || res.data.result || res.data.ai_analysis || JSON.stringify(res.data, null, 2));
-                              setAiAnalysis(fetchedText);
-                              toast.success('Loaded AI prediction analysis');
+                              const fetchedText = typeof res.data === 'string' ? res.data : (res.data.details || res.data.analysis || res.data.content || res.data.description || res.data.result || res.data.ai_analysis);
+                              if (typeof fetchedText === 'string' && fetchedText.trim()) {
+                                setAiAnalysis(fetchedText);
+                                toast.success('Loaded AI prediction analysis');
+                                return;
+                              }
                             }
+                            toast.error('No saved analysis is available for this prediction.');
                           } catch (err) {
                             console.error(err);
+                            toast.error('Could not load the saved analysis.');
                           } finally {
                             setIsAnalysing(false);
                           }
@@ -3297,7 +3092,7 @@ export default function MobileCommodityChart({
                     })}
                     <button 
                       onClick={handleAIPredictClick}
-                      disabled={isAnalysing}
+                      disabled={isAnalysing || isCheckingAnalysisLimit}
                       className="mt-2 w-full py-3 bg-brand-blue/10 text-brand-blue text-[13px] font-bold rounded-xl border border-brand-blue/20 shadow-xs hover:bg-brand-blue/20 active:scale-95 cursor-pointer flex items-center justify-center gap-2"
                     >
                       <i className="fa-solid fa-microchip"></i> {isAnalysing ? 'Analyzing...' : 'Run New AI Analysis'}
@@ -3312,7 +3107,7 @@ export default function MobileCommodityChart({
                     <p className="text-[13px] text-foreground/60 mt-1.5 text-center max-w-[260px]">{common.no_ai_predictions_desc || "You haven't run any AI price predictions for this commodity yet."}</p>
                     <button 
                       onClick={handleAIPredictClick} 
-                      disabled={isAnalysing}
+                      disabled={isAnalysing || isCheckingAnalysisLimit}
                       className="mt-5 px-5 py-2.5 bg-brand-blue text-white text-[13px] font-bold rounded-xl shadow-xs hover:bg-brand-blue/90 active:scale-95 flex items-center gap-2 cursor-pointer"
                     >
                       <i className="fa-solid fa-microchip"></i> {isAnalysing ? 'Analyzing...' : 'Run AI Analysis'}
@@ -3789,7 +3584,7 @@ export default function MobileCommodityChart({
                     <button
                       type="button"
                       onClick={handleAIPredictClick}
-                      disabled={isAnalysing}
+                      disabled={isAnalysing || isCheckingAnalysisLimit}
                       className={`w-full py-2.5 bg-card hover:bg-muted active:scale-95 text-foreground font-bold text-[12px] xl:text-[13px] rounded-xl flex items-center justify-center gap-2 shadow-xs border border-border cursor-pointer ${isAnalysing ? 'opacity-50' : ''}`}
                     >
                       {isAnalysing ? (
@@ -4006,7 +3801,7 @@ export default function MobileCommodityChart({
             <button
               type="button"
               onClick={handleAIPredictClick}
-              disabled={isAnalysing}
+              disabled={isAnalysing || isCheckingAnalysisLimit}
               className={`px-2.5 min-[390px]:px-3.5 py-2 min-[390px]:py-2.5 bg-muted hover:bg-muted/80 active:scale-95 text-foreground font-bold text-[11px] min-[390px]:text-[13px] rounded-xl flex items-center justify-center gap-1.5 shrink-0 shadow-xs border border-border cursor-pointer ${isAnalysing ? 'opacity-50' : ''}`}
             >
               {isAnalysing ? (
@@ -4026,10 +3821,10 @@ export default function MobileCommodityChart({
           className="fixed inset-0 z-[550] flex items-center justify-center p-2 sm:p-4 overscroll-contain overflow-hidden"
         >
           {/* Backdrop */}
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-md transform-gpu" />
+          <div className="absolute inset-0 bg-black/55" />
           
           <div
-            className="relative z-10 bg-card text-foreground rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden border border-border flex flex-col max-h-[92vh] sm:max-h-[85vh] animate-in zoom-in-95 "
+            className="relative z-10 bg-card text-foreground rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden border border-border flex flex-col max-h-[92vh] sm:max-h-[85vh]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}

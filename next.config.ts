@@ -26,6 +26,8 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   experimental: {
+    // Include styles in the initial DOM snapshot so replays survive asset rotation.
+    inlineCss: true,
     cpus: 1,
     staticGenerationMaxConcurrency: 2,
     webpackBuildWorker: true,
@@ -240,6 +242,23 @@ const nextConfig: NextConfig = {
             value: 'no-cache, no-store, must-revalidate',
           },
         ],
+      },
+      {
+        // Clarity can fetch public stylesheets and their fonts across origins.
+        source: '/_next/static/:path*.:ext(css|woff2|woff|ttf)',
+        headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
+      },
+      {
+        source: '/fa-all.min.css',
+        headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
+      },
+      {
+        source: '/webfonts/:file.:ext(woff2|woff|ttf)',
+        headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
+      },
+      {
+        source: '/fonts/inter/:version/:file.woff2',
+        headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
       },
       {
         // Only apply 1-year immutable caching to static media/font assets (NOT blanket .css/.js so /sw.js and non-hashed assets never get stuck stale).

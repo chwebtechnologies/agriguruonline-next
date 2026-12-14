@@ -8,6 +8,7 @@ import { usePathname, useRouter } from 'next/navigation'
 
 import { HeaderGuest, AgriGuruLogo } from './HeaderGuest'
 import { AppMenu } from '@/components/layout/AppMenu'
+import { useCompactHeader } from './useCompactHeader'
 import { getAssetsUrl, getNormalizedUserType, getUserApiUrl, getTradingApiUrl } from '@/lib/api-utils';
 import { isRegularAccount, isMembershipExpired, isUserMember, getUserFromClientCookie } from '@/lib/membership-status';
 import { authService, customFetch } from '@/lib/api';
@@ -100,7 +101,8 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
     }
     return null;
   })
-  const [isScrolled, setIsScrolled] = useState(false)
+  const showHeader = !isGuestPage && !currentPath?.includes('/smart-docs')
+  const { headerRef, categoryBarRef, isCompact } = useCompactHeader(showHeader)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isBecomeMemberOpen, setIsBecomeMemberOpen] = useState(false)
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
@@ -529,31 +531,6 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
   // SSR props are used directly for state initialization above.
   // No useEffect needed to sync them — they are passed once at mount time from the Server Component.
 
-  // Scroll listener for sticky collapse behavior with hysteresis to prevent blinking loops (desktop only)
-  useEffect(() => {
-    let scrolled = false
-    const handleScroll = () => {
-      // isScrolled only controls collapsing the categories bar and switching logo on desktop (>= 1024px)
-      if (window.innerWidth < 1024) return
-
-      const sy = window.scrollY
-
-      if (scrolled) {
-        if (sy < 15) {
-          scrolled = false
-          setIsScrolled(false)
-        }
-      } else {
-        if (sy > 45) {
-          scrolled = true
-          setIsScrolled(true)
-        }
-      }
-    }
-    window.addEventListener('scroll', handleScroll, { passive: true })
-    return () => window.removeEventListener('scroll', handleScroll)
-  }, [])
-
 
 
 
@@ -651,16 +628,15 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
   }
 
   return (
-    <div id="site-header" data-clarity-mask="true" className="w-full flex flex-col z-[70] bg-background sticky top-0" dir={dir}>
-
+    <>
         {/* 2. Main Header Bar (Always sticky) */}
-      <header data-auth="true" className="relative w-full bg-card text-foreground py-2 sm:py-2.5 border-b border-border shadow-sm transition-all duration-300" style={{ paddingLeft: 'var(--ag-container-px)', paddingRight: 'var(--ag-container-px)' }}>
+      <header id="site-header" ref={headerRef} dir={dir} data-auth="true" className="sticky top-0 z-[70] w-full shrink-0 bg-card text-foreground py-2 sm:py-2.5 border-b border-border shadow-sm" style={{ paddingLeft: 'var(--ag-container-px)', paddingRight: 'var(--ag-container-px)' }}>
         <div className="mx-auto max-w-7xl flex items-center justify-between gap-2 sm:gap-4">
 
           {/* Left side group containing Logo/Menu and Search bar with short spacing */}
           <div className="flex items-center flex-1 gap-2 sm:gap-3 md:gap-4 min-w-0">
             {/* Mobile & Desktop Menu Trigger and Logo inline */}
-            <div className="flex items-center shrink-0 w-auto">
+            <div className="flex items-center shrink-0 w-auto lg:min-h-12">
               {/* On Mobile & Tablet (< 1024px): Always show Hamburger Menu */}
               <div className="lg:hidden w-[38px] h-[38px] sm:w-[44px] sm:h-[42px] flex items-center shrink-0">
                 <AppMenu dict={dict} align="left" profile={profile} isOpen={isMenuOpen} onOpenChange={setIsMenuOpen} onOpenBecomeMemberModal={() => setIsBecomeMemberOpen(true)}>
@@ -670,8 +646,8 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                 </AppMenu>
               </div>
               {/* On Desktop / Laptop (>= 1024px): Only show Hamburger Menu when scrolled (replacing Logo) */}
-              {isScrolled && (
-                <div className="hidden lg:block animate-in fade-in duration-300">
+              {isCompact && (
+                <div className="hidden lg:block">
                   <AppMenu dict={dict} align="left" profile={profile} isOpen={isMenuOpen} onOpenChange={setIsMenuOpen} onOpenBecomeMemberModal={() => setIsBecomeMemberOpen(true)}>
                     <div className="flex items-center gap-3 text-foreground hover:text-primary p-1.5 -ml-1.5 rounded transition-colors">
                       <i className="fa-solid fa-bars text-3xl"></i>
@@ -687,7 +663,7 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
               <Link 
                 href={`/${activeLang}`} 
                 aria-label="AgriGuru Online Home" 
-                className={`flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 focus:outline-none rounded shrink-0 ${isScrolled ? 'lg:hidden' : ''}`}
+                className={`flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 focus:outline-none rounded shrink-0 ${isCompact ? 'lg:hidden' : ''}`}
               >
                 <AgriGuruLogo size={48} />
               </Link>
@@ -1120,9 +1096,10 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
 
       {/* 3. Categories Subheader Bar */}
       <div
-        className={`hidden lg:block w-full bg-card text-muted-foreground transition-all duration-300 ease-in-out border-b border-border ${
-          isScrolled ? 'max-h-0 py-0 border-b-0 opacity-0 overflow-hidden' : 'max-h-[100px] py-1 opacity-100 overflow-visible'
-        }`}
+        ref={categoryBarRef}
+        dir={dir}
+        inert={isCompact}
+        className={`relative z-[65] hidden w-full shrink-0 border-b border-border bg-card py-1 text-muted-foreground lg:block ${isCompact ? 'invisible' : ''}`}
         style={{ paddingLeft: 'var(--ag-container-px)', paddingRight: 'var(--ag-container-px)' }}
       >
         <div className="mx-auto w-full max-w-7xl flex items-center justify-between gap-6">
@@ -1199,6 +1176,6 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
         userProfile={profile}
         dict={dict}
       />
-    </div>
+    </>
   )
 }
