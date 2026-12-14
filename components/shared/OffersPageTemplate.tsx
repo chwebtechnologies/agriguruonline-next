@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import { PageHeader } from '@/components/ui/PageHeader'
 import ListingFilters from '@/components/shared/ListingFilters'
 import { OfferCard } from '@/components/shared/OfferCard'

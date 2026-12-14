@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useId } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/FastLink';
 import { usePathname } from 'next/navigation';
 
 export interface SmartDocsModulesDropdownProps {

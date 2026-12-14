@@ -1,216 +1,142 @@
 'use client'
 
-import { useEffect, useState, useRef, useCallback } from 'react'
-import { usePathname, useSearchParams, useRouter } from 'next/navigation'
+import { useEffect, useState, useRef } from 'react'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { forceUnlockScroll } from '@/lib/scroll-lock'
+import { NAVIGATION_START_EVENT } from './FastLink'
+import PageContentSkeleton from './PageContentSkeleton'
 
-export default function NavigationProgress() {
-  const router = useRouter()
+function getPageDestination(href: string) {
+  const url = new URL(href, window.location.href)
+  const { pathname, search } = url
+
+  if (url.origin !== window.location.origin || !['http:', 'https:'].includes(url.protocol)) return
+  if (pathname === window.location.pathname && search === window.location.search) return
+  if (pathname.startsWith('/api/') || /\.(pdf|zip|xlsx|xls|png|jpg|jpeg|svg|webp|csv)$/i.test(pathname)) return
+
+  return pathname + search
+}
+
+export default function NavigationProgress({ label = 'Loading…' }: { label?: string }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const [progress, setProgress] = useState(0)
-  const [isVisible, setIsVisible] = useState(false)
+  const [isPending, setIsPending] = useState(false)
+  const [skeletonSourceUrl, setSkeletonSourceUrl] = useState<string | null>(null)
+  const pendingDestination = useRef<string | null>(null)
+  const query = searchParams.toString()
+  const currentUrl = query ? `${pathname}?${query}` : pathname
+  const previousUrl = useRef(currentUrl)
+  const timeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const skeletonDelay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const showSkeleton = isPending && skeletonSourceUrl === currentUrl
 
-  const currentUrl = `${pathname}?${searchParams.toString()}`
-  const prevUrlRef = useRef(currentUrl)
-  const pendingUrlRef = useRef<string | null>(null)
-  const timerRef = useRef<NodeJS.Timeout | null>(null)
-  const trickleRef = useRef<NodeJS.Timeout | null>(null)
-  const prefetchedUrls = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (currentUrl === previousUrl.current) return
 
-  const completeProgress = useCallback(() => {
-    if (trickleRef.current) {
-      clearInterval(trickleRef.current)
-      trickleRef.current = null
+    previousUrl.current = currentUrl
+    pendingDestination.current = null
+    clearTimeout(timeout.current)
+    clearTimeout(skeletonDelay.current)
+    setSkeletonSourceUrl(null)
+    setIsPending(false)
+    forceUnlockScroll()
+    if (!window.location.hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }, [currentUrl])
+
+  useEffect(() => {
+    const reset = () => {
+      clearTimeout(timeout.current)
+      clearTimeout(skeletonDelay.current)
+      pendingDestination.current = null
+      setSkeletonSourceUrl(null)
+      setIsPending(false)
     }
-    if (timerRef.current) {
-      clearTimeout(timerRef.current)
-      timerRef.current = null
+
+    const start = (destination: string) => {
+      clearTimeout(timeout.current)
+      pendingDestination.current = destination
+      setIsPending(true)
+      clearTimeout(skeletonDelay.current)
+      const sourceUrl = previousUrl.current
+      if (destination.split('?')[0] !== sourceUrl.split('?')[0]) {
+        skeletonDelay.current = setTimeout(() => {
+          window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+          setSkeletonSourceUrl(sourceUrl)
+        }, 150)
+      } else {
+        setSkeletonSourceUrl(null)
+      }
+      timeout.current = setTimeout(reset, 60_000)
     }
 
-    pendingUrlRef.current = null
-    setProgress(100)
-    const fadeTimer = setTimeout(() => {
-      setIsVisible(false)
-      setProgress(0)
-    }, 250)
+    const handleLinkNavigation = (event: Event) => {
+      const destination = getPageDestination((event as CustomEvent<string>).detail)
+      if (!destination) return
 
-    return () => clearTimeout(fadeTimer)
+      if (destination === pendingDestination.current) {
+        event.preventDefault()
+        return
+      }
+
+      start(destination)
+    }
+
+    const handleAnchorClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+
+      const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null
+      if (!(anchor instanceof HTMLAnchorElement) || anchor.hasAttribute('download')) return
+      if (anchor.target && anchor.target.toLowerCase() !== '_self') return
+
+      const destination = getPageDestination(anchor.href)
+      if (destination) start(destination)
+    }
+
+    const handlePopState = () => {
+      const destination = window.location.pathname + window.location.search
+      if (destination !== previousUrl.current) start(destination)
+    }
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) reset()
+    }
+
+    window.addEventListener('popstate', handlePopState)
+    window.addEventListener(NAVIGATION_START_EVENT, handleLinkNavigation)
+    document.addEventListener('click', handleAnchorClick)
+    window.addEventListener('pageshow', handlePageShow)
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+      window.removeEventListener(NAVIGATION_START_EVENT, handleLinkNavigation)
+      document.removeEventListener('click', handleAnchorClick)
+      window.removeEventListener('pageshow', handlePageShow)
+      clearTimeout(timeout.current)
+      clearTimeout(skeletonDelay.current)
+    }
   }, [])
 
-  const startProgress = useCallback((targetHref?: string) => {
-    if (timerRef.current) clearTimeout(timerRef.current)
-    if (trickleRef.current) clearInterval(trickleRef.current)
-
-    if (targetHref) {
-      pendingUrlRef.current = targetHref
-    }
-
-    setIsVisible(true)
-    setProgress(30)
-
-    // Smooth trickle forward so it feels responsive and alive
-    trickleRef.current = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 90) {
-          if (trickleRef.current) clearInterval(trickleRef.current)
-          return 90
-        }
-        const step = Math.max(1.5, (90 - prev) * 0.2)
-        return Math.min(90, prev + step)
-      })
-    }, 150)
-
-    // Safety timeout: 20s for high-latency connections (e.g. 4000ms profiles) so it stays visible until completion
-    timerRef.current = setTimeout(() => {
-      completeProgress()
-    }, 20000)
-  }, [completeProgress])
-
-  // When pathname or searchParams change, navigation completed
-  useEffect(() => {
-    if (currentUrl !== prevUrlRef.current) {
-      prevUrlRef.current = currentUrl
-      pendingUrlRef.current = null
-      // Ensure any leftover scroll locks are cleared on page change
-      forceUnlockScroll()
-      if (typeof window !== 'undefined' && !window.location.hash) {
-        window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
-      }
-      completeProgress()
-    }
-  }, [currentUrl, completeProgress])
-
-  // Global anchor click listener and instant prefetch warmup
-  useEffect(() => {
-    const handleAnchorClick = (e: MouseEvent) => {
-      // Ignore if default was prevented (e.g. modals, tabs, JS click handlers)
-      if (e.defaultPrevented) return
-      // Only left clicks without modifier keys
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-
-      const target = (e.target as HTMLElement).closest('a')
-      if (!target || !target.href) return
-
-      // Ignore download links
-      if (target.hasAttribute('download')) return
-
-      // Ignore target="_blank"
-      const targetAttr = target.getAttribute('target')
-      if (targetAttr && targetAttr !== '_self') return
-
-      try {
-        const targetUrl = new URL(target.href, window.location.href)
-
-        // Must be same origin
-        if (targetUrl.origin !== window.location.origin) return
-
-        // Ignore hash-only changes or same page anchor links
-        if (
-          targetUrl.pathname === window.location.pathname &&
-          targetUrl.search === window.location.search
-        ) {
-          return
-        }
-
-        // Ignore non-http/https protocols (e.g. mailto, tel, javascript)
-        if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') return
-
-        // Ignore static asset downloads or API routes
-        if (
-          targetUrl.pathname.startsWith('/api/') ||
-          /\.(pdf|zip|xlsx|xls|png|jpg|jpeg|svg|webp|csv)$/i.test(targetUrl.pathname)
-        ) {
-          return
-        }
-
-        startProgress(targetUrl.href)
-      } catch {
-        // invalid URL, ignore
-      }
-    }
-
-    // Prefetch warmup on hover / touchstart so skeleton is ready at 0ms before click completes
-    const handleWarmup = (e: Event) => {
-      const target = (e.target as HTMLElement).closest('a')
-      if (!target || !target.href) return
-      if (target.hasAttribute('download')) return
-      const targetAttr = target.getAttribute('target')
-      if (targetAttr && targetAttr !== '_self') return
-
-      try {
-        const targetUrl = new URL(target.href, window.location.href)
-        if (targetUrl.origin !== window.location.origin) return
-        if (
-          targetUrl.pathname === window.location.pathname &&
-          targetUrl.search === window.location.search
-        ) {
-          return
-        }
-        if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') return
-        if (
-          targetUrl.pathname.startsWith('/api/') ||
-          /\.(pdf|zip|xlsx|xls|png|jpg|jpeg|svg|webp|csv)$/i.test(targetUrl.pathname)
-        ) {
-          return
-        }
-
-        const fullPath = targetUrl.pathname + targetUrl.search
-        if (!prefetchedUrls.current.has(fullPath)) {
-          prefetchedUrls.current.add(fullPath)
-          router.prefetch(fullPath)
-        }
-      } catch {}
-    }
-
-    // Use bubbling phase so e.defaultPrevented is accurately checked
-    document.addEventListener('click', handleAnchorClick, false)
-    document.addEventListener('pointerover', handleWarmup, { passive: true, capture: true })
-    document.addEventListener('touchstart', handleWarmup, { passive: true, capture: true })
-    window.addEventListener('popstate', () => startProgress())
-
-    return () => {
-      document.removeEventListener('click', handleAnchorClick, false)
-      document.removeEventListener('pointerover', handleWarmup, { capture: true })
-      document.removeEventListener('touchstart', handleWarmup, { capture: true })
-      window.removeEventListener('popstate', () => startProgress())
-      if (timerRef.current) clearTimeout(timerRef.current)
-      if (trickleRef.current) clearInterval(trickleRef.current)
-    }
-  }, [router, startProgress])
-
-  if (!isVisible && progress === 0) return null
+  if (!isPending) return null
 
   return (
     <>
-      {/* Top Progress Bar */}
-      <div
-        className="fixed top-0 left-0 right-0 z-[999999] h-[3.5px] pointer-events-none overflow-hidden bg-transparent"
-        aria-hidden="true"
-      >
-        <div
-          className="h-full bg-brand-blue shadow-[0_0_12px_rgba(21,108,179,0.9),0_0_4px_rgba(255,255,255,0.8)]"
-          style={{
-            width: `${progress}%`,
-            opacity: progress === 100 ? 0 : 1,
-            transition:
-              progress === 100
-                ? 'width 150ms ease-out, opacity 250ms ease-out 100ms'
-                : 'width 200ms cubic-bezier(0.4, 0, 0.2, 1)',
-          }}
-        />
-      </div>
-
-      {/* Instant Floating Navigation Feedback Badge */}
-      {isVisible && progress < 100 && (
-        <div 
-          className="fixed top-3 right-3 sm:top-4 sm:right-4 z-[999999] pointer-events-none flex items-center gap-2 bg-background/95 backdrop-blur-md border border-border shadow-xl px-3.5 py-1.5 rounded-full text-xs font-medium text-foreground animate-in fade-in slide-in-from-top-2 duration-200"
-          aria-live="polite"
-        >
-          <i className="fa-solid fa-spinner fa-spin text-brand-blue text-sm" />
-          <span>Loading...</span>
+      {showSkeleton && (
+        <div data-navigation-skeleton>
+          <PageContentSkeleton />
         </div>
       )}
+      <div
+        className="pointer-events-none fixed inset-x-0 top-0 z-[999999] h-1 bg-brand-blue/20"
+        aria-hidden="true"
+      >
+        <div className="h-full w-1/3 bg-brand-blue motion-safe:animate-pulse" />
+      </div>
+      <div
+        className="pointer-events-none fixed end-3 top-3 z-[999999] flex items-center gap-2 rounded-full border border-border bg-background px-3.5 py-1.5 text-xs font-medium text-foreground shadow-lg sm:end-4 sm:top-4"
+        role="status"
+      >
+        <span aria-hidden="true" className="size-3.5 rounded-full border-2 border-brand-blue border-e-transparent motion-safe:animate-spin" />
+        {label}
+      </div>
     </>
   )
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/FastLink';
 
 import type { HomeHeroSlide } from './home-hero-slides';
 

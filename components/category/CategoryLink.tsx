@@ -1,7 +1,6 @@
 "use client"
 
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import Link from '@/components/ui/FastLink'
 
 interface CategoryLinkProps {
   href: string
@@ -22,20 +21,10 @@ export default function CategoryLink({
   children, 
   onClick 
 }: CategoryLinkProps) {
-  const router = useRouter()
-
-  const handleWarmup = () => {
-    try {
-      router.prefetch(href)
-    } catch {}
-  }
-
   return (
     <Link 
-      prefetch={true} href={href} 
+      href={href}
       onClick={onClick} 
-      onPointerEnter={handleWarmup}
-      onTouchStart={handleWarmup}
       className={`${baseClassName} ${isActive ? activeClassName : inactiveClassName}`}
     >
       {children}

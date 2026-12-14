@@ -1,7 +1,6 @@
 'use client';
 
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import Link from '@/components/ui/FastLink';
 import { setLastHomeSection } from '@/lib/watchlist-utils';
 
 interface HomeSectionViewAllButtonProps {
@@ -19,22 +18,9 @@ export function HomeSectionViewAllButton({
   className,
   iconClassName = "fa-solid fa-arrow-right ml-2 text-[10px] sm:text-xs"
 }: HomeSectionViewAllButtonProps) {
-  const router = useRouter();
-
   return (
     <Link
       href={href}
-      prefetch={true}
-      onPointerEnter={() => {
-        try {
-          router.prefetch(href);
-        } catch {}
-      }}
-      onTouchStart={() => {
-        try {
-          router.prefetch(href);
-        } catch {}
-      }}
       onClick={() => {
         setLastHomeSection(sectionId);
       }}

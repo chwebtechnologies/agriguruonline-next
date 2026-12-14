@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo, type ReactNode } from 'react'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import { usePathname } from 'next/navigation'
 import type { FooterSections, FooterLinkItem } from '@/types/cms'
 import { whatsappUrl } from './AppDownloadPromo'

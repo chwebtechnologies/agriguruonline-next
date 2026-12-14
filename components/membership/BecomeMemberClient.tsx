@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useTransition, useMemo, useRef } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/FastLink';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { getStoredPlanSelection, clearStoredPlanSelection } from '@/lib/membership-storage';

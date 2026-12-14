@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import Image from 'next/image'
 import { IPhoneFrame } from '../../../components/mobile-app/IPhoneFrame'
 import { PageHeader } from '../../../components/ui/PageHeader'

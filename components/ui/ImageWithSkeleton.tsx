@@ -71,25 +71,16 @@ export default function ImageWithSkeleton({
 
   useEffect(() => {
     const img = imgRef.current
-    if (img) {
-      checkComplete(img)
-      if (!img.complete && typeof img.decode === 'function') {
-        img.decode()
-          .then(() => setIsLoaded(true))
-          .catch(() => {
-            // Decoding failed or pending; onLoad/onError will handle it
-          })
-      }
+    if (!img) return
+
+    checkComplete(img)
+    if (!img.complete && typeof img.decode === 'function') {
+      img.decode().then(() => {
+        if (imgRef.current === img) checkComplete(img)
+      }).catch(() => {
+        // The load or error event handles images the browser could not decode here.
+      })
     }
-
-    // Safety fallback: Ensure images are NEVER permanently stuck with opacity-0
-    // if an onLoad event was missed during hydration or bfcache restore.
-    // NOTE: Does NOT set hasError — only un-hides the image cleanly!
-    const timer = setTimeout(() => {
-      setIsLoaded(true)
-    }, 3500)
-
-    return () => clearTimeout(timer)
   }, [resolvedSrc, checkComplete])
 
   const handleLoad = useCallback(() => {
@@ -118,7 +109,7 @@ export default function ImageWithSkeleton({
     <div className={`relative overflow-hidden w-full h-full bg-card/40 ${skeletonClassName}`}>
       {/* Skeleton shimmer shown while image is loading */}
       {!isLoaded && (
-        <div className="absolute inset-0 bg-muted/40 animate-pulse pointer-events-none z-0" />
+        <div className="absolute inset-0 bg-muted/40 motion-safe:animate-pulse pointer-events-none z-0" />
       )}
       <Image
         ref={setRef}

@@ -3,8 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard';
 import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import Link from '@/components/ui/FastLink';
 import { setLastHomeSection } from '@/lib/watchlist-utils';
 import type { MediaVideoItem } from '@/types/videoGallery';
 import { getAssetsUrl } from '@/lib/api-utils';
@@ -197,7 +196,6 @@ export default function InfiniteVideoGalleryCarousel({
     };
   });
 
-  const router = useRouter();
   const targetHref = `/${lang}/video-gallery`;
 
   return (
@@ -240,9 +238,6 @@ export default function InfiniteVideoGalleryCarousel({
       <div className="flex items-center justify-between mt-2">
         <Link 
           href={targetHref}
-          prefetch={true}
-          onPointerEnter={() => { try { router.prefetch(targetHref); } catch {} }}
-          onTouchStart={() => { try { router.prefetch(targetHref); } catch {} }}
           onClick={() => {
             setLastHomeSection('video-gallery-section');
           }}

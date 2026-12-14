@@ -1,8 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import Link from '@/components/ui/FastLink';
 import MarketReportCard from '@/components/marketReports/MarketReportCard';
 import { setLastHomeSection } from '@/lib/watchlist-utils';
 import type { MarketReportItem } from '@/types/marketReports';
@@ -158,7 +157,6 @@ export default function InfiniteMarketReportsCarousel({
     transition = 'transform 500ms cubic-bezier(0.4, 0, 0.2, 1)';
   }
 
-  const router = useRouter();
   const targetHref = `/${lang}/market-reports`;
 
   return (
@@ -195,9 +193,6 @@ export default function InfiniteMarketReportsCarousel({
         {/* SEO friendly View All link formatted as a normal button */}
         <Link 
           href={targetHref}
-          prefetch={true}
-          onPointerEnter={() => { try { router.prefetch(targetHref); } catch {} }}
-          onTouchStart={() => { try { router.prefetch(targetHref); } catch {} }}
           onClick={() => {
             setLastHomeSection('market-reports-section');
           }}

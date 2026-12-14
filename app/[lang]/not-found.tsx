@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import { headers } from 'next/headers'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 

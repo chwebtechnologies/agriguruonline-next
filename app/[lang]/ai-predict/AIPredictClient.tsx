@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/FastLink';
 import { AIPredictProductCard } from '@/components/alerts/AIPredictProductCard';
 import { AIPredictFreightCard } from '@/components/alerts/AIPredictFreightCard';
 import { ChartBottomSheetContainer, ChartBottomSheetItem } from '@/components/ui/charts/ChartBottomSheetContainer';

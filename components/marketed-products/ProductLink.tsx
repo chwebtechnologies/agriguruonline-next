@@ -1,7 +1,6 @@
 "use client"
 
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import Link from '@/components/ui/FastLink'
 
 interface ProductLinkProps {
   href: string
@@ -18,22 +17,11 @@ export default function ProductLink({
   children, 
   onClick 
 }: ProductLinkProps) {
-  const router = useRouter()
-
-  const handleWarmup = () => {
-    try {
-      router.prefetch(href)
-    } catch {}
-  }
-
   return (
     <Link 
       href={href} 
       className={className} 
       title={title} 
-      prefetch={true}
-      onPointerEnter={handleWarmup}
-      onTouchStart={handleWarmup}
       onClick={onClick}
     >
       {children}

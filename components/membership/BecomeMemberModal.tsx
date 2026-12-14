@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import Link from 'next/link';
+import Link from '@/components/ui/FastLink';
 import { useScrollLock } from '@/lib/scroll-lock';
 
 interface BecomeMemberModalProps {

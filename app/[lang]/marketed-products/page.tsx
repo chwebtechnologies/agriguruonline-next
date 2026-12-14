@@ -1,5 +1,5 @@
 import { cache } from 'react'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { getDictionary } from '@/app/[lang]/dictionaries'

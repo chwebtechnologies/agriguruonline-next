@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { Suspense } from 'react'
+import RelatedContentSkeleton from '@/components/ui/RelatedContentSkeleton'
 import { notFound } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import DOMPurify from 'isomorphic-dompurify'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
@@ -589,7 +590,7 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
                 </div>
               </article>
 
-              <Suspense fallback={null}>
+              <Suspense fallback={<RelatedContentSkeleton />}>
                 <RelatedNews lang={lang} slug={slug} categoryId={article.categories?.[0]?.id} imageBaseUrl={imageBaseUrl} />
               </Suspense>
 

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useTransition } from 'react'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from '@/components/providers/ThemeProvider'
 

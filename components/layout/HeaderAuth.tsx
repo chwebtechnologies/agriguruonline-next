@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import Image from 'next/image'
 import CategoryLink from '@/components/category/CategoryLink'
 import { usePathname, useRouter } from 'next/navigation'

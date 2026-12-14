@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import ParticipationGalleryCard from '@/components/participation-gallery/ParticipationGalleryCard';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import Link from '@/components/ui/FastLink';
 import { setLastHomeSection } from '@/lib/watchlist-utils';
 import type { ParticipationCategory } from '@/types/participationGallery';
 
@@ -156,7 +155,6 @@ export default function InfiniteParticipationCarousel({
     transition = 'transform 500ms cubic-bezier(0.4, 0, 0.2, 1)';
   }
 
-  const router = useRouter();
   const targetHref = `/${lang}/participation-gallery`;
 
   return (
@@ -193,9 +191,6 @@ export default function InfiniteParticipationCarousel({
         {/* SEO friendly View All link formatted as a normal button */}
         <Link 
           href={targetHref}
-          prefetch={true}
-          onPointerEnter={() => { try { router.prefetch(targetHref); } catch {} }}
-          onTouchStart={() => { try { router.prefetch(targetHref); } catch {} }}
           onClick={() => {
             setLastHomeSection('participation-gallery-section');
           }}

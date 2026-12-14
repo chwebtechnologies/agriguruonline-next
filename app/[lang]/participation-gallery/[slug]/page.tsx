@@ -10,7 +10,7 @@ import type {
 import { cache } from 'react'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import { cmsService } from '@/lib/api/cms.service'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 
 export const revalidate = 60;

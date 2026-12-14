@@ -5,7 +5,7 @@ import { catalogId, trackMarketAction, type MarketContext } from '@/lib/market-a
 import React, { useState, useEffect, useLayoutEffect, useMemo, memo, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import Link from '@/components/ui/FastLink';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, Brush, CartesianGrid, ReferenceLine } from 'recharts';
 import type { TooltipContentProps } from 'recharts';
 import { getPriceHistoryAction, getProductDetailsAction, savePriceAlertAction, updatePriceAlertAction, getAlertSetupsAction, getAiPredictsAction, getFavoriteProductsAction, getPriceAnalysisDetailsAction, checkPriceAlertLimitAction, checkPriceAnalysisLimitAction } from '@/app/actions/charts';
@@ -2111,7 +2111,6 @@ export default function MobileCommodityChart({
           {isFullScreen && !onClose && (
             <Link
               href={isFreight ? `/${lang || 'en'}/freight-charts` : `/${lang || 'en'}/product-charts`}
-              prefetch={true}
               onClick={(e) => {
                 e.preventDefault();
                 chartAction('chart_back');

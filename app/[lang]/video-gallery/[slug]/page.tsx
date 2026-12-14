@@ -10,7 +10,7 @@ import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/l
 import YouTubeEmbedPlayer from '@/components/ui/YouTubeEmbedPlayer'
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard'
 import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 
 export const revalidate = 60;
 

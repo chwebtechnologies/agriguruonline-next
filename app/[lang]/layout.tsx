@@ -2,18 +2,18 @@ import type { Metadata, Viewport } from 'next'
 import Script from 'next/script'
 import { notFound } from 'next/navigation'
 import Header from '@/components/layout/Header'
-import { HeaderGuest, HeaderGuestStatic, HeaderGuestSkeleton } from '@/components/layout/HeaderGuest'
+import { HeaderGuestSkeleton } from '@/components/layout/HeaderGuest'
 import dynamic from 'next/dynamic'
 const Footer = dynamic(() => import('@/components/layout/Footer'))
 import AnnouncementBar from '@/components/layout/AnnouncementBar'
 import NavigationProgress from '@/components/ui/NavigationProgress'
+import PageContentSkeleton from '@/components/ui/PageContentSkeleton'
 import ScrollToTop from '@/components/layout/ScrollToTop'
 import { Suspense } from 'react'
 import { Toaster } from 'sonner'
 import ServiceWorkerRegister from '@/components/ui/ServiceWorkerRegister'
 import { getDictionary } from '@/app/[lang]/dictionaries'
-import { getCategories } from '@/lib/category'
-import { getTradingApiUrl, getAssetsUrl, withTimeout } from '@/lib/api-utils'
+import { getAssetsUrl } from '@/lib/api-utils'
 import { getSafeLanguage, getSiteUrl, isValidLanguage, SEO_DICTIONARY, getRobotsMetadata } from '@/lib/seo'
 import { NotificationProvider } from '@/components/providers/NotificationProvider'
 import { NotificationPermissionPopup } from '@/components/modals/NotificationPermissionPopup'
@@ -21,7 +21,6 @@ import GuestAppPromo from '@/components/modals/GuestAppPromo'
 import { ThemeProvider } from '@/components/providers/ThemeProvider'
 import OfflineNotification from '@/components/layout/OfflineNotification'
 
-import FontAwesomeLoader from '@/components/ui/FontAwesomeLoader'
 import '../globals.css'
 import '../inter.css'
 
@@ -101,24 +100,7 @@ export default async function LocalizedRootLayout(props: {
   if (!isValidLanguage(activeLang)) notFound()
   const dir = activeLang === 'ar' ? 'rtl' : 'ltr'
 
-  const [rawDict, apiCategories] = await Promise.all([
-    getDictionary(activeLang),
-    withTimeout(getCategories(activeLang), 1200, [])
-  ])
-  const tradingApiUrl = getTradingApiUrl()
-  const assetsUrl = getAssetsUrl()
-  const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl.slice(0, -1) : assetsUrl
-  const categoriesApiUrl = `${tradingApiUrl.replace(/\/$/, '')}/category`
-
-  const categories = apiCategories
-    .filter(cat => cat.is_active !== false)
-    .map(cat => {
-      const name = cat.name
-      return {
-        name,
-        href: `/${activeLang}/category/${cat.slug}`
-      }
-    })
+  const rawDict = await getDictionary(activeLang)
 
   const defaultNavigation = {
     login: "Login",
@@ -187,8 +169,6 @@ export default async function LocalizedRootLayout(props: {
         })()}
         <link rel="preload" href="/fonts/inter/v1/inter-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" href="/webfonts/fa-brands-400.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" href="/webfonts/fa-regular-400.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="stylesheet" href="/fa-all.min.css" />
         <Script
           id="trusted-types-policy"
@@ -205,16 +185,28 @@ export default async function LocalizedRootLayout(props: {
             <Suspense fallback={null}>
               <ScrollToTop />
             </Suspense>
-            <Suspense fallback={null}>
-              <NavigationProgress />
-            </Suspense>
             <OfflineNotification />
-            <AnnouncementBar />
-            <Header dict={dict} activeLang={activeLang} categories={categories} />
+            <Suspense fallback={null}>
+              <AnnouncementBar />
+            </Suspense>
+            <Suspense fallback={<HeaderGuestSkeleton dict={dict} activeLang={activeLang} />}>
+              <Header dict={dict} activeLang={activeLang} />
+            </Suspense>
 
-            <main className="flex-grow w-full relative">{children}</main>
+            <main className="site-main relative w-full flex-grow">
+              <Suspense fallback={null}>
+                <NavigationProgress />
+              </Suspense>
+              <div className="site-route-content">
+                <Suspense fallback={<PageContentSkeleton />}>
+                  {children}
+                </Suspense>
+              </div>
+            </main>
 
-            <Footer />
+            <Suspense fallback={null}>
+              <Footer />
+            </Suspense>
             <ServiceWorkerRegister />
             <Suspense fallback={null}>
               <GuestAppPromo lang={activeLang} />

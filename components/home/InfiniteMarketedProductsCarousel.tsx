@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { MarketedProductCard } from '@/components/marketed-products/MarketedProductCard';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import Link from '@/components/ui/FastLink';
 import { setLastHomeSection } from '@/lib/watchlist-utils';
 
 type AnimationState = 'idle' | 'forward' | 'prep-backward' | 'backward';
@@ -156,7 +155,6 @@ export default function InfiniteMarketedProductsCarousel({ products, lang, commo
     transition = 'transform 500ms cubic-bezier(0.4, 0, 0.2, 1)';
   }
 
-  const router = useRouter();
   const targetHref = `/${lang}/marketed-products`;
 
   return (
@@ -201,9 +199,6 @@ export default function InfiniteMarketedProductsCarousel({ products, lang, commo
         {/* SEO friendly View All link formatted as a normal button */}
         <Link 
           href={targetHref}
-          prefetch={true}
-          onPointerEnter={() => { try { router.prefetch(targetHref); } catch {} }}
-          onTouchStart={() => { try { router.prefetch(targetHref); } catch {} }}
           onClick={() => {
             setLastHomeSection('marketed-products-section');
           }}

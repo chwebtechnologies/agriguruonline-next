@@ -1,6 +1,6 @@
 import { cache } from 'react'
 import { notFound } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import Image from 'next/image'
 import DOMPurify from 'isomorphic-dompurify'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
@@ -510,7 +510,7 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
                   title={simProductName}
                   className="group flex flex-col h-full rounded-2xl bg-card border border-border overflow-hidden hover:shadow-lg transition-all duration-300 shadow-xs"
                 >
-                  <Link href={`/${lang}/product/${simProduct.slug}`} prefetch={true} className="relative w-full aspect-square bg-muted overflow-hidden border-b border-border block" title={simProductName} tabIndex={-1} aria-hidden="true">
+                  <Link href={`/${lang}/product/${simProduct.slug}`} className="relative w-full aspect-square bg-muted overflow-hidden border-b border-border block" title={simProductName} tabIndex={-1} aria-hidden="true">
                     <ImageWithSkeleton
                       src={simImageUrl}
                       alt={simProductName}
@@ -524,7 +524,7 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
                   <div className="p-2 sm:p-3 flex flex-col flex-1 justify-between">
                     <div>
                       <h2 className="text-[14px] sm:text-[16px] font-bold text-center text-foreground mb-2 leading-snug h-[38px] sm:h-[44px] flex items-center justify-center">
-                        <Link href={`/${lang}/product/${simProduct.slug}`} prefetch={true} title={simProductName} className="hover:text-brand-blue transition-colors line-clamp-2 break-words text-center">
+                        <Link href={`/${lang}/product/${simProduct.slug}`} title={simProductName} className="hover:text-brand-blue transition-colors line-clamp-2 break-words text-center">
                           {simProduct.name}
                         </Link>
                       </h2>

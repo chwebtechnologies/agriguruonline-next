@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback, useTransition } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/FastLink';
 import Image from 'next/image';
 import { useRouter, usePathname } from 'next/navigation';
 import { AgriGuruLogo } from '@/components/layout/HeaderGuest';

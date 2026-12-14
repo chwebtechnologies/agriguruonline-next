@@ -1,5 +1,5 @@
 import { Metadata } from 'next';
-import Link from 'next/link';
+import Link from '@/components/ui/FastLink';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getDictionary } from '@/app/[lang]/dictionaries'

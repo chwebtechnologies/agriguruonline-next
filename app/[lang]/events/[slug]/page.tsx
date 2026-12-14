@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { notFound } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import DOMPurify from 'isomorphic-dompurify'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
@@ -10,6 +10,7 @@ import Image from 'next/image'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import ArticleAudioPlayer from '@/components/news/ArticleAudioPlayer'
 import { Suspense } from 'react'
+import RelatedContentSkeleton from '@/components/ui/RelatedContentSkeleton'
 
 import { cmsService } from '@/lib/api/cms.service'
 
@@ -504,7 +505,7 @@ async function EventDetailContent({ lang, slug }: { lang: string, slug: string }
                 </div>
               </article>
 
-              <Suspense fallback={null}>
+              <Suspense fallback={<RelatedContentSkeleton />}>
                 <RelatedEvents lang={lang} slug={slug} imageBaseUrl={imageBaseUrl} dateLocale={dateLocale} />
               </Suspense>
 

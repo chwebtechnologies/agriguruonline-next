@@ -1,5 +1,6 @@
 import { PageHeader } from '@/components/ui/PageHeader'
 import ParticipationGalleryCard from '@/components/participation-gallery/ParticipationGalleryCard'
+import ParticipationGalleryGridSkeleton from '@/components/participation-gallery/ParticipationGalleryGridSkeleton'
 import { Pagination } from '@/components/ui/Pagination'
 import type { Metadata } from 'next'
 import { getDictionary } from '@/app/[lang]/dictionaries'
@@ -149,7 +150,7 @@ export default async function ParticipationGalleryPage(props: {
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <PageHeader title="Participation Gallery" backText="Back" backHref={`/${lang}#participation-gallery-section`} />
 
-          <Suspense key={`${lang}-${page}`} fallback={<div className="h-64 flex items-center justify-center"><div className="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin"></div></div>}>
+          <Suspense key={`${lang}-${page}`} fallback={<ParticipationGalleryGridSkeleton />}>
             <ParticipationGalleryGrid lang={lang} page={page} />
           </Suspense>
         </div>

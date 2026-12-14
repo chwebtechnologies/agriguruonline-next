@@ -1,37 +1,37 @@
-"use client"
+'use client'
 
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import React from 'react'
+import { useRef, type ComponentProps } from 'react'
 
-export default function FastLink({ 
-  href,
-  onPointerEnter,
-  onTouchStart,
-  ...props 
-}: React.ComponentProps<typeof Link>) {
-  const router = useRouter()
+export const NAVIGATION_START_EVENT = 'agriguru:navigation-start'
 
-  const handleWarmup = (e: React.PointerEvent<HTMLAnchorElement> | React.TouchEvent<HTMLAnchorElement>) => {
-    try {
-      if (href) {
-        router.prefetch(String(href))
-      }
-    } catch {}
-  }
+export default function FastLink({ onClick, onNavigate, ...props }: ComponentProps<typeof Link>) {
+  const destination = useRef<string | null>(null)
 
   return (
-    <Link 
-      href={href}
-      onPointerEnter={(e) => {
-        handleWarmup(e)
-        if (onPointerEnter) onPointerEnter(e)
-      }}
-      onTouchStart={(e) => {
-        handleWarmup(e)
-        if (onTouchStart) onTouchStart(e)
-      }}
+    <Link
       {...props}
+      onClick={(event) => {
+        destination.current = event.currentTarget.href
+        onClick?.(event)
+      }}
+      onNavigate={(event) => {
+        let cancelled = false
+        onNavigate?.({
+          preventDefault() {
+            cancelled = true
+            event.preventDefault()
+          },
+        })
+
+        if (cancelled || !destination.current) return
+
+        const shouldNavigate = window.dispatchEvent(new CustomEvent<string>(NAVIGATION_START_EVENT, {
+          detail: destination.current,
+          cancelable: true,
+        }))
+        if (!shouldNavigate) event.preventDefault()
+      }}
     />
   )
 }

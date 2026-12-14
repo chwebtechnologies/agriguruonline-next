@@ -1,6 +1,6 @@
 import React from 'react'
 import Image from 'next/image'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import { ActionButton } from '@/components/ui/ActionButton'
 import { ProductActionButtons } from './ProductActionButtons'
@@ -191,7 +191,6 @@ export function MarketedProductCard({ product, lang, common, imageBaseUrl, isLCP
             {showViewDetails && (
               <Link
                 href={`/${lang}/product/${encodeURIComponent(product.slug || product.id)}`}
-                prefetch={true}
                 title={`${common.viewDetails} - ${product.name}`}
                 tabIndex={-1}
                 aria-hidden="true"

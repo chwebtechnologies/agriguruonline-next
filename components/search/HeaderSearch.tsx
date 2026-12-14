@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, useTransition, useId
 import { createPortal } from 'react-dom'
 import { useScrollLock } from '@/lib/scroll-lock'
 import { useRouter, usePathname } from 'next/navigation'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import { SearchProduct, SearchApiResponse } from '@/types/search'
 import { getAssetsUrl } from '@/lib/api-utils'
 import { tradingService } from '@/lib/api'

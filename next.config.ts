@@ -11,8 +11,6 @@ const apexHostnamePattern = PRODUCTION_APEX_HOSTNAME.replace(/\./g, '\\.');
 const nextConfig: NextConfig = {
   compress: true,
   poweredByHeader: false,
-  // Keep canonical and hreflang in the initial <head> for crawlers that only parse HTML.
-  htmlLimitedBots: /.*/,
   // A release ID gives each deployment fresh asset URLs and enables Next's version-skew recovery.
   deploymentId: process.env.NEXT_DEPLOYMENT_ID || process.env.BUILD_ID,
   ...(process.env.BUILD_ID ? { generateBuildId: async () => process.env.BUILD_ID! } : {}),

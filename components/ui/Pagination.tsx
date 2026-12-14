@@ -1,8 +1,8 @@
 'use client'
 
 import { useRouter } from 'next/navigation';
-import { useTransition, useEffect } from 'react';
-import Link from 'next/link';
+import { useTransition } from 'react';
+import Link from '@/components/ui/FastLink';
 
 interface PaginationProps {
   currentPage: number;
@@ -13,20 +13,6 @@ interface PaginationProps {
 export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-
-  // Automatically pre-warm adjacent pages (e.g. next page) as soon as pagination mounts into view
-  useEffect(() => {
-    if (currentPage < totalPages) {
-      try {
-        router.prefetch(`${baseUrl}?page=${currentPage + 1}`);
-      } catch {}
-    }
-    if (currentPage > 1) {
-      try {
-        router.prefetch(`${baseUrl}?page=${currentPage - 1}`);
-      } catch {}
-    }
-  }, [currentPage, totalPages, baseUrl, router]);
 
   if (totalPages <= 1) return null;
 
@@ -41,18 +27,14 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
   const pages = Array.from({ length: endPage - startPage + 1 }, (_, i) => startPage + i);
 
   const navigateTo = (e: React.MouseEvent<HTMLAnchorElement>, pageNumber: number) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    if (isPending || pageNumber === currentPage) return;
     // Scroll instantly to top so user is not stuck at the bottom during page switch
     window.scrollTo({ top: 0, behavior: 'instant' });
     startTransition(() => {
       router.push(`${baseUrl}?page=${pageNumber}`, { scroll: false });
     });
-  };
-
-  const warmPage = (pageNumber: number) => {
-    try {
-      router.prefetch(`${baseUrl}?page=${pageNumber}`);
-    } catch {}
   };
 
   const baseClassName = "flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl border border-border bg-card text-foreground transition-colors duration-200 shadow-2xs cursor-pointer";
@@ -65,10 +47,7 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
       {currentPage > 1 ? (
         <Link
           href={`${baseUrl}?page=${currentPage - 1}`}
-          prefetch={true}
           onClick={(e) => navigateTo(e, currentPage - 1)}
-          onPointerEnter={() => warmPage(currentPage - 1)}
-          onTouchStart={() => warmPage(currentPage - 1)}
           className={`${baseClassName} ${hoverClassName} ${disabledClassName}`}
           aria-label="Previous page"
         >
@@ -85,10 +64,7 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
         <>
           <Link
             href={`${baseUrl}?page=1`}
-            prefetch={true}
             onClick={(e) => navigateTo(e, 1)}
-            onPointerEnter={() => warmPage(1)}
-            onTouchStart={() => warmPage(1)}
             aria-label="Go to page 1"
             className={`hidden sm:flex items-center justify-center w-10 h-10 rounded-xl border border-border bg-card text-foreground font-bold shadow-2xs cursor-pointer ${hoverClassName} ${disabledClassName}`}
           >
@@ -102,10 +78,7 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
         <Link
           key={page}
           href={`${baseUrl}?page=${page}`}
-          prefetch={true}
           onClick={(e) => navigateTo(e, page)}
-          onPointerEnter={() => warmPage(page)}
-          onTouchStart={() => warmPage(page)}
           aria-label={`Go to page ${page}`}
           className={`flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl border transition-colors duration-200 font-bold text-sm shadow-2xs cursor-pointer ${disabledClassName} ${
             currentPage === page
@@ -123,10 +96,7 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
           {endPage < totalPages - 1 && <span className="hidden sm:flex items-center justify-center w-10 h-10 text-foreground/50 font-bold">...</span>}
           <Link
             href={`${baseUrl}?page=${totalPages}`}
-            prefetch={true}
             onClick={(e) => navigateTo(e, totalPages)}
-            onPointerEnter={() => warmPage(totalPages)}
-            onTouchStart={() => warmPage(totalPages)}
             aria-label={`Go to page ${totalPages}`}
             className={`hidden sm:flex items-center justify-center w-10 h-10 rounded-xl border border-border bg-card text-foreground font-bold shadow-2xs cursor-pointer ${hoverClassName} ${disabledClassName}`}
           >
@@ -139,10 +109,7 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
       {currentPage < totalPages ? (
         <Link
           href={`${baseUrl}?page=${currentPage + 1}`}
-          prefetch={true}
           onClick={(e) => navigateTo(e, currentPage + 1)}
-          onPointerEnter={() => warmPage(currentPage + 1)}
-          onTouchStart={() => warmPage(currentPage + 1)}
           className={`${baseClassName} ${hoverClassName} ${disabledClassName}`}
           aria-label="Next page"
         >

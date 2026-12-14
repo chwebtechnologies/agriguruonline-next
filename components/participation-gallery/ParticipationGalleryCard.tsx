@@ -1,5 +1,5 @@
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
-import Link from 'next/link'
+import Link from '@/components/ui/FastLink'
 import { ShareButton } from '@/components/ui/ShareButton'
 import type { ParticipationCategory } from '@/types/participationGallery'
 import { getAssetsUrl } from '@/lib/api-utils'
@@ -38,7 +38,6 @@ export default function ParticipationGalleryCard({
       {/* 1:1 Square Image Container with Theme bg-muted Skeleton */}
       <Link
         href={albumUrl}
-        prefetch={true}
         title={category.category_name}
         aria-label={category.category_name}
         className="relative w-full aspect-square bg-card overflow-hidden border-b border-border block"
@@ -67,7 +66,6 @@ export default function ParticipationGalleryCard({
           <h2 className="text-[16px] sm:text-[19px] font-bold text-foreground mb-1 leading-snug h-[44px] sm:h-[52px] flex items-center tracking-tight">
             <Link 
               href={albumUrl} 
-              prefetch={true} 
               title={category.category_name} 
               className="hover:text-brand-blue transition-colors line-clamp-2 break-words"
             >
@@ -79,7 +77,6 @@ export default function ParticipationGalleryCard({
         <div className="flex items-center justify-between mt-2 pt-2 border-t border-border">
           <Link
             href={albumUrl}
-            prefetch={true}
             aria-label={`View album: ${category.category_name}`}
             className="text-[11px] sm:text-[13px] uppercase tracking-wider font-bold text-sky-700 dark:text-sky-400 hover:opacity-80 transition-opacity inline-flex items-center gap-1 sm:gap-1.5 group/link min-h-[36px] py-1.5"
           >

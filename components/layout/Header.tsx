@@ -4,6 +4,7 @@ import { getCategories } from '@/lib/category'
 import { tradingService } from '@/lib/api'
 import { SearchProduct } from '@/types/search'
 import { getSafeLanguage } from '@/lib/seo'
+import { withTimeout } from '@/lib/api-utils'
 import { Suspense } from 'react'
 import Analytics from '@/components/analytics/Analytics'
 import { analyticsEnabled } from '@/lib/analytics-consent'
@@ -54,7 +55,7 @@ export default async function Header(props?: HeaderProps) {
 
   let categories = props?.categories
   if (!categories) {
-    const apiCategories = await getCategories(activeLang)
+    const apiCategories = await withTimeout(getCategories(activeLang), 1200, [])
     categories = apiCategories
       .filter(cat => cat.is_active !== false)
       .map(cat => ({
