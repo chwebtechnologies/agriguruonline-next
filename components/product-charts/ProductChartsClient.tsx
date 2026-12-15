@@ -25,7 +25,7 @@ import { ProductInquiryModal } from '@/components/marketed-products/ProductInqui
 import { ChartProductInquiryModal } from '@/components/marketed-products/ChartProductInquiryModal';
 import { fetchProductDetails, fetchShippingTerms, fetchPaymentTerms, checkKYCStatus, fetchFavoriteProductDetails, checkFavoriteProductLimit } from '@/app/actions/product';
 import { checkPriceAlertLimitAction, checkPriceAnalysisLimitAction } from '@/app/actions/charts';
-import { WATCHLIST_REFRESH_EVENT, WATCHLIST_SCROLL_KEY, scrollToMarketWatchlist, openHeaderSearch, setLastHomeSection } from '@/lib/watchlist-utils';
+import { scrollToMarketWatchlist, openHeaderSearch, setLastHomeSection } from '@/lib/watchlist-utils';
 import { useScrollLock } from '@/lib/scroll-lock';
 import { prefetchPriceHistory } from '@/components/product-charts/MobileCommodityChart';
 
@@ -136,7 +136,7 @@ const openNextDropdown = (mobileId: string, desktopId: string) => {
 interface ChartsClientProps {
   initialProducts?: Product[];
   initialShippingTerms?: ShippingTerm[];
-  initialFavorites?: FavoriteItem[];
+  initialFavorites: FavoriteItem[] | null;
   initialUserType?: string | null;
   lang?: string;
   initialDestinationPorts?: DestinationPortInfo[];
@@ -150,7 +150,7 @@ interface ChartsClientProps {
 export default function ProductChartsClient({ 
   initialProducts = [], 
   initialShippingTerms = [],
-  initialFavorites = [],
+  initialFavorites,
   initialUserType,
   initialDestinationPorts = [],
   initialMarketedProducts = [],
@@ -606,160 +606,76 @@ export default function ProductChartsClient({
   const [selectedTerm, setSelectedTerm] = useState('');
   const [selectedPOL, setSelectedPOL] = useState('');
   const [selectedPOD, setSelectedPOD] = useState('');
-  const [addedProducts, setAddedProducts] = useState<FavoriteItem[]>(() => {
-    if (initialFavorites && initialFavorites.length > 0) return initialFavorites;
-    if (typeof window !== 'undefined') {
-      try {
-        const cached = sessionStorage.getItem('ag_watchlist_products_cache');
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch {}
-    }
-    return initialFavorites || [];
-  });
-  const [isFetchingFavorites, setIsFetchingFavorites] = useState<boolean>(false);
-  const hasInitialFetchedRef = useRef<boolean>(false);
+  const [fallbackFavorites, setFallbackFavorites] = useState<FavoriteItem[]>([]);
+  const [isFetchingFallback, setIsFetchingFallback] = useState(false);
+  const addedProducts = initialFavorites ?? fallbackFavorites;
+  const isFetchingFavorites = initialFavorites === null && isFetchingFallback;
 
   useEffect(() => {
-    if (addedProducts.length > 0) {
-      try {
-        sessionStorage.setItem('ag_watchlist_products_cache', JSON.stringify(addedProducts));
-      } catch {}
-    }
-  }, [addedProducts]);
+    if (initialFavorites !== null) return;
 
-  const fetchLatestFavorites = useCallback(async () => {
-    try {
-      setIsFetchingFavorites(true);
-      const favsRes = await getFavoriteProductsAction(lang);
-      if (favsRes.success && Array.isArray(favsRes.data)) {
-        const isChart = (val: any) => {
-          if (val === false || val === 0 || val === '0' || val === 'off' || val === 'false' || val === 'disable' || val === 'disabled') return false;
-          return true;
+    let active = true;
+    setIsFetchingFallback(true);
+    getFavoriteProductsAction(lang).then(favsRes => {
+      if (!active || !favsRes.success || !Array.isArray(favsRes.data)) return;
+      const isChart = (val: any) => {
+        if (val === false || val === 0 || val === '0' || val === 'off' || val === 'false' || val === 'disable' || val === 'disabled') return false;
+        return true;
+      };
+      const getTitle = (obj: any, fallback = 'N/A') => {
+        if (!obj) return fallback;
+        if (typeof obj === 'string') return obj;
+        return obj.name || obj.title || obj.label || fallback;
+      };
+      const getFlag = (obj: any) => {
+        if (!obj) return '';
+        if (typeof obj === 'string') return obj;
+        return obj.flag || obj.country?.flag || '';
+      };
+      const mapped: FavoriteItem[] = favsRes.data.map((item: any) => {
+        const prodName = getTitle(item.product) !== 'N/A' ? getTitle(item.product) : (item.product_name || item.name || 'N/A');
+        const catName = getTitle(item.category) !== 'N/A' ? getTitle(item.category) : (item.category_name || 'N/A');
+        const countryName = getTitle(item.country) !== 'N/A' ? getTitle(item.country) : (item.country_name || 'N/A');
+        const countryFlag = getFlag(item.country) || item.country_flag || item.flag || '';
+        const shipBy = getTitle(item.shipping_container) !== 'N/A' ? getTitle(item.shipping_container) : (getTitle(item.shippingContainer) !== 'N/A' ? getTitle(item.shippingContainer) : (item.ship_by || item.shipBy || 'N/A'));
+        const term = getTitle(item.shipping_term) !== 'N/A' ? getTitle(item.shipping_term) : (getTitle(item.shippingTerm) !== 'N/A' ? getTitle(item.shippingTerm) : (item.term || 'N/A'));
+        const pol = getTitle(item.loading_port) !== 'N/A' ? getTitle(item.loading_port) : (getTitle(item.loadingPort) !== 'N/A' ? getTitle(item.loadingPort) : (item.pol || 'N/A'));
+        const polFlag = getFlag(item.loading_port) || getFlag(item.loadingPort) || item.pol_flag || '';
+        const pod = getTitle(item.destination_port) !== 'N/A' ? getTitle(item.destination_port) : (getTitle(item.destinationPort) !== 'N/A' ? getTitle(item.destinationPort) : (item.pod || 'N/A'));
+        const podFlag = getFlag(item.destination_port) || getFlag(item.destinationPort) || item.pod_flag || '';
+        const price = (item.price != null ? Math.round(Number(item.price)) : (item.current_price != null ? Math.round(Number(item.current_price)) : 0)).toString();
+        const change = (item.change != null ? Math.round(Number(item.change)) : (item.price_change != null ? Math.round(Number(item.price_change)) : (item.change_percentage != null ? Math.round(Number(item.change_percentage)) : 0))).toString();
+        return {
+          id: item.id || Date.now(),
+          category: catName,
+          country: countryName,
+          countryFlag,
+          product: prodName,
+          productId: item.product?.id || item.product_id || '',
+          shipBy,
+          shipById: item.shipping_container?.id || item.shippingContainer?.id || item.shipping_container_id || '',
+          term,
+          termId: item.shipping_term?.id || item.shippingTerm?.id || item.shipping_term_id || '',
+          pol,
+          polId: item.loading_port?.id || item.loadingPort?.id || item.loading_port_id || '',
+          polFlag,
+          pod,
+          podId: item.destination_port?.id || item.destinationPort?.id || item.destination_port_id || '',
+          podFlag,
+          price,
+          change,
+          chartStatus: isChart(item.chart_status) && isChart(item.chartStatus) && isChart(item.product?.chart_status),
+          packingTypes: item.product?.packing_types || item.packing_types || []
         };
-        const getTitle = (obj: any, fallback = 'N/A') => {
-          if (!obj) return fallback;
-          if (typeof obj === 'string') return obj;
-          return obj.name || obj.title || obj.label || fallback;
-        };
-        const getFlag = (obj: any) => {
-          if (!obj) return '';
-          if (typeof obj === 'string') return obj;
-          return obj.flag || obj.country?.flag || '';
-        };
-        const mapped: FavoriteItem[] = favsRes.data.map((item: any) => {
-          const prodName = getTitle(item.product) !== 'N/A' ? getTitle(item.product) : (item.product_name || item.name || 'N/A');
-          const catName = getTitle(item.category) !== 'N/A' ? getTitle(item.category) : (item.category_name || 'N/A');
-          const countryName = getTitle(item.country) !== 'N/A' ? getTitle(item.country) : (item.country_name || 'N/A');
-          const countryFlag = getFlag(item.country) || item.country_flag || item.flag || '';
-          const shipBy = getTitle(item.shipping_container) !== 'N/A' ? getTitle(item.shipping_container) : (getTitle(item.shippingContainer) !== 'N/A' ? getTitle(item.shippingContainer) : (item.ship_by || item.shipBy || 'N/A'));
-          const term = getTitle(item.shipping_term) !== 'N/A' ? getTitle(item.shipping_term) : (getTitle(item.shippingTerm) !== 'N/A' ? getTitle(item.shippingTerm) : (item.term || 'N/A'));
-          const pol = getTitle(item.loading_port) !== 'N/A' ? getTitle(item.loading_port) : (getTitle(item.loadingPort) !== 'N/A' ? getTitle(item.loadingPort) : (item.pol || 'N/A'));
-          const polFlag = getFlag(item.loading_port) || getFlag(item.loadingPort) || item.pol_flag || '';
-          const pod = getTitle(item.destination_port) !== 'N/A' ? getTitle(item.destination_port) : (getTitle(item.destinationPort) !== 'N/A' ? getTitle(item.destinationPort) : (item.pod || 'N/A'));
-          const podFlag = getFlag(item.destination_port) || getFlag(item.destinationPort) || item.pod_flag || '';
-          const price = (item.price != null ? Math.round(Number(item.price)) : (item.current_price != null ? Math.round(Number(item.current_price)) : 0)).toString();
-          const change = (item.change != null ? Math.round(Number(item.change)) : (item.price_change != null ? Math.round(Number(item.price_change)) : (item.change_percentage != null ? Math.round(Number(item.change_percentage)) : 0))).toString();
-          return {
-            id: item.id || Date.now(),
-            category: catName,
-            country: countryName,
-            countryFlag,
-            product: prodName,
-            productId: item.product?.id || item.product_id || '',
-            shipBy,
-            shipById: item.shipping_container?.id || item.shippingContainer?.id || item.shipping_container_id || '',
-            term,
-            termId: item.shipping_term?.id || item.shippingTerm?.id || item.shipping_term_id || '',
-            pol,
-            polId: item.loading_port?.id || item.loadingPort?.id || item.loading_port_id || '',
-            polFlag,
-            pod,
-            podId: item.destination_port?.id || item.destinationPort?.id || item.destination_port_id || '',
-            podFlag,
-            price,
-            change,
-            chartStatus: isChart(item.chart_status) && isChart(item.chartStatus) && isChart(item.product?.chart_status),
-            packingTypes: item.product?.packing_types || item.packing_types || []
-          };
-        });
-        setAddedProducts(mapped);
-      }
-    } catch (err) {
-      console.error("Failed to fetch latest favorites", err);
-    } finally {
-      setIsFetchingFavorites(false);
-    }
-  }, [lang]);
-
-  useEffect(() => {
-    if (isHomePage) {
-      let cameFromAdd = false;
-      if (typeof window !== 'undefined') {
-        try {
-          if (sessionStorage.getItem(WATCHLIST_SCROLL_KEY) === 'true') {
-            cameFromAdd = true;
-          }
-        } catch {}
-      }
-
-      if (cameFromAdd) {
-        fetchLatestFavorites();
-      } else {
-        setAddedProducts(initialFavorites || []);
-        setIsFetchingFavorites(false);
-      }
-    } else {
-      if (!initialFavorites || initialFavorites.length === 0) {
-        if (!hasInitialFetchedRef.current) {
-          hasInitialFetchedRef.current = true;
-          fetchLatestFavorites();
-        } else {
-          setIsFetchingFavorites(false);
-        }
-      } else {
-        setAddedProducts(initialFavorites);
-        setIsFetchingFavorites(false);
-      }
-    }
-  }, [lang, isHomePage, initialFavorites, fetchLatestFavorites]);
-
-  // Listen for watchlist refresh event (dispatched when user adds a product from modal)
-  useEffect(() => {
-    const handleRefresh = () => {
-      fetchLatestFavorites();
-    };
-
-    window.addEventListener(WATCHLIST_REFRESH_EVENT, handleRefresh);
-    return () => {
-      window.removeEventListener(WATCHLIST_REFRESH_EVENT, handleRefresh);
-    };
-  }, [fetchLatestFavorites]);
-
-  // Synchronize internal state whenever initialFavorites prop updates (e.g. from SSR)
-  useEffect(() => {
-    if (initialFavorites && initialFavorites.length > 0) {
-      setAddedProducts(initialFavorites);
-      setIsFetchingFavorites(false);
-    }
-  }, [initialFavorites]);
-
-  // Handle pageshow event (e.g. browser back button from bfcache)
-  useEffect(() => {
-    const handlePageShow = (e: PageTransitionEvent) => {
-      if (e.persisted) {
-        if (initialFavorites && initialFavorites.length > 0) {
-          setAddedProducts(initialFavorites);
-        } else {
-          fetchLatestFavorites();
-        }
-      }
-    };
-    window.addEventListener('pageshow', handlePageShow);
-    return () => window.removeEventListener('pageshow', handlePageShow);
-  }, [initialFavorites, fetchLatestFavorites]);
+      });
+      setFallbackFavorites(mapped);
+    }).catch(error => {
+      console.error('Failed to fetch latest favorites', error);
+    }).finally(() => {
+      if (active) setIsFetchingFallback(false);
+    });
+    return () => { active = false; };
+  }, [initialFavorites, lang]);
 
   // Compute unique categories
   const categories = useMemo(() => {
@@ -1092,56 +1008,6 @@ export default function ProductChartsClient({
       if (result.success) {
         analytics.result(journey, 'success', undefined, isHomePage);
         trackClarityEvent('watchlist_product_added');
-        const shipByObj = (shippingContainers || []).find(s => s.id === selectedShipBy);
-        const termObj = (shippingTerms || []).find(t => t.id === selectedTerm);
-        const polObj = (loadingPorts || []).find(p => p.id === selectedPOL);
-        const podObj = (destinationPorts || []).find(p => p.id === selectedPOD);
-
-        const findFlag = (port: any) => {
-          if (!port) return '';
-          if (port.country?.flag) return port.country.flag;
-          if (port.flag) return port.flag;
-          if (port.keywords) {
-            const kw = (port.keywords || '').toLowerCase();
-            const matched = (countries || []).find(c => kw.includes((c.name || '').toLowerCase()));
-            if (matched) return matched.flag;
-          }
-          return '';
-        };
-
-        const isChartStatusActive = (val: any) => {
-          if (val === false || val === 0 || val === '0' || val === 'off' || val === 'false') return false;
-          return true;
-        };
-
-        const finalChartStatus = 
-          isChartStatusActive(result.data?.chart_status) ||
-          isChartStatusActive(result.data?.chartStatus) ||
-          isChartStatusActive(result.data?.product?.chart_status) ||
-          isChartStatusActive(result.data?.is_chart) ||
-          isChartStatusActive(prod.chart_status);
-
-        setAddedProducts(prev => [
-          {
-            id: result.data?.id || Date.now(),
-            category: prod.category?.name || 'N/A',
-            country: prod.country?.name || 'N/A',
-            countryFlag: prod.country?.flag || '',
-            product: prod.name,
-            productId: prod.id || '',
-            shipBy: shipByObj ? shipByObj.title : 'N/A',
-            term: termObj ? termObj.title : 'N/A',
-            pol: polObj ? polObj.name : 'N/A',
-            polFlag: findFlag(polObj),
-            pod: isPodRequired ? (podObj ? podObj.name : 'N/A') : 'N/A',
-            podFlag: isPodRequired ? findFlag(podObj) : '',
-            price: (result.data?.price != null ? Math.round(Number(result.data.price)) : (result.data?.current_price != null ? Math.round(Number(result.data.current_price)) : 0)).toString(),
-            change: (result.data?.change != null ? Math.round(Number(result.data.change)) : (result.data?.price_change != null ? Math.round(Number(result.data.price_change)) : (result.data?.change_percentage != null ? Math.round(Number(result.data.change_percentage)) : 0))).toString(),
-            chartStatus: finalChartStatus,
-          },
-          ...prev
-        ]);
-        
         // Reset selections cleanly
         setSelectedCategory('');
         setSelectedCountry('');
@@ -1206,80 +1072,18 @@ export default function ProductChartsClient({
       return;
     }
 
-    const previousProducts = [...addedProducts];
-    const product_id = catalogId(previousProducts.find((item) => String(item.id) === String(id))?.productId);
-    // Optimistic removal
-    setAddedProducts(prev => prev.filter((p) => p.id !== id));
+    const product_id = catalogId(addedProducts.find(item => String(item.id) === String(id))?.productId);
 
     try {
       const res = await deleteFavoriteProductAction(id, lang);
       trackMarketAction(market, 'remove', { product_id, outcome: res.success ? 'success' : 'failure' });
       if (res.success) {
+        setFallbackFavorites(items => items.filter(item => String(item.id) !== String(id)));
         toast.success("Product deleted successfully!");
-
-        // Sync fresh server state
-        const favsRes = await getFavoriteProductsAction(lang);
-        if (favsRes.success && Array.isArray(favsRes.data)) {
-          const isChart = (val: any) => {
-            if (val === false || val === 0 || val === '0' || val === 'off' || val === 'false' || val === 'disable' || val === 'disabled') return false;
-            return true;
-          };
-
-          const getTitle = (obj: any, fallback = 'N/A') => {
-            if (!obj) return fallback;
-            if (typeof obj === 'string') return obj;
-            return obj.name || obj.title || obj.label || fallback;
-          };
-
-          const getFlag = (obj: any) => {
-            if (!obj) return '';
-            if (typeof obj === 'string') return obj;
-            return obj.flag || obj.country?.flag || '';
-          };
-
-          const mapped: FavoriteItem[] = favsRes.data.map((item: any) => {
-            const prodName = getTitle(item.product) !== 'N/A' ? getTitle(item.product) : (item.product_name || item.name || 'N/A');
-            const catName = getTitle(item.category) !== 'N/A' ? getTitle(item.category) : (item.category_name || 'N/A');
-            const countryName = getTitle(item.country) !== 'N/A' ? getTitle(item.country) : (item.country_name || 'N/A');
-            const countryFlag = getFlag(item.country) || item.country_flag || item.flag || '';
-            const shipBy = getTitle(item.shipping_container) !== 'N/A' ? getTitle(item.shipping_container) : (getTitle(item.shippingContainer) !== 'N/A' ? getTitle(item.shippingContainer) : (item.ship_by || item.shipBy || 'N/A'));
-            const term = getTitle(item.shipping_term) !== 'N/A' ? getTitle(item.shipping_term) : (getTitle(item.shippingTerm) !== 'N/A' ? getTitle(item.shippingTerm) : (item.term || 'N/A'));
-            const pol = getTitle(item.loading_port) !== 'N/A' ? getTitle(item.loading_port) : (getTitle(item.loadingPort) !== 'N/A' ? getTitle(item.loadingPort) : (item.pol || 'N/A'));
-            const polFlag = getFlag(item.loading_port) || getFlag(item.loadingPort) || item.pol_flag || '';
-            const pod = getTitle(item.destination_port) !== 'N/A' ? getTitle(item.destination_port) : (getTitle(item.destinationPort) !== 'N/A' ? getTitle(item.destinationPort) : (item.pod || 'N/A'));
-            const podFlag = getFlag(item.destination_port) || getFlag(item.destinationPort) || item.pod_flag || '';
-            const price = (item.price != null ? Math.round(Number(item.price)) : (item.current_price != null ? Math.round(Number(item.current_price)) : 0)).toString();
-            const change = (item.change != null ? Math.round(Number(item.change)) : (item.price_change != null ? Math.round(Number(item.price_change)) : (item.change_percentage != null ? Math.round(Number(item.change_percentage)) : 0))).toString();
-
-            return {
-              id: item.id || Date.now(),
-              category: catName,
-              country: countryName,
-              countryFlag,
-              product: prodName,
-              productId: item.product?.id || item.product_id || '',
-              shipBy,
-              term,
-              pol,
-              polFlag,
-              pod,
-              podFlag,
-              price,
-              change,
-              chartStatus: isChart(item.chart_status) && isChart(item.chartStatus) && isChart(item.product?.chart_status),
-            };
-          });
-
-          setAddedProducts(mapped);
-        }
       } else {
-        // Rollback state if server deletion was unsuccessful
-        setAddedProducts(previousProducts);
         toast.error(res.error || "Failed to delete product from server");
       }
     } catch (error) {
-      // Rollback state
-      setAddedProducts(previousProducts);
       console.error('Failed to delete favorite product:', error);
       toast.error("Failed to delete product");
     }

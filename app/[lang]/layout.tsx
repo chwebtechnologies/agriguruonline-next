@@ -8,7 +8,6 @@ const Footer = dynamic(() => import('@/components/layout/Footer'))
 import AnnouncementBar from '@/components/layout/AnnouncementBar'
 import NavigationProgress from '@/components/ui/NavigationProgress'
 import PageContentSkeleton from '@/components/ui/PageContentSkeleton'
-import ScrollToTop from '@/components/layout/ScrollToTop'
 import { Suspense } from 'react'
 import { Toaster } from 'sonner'
 import ServiceWorkerRegister from '@/components/ui/ServiceWorkerRegister'
@@ -190,9 +189,6 @@ export default async function LocalizedRootLayout(props: {
         )}
         <ThemeProvider>
           <NotificationProvider>
-            <Suspense fallback={null}>
-              <ScrollToTop />
-            </Suspense>
             <OfflineNotification />
             <Suspense fallback={null}>
               <AnnouncementBar />

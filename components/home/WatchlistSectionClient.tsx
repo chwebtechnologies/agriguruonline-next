@@ -1,23 +1,41 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, use, useState, useEffect, useRef } from 'react';
 import { useMarketExposure, useMarketOverlay } from '@/components/analytics/useMarketExposure';
 import { trackMarketAction } from '@/lib/market-analytics';
 import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
 import { FreshInquiryModal } from '@/components/inquiries/FreshInquiryModal';
-import { getWatchlistFreightAction } from '@/app/actions/watchlist';
+import type { getWatchlistFreightAction, getWatchlistProductsAction } from '@/app/actions/watchlist';
 import ProductChartsClient from '@/components/product-charts/ProductChartsClient';
 import FreightChartClient from '@/components/freight-chart/FreightChartClient';
 import { FreightChartGridSkeleton } from '@/components/freight-chart/FreightChartGridSkeleton';
-import { WATCHLIST_SCROLL_KEY, WATCHLIST_SCROLL_EVENT, WATCHLIST_REFRESH_EVENT } from '@/lib/watchlist-utils';
+import { WATCHLIST_SCROLL_KEY, WATCHLIST_SCROLL_EVENT } from '@/lib/watchlist-utils';
+
+type FreightData = Awaited<ReturnType<typeof getWatchlistFreightAction>>;
+
+function WatchlistFreight({ data, ...props }: {
+  data: Promise<FreightData>;
+} & Pick<React.ComponentProps<typeof FreightChartClient>, 'common' | 'lang' | 'onFreshInquiry' | 'productInquiryLabel'>) {
+  const freight = use(data);
+  return (
+    <FreightChartClient
+      {...props}
+      initialShippingContainers={freight.shippingContainers}
+      initialFavorites={freight.favoritePorts}
+      initialUserType={freight.userType}
+      isHomePage
+    />
+  );
+}
 
 interface WatchlistSectionClientProps {
   dict?: any;
   lang?: string;
-  initialProductData: any;
+  initialProductData: Awaited<ReturnType<typeof getWatchlistProductsAction>>;
+  freightData: Promise<FreightData>;
 }
 
-export default function WatchlistSectionClient({ dict, lang = 'en', initialProductData }: WatchlistSectionClientProps) {
+export default function WatchlistSectionClient({ dict, lang = 'en', initialProductData, freightData }: WatchlistSectionClientProps) {
   const [activeTab, setActiveTab] = useState<'products' | 'freight'>('products');
   
   const [freshInquiry, setFreshInquiry] = useState<{
@@ -26,36 +44,30 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
   } | null>(null);
   const userType = (initialProductData.userType || '').trim().toLowerCase();
   const productInquiryLabel = userType === 'seller' ? 'Product Offer' : userType === 'buyer' ? 'Product Inquiry' : 'Inquiry / Offer';
-
-  const [freightData, setFreightData] = useState<any>(null);
-  const [isFreightLoading, setIsFreightLoading] = useState(false);
+  const tabStorageKey = `ag_watchlist_tab_${lang}`;
 
   useEffect(() => {
     const handleSwitchToProducts = () => {
       setActiveTab('products');
+      try {
+        sessionStorage.removeItem(tabStorageKey);
+      } catch {}
     };
 
-    if (typeof window !== 'undefined') {
-      try {
-        if (
-          window.location.hash === '#market-watchlist' || 
-          sessionStorage.getItem(WATCHLIST_SCROLL_KEY) === 'true'
-        ) {
-          setActiveTab('products');
-        }
-      } catch {}
-    }
+    try {
+      if (sessionStorage.getItem(WATCHLIST_SCROLL_KEY) === 'true') {
+        handleSwitchToProducts();
+      } else {
+        setActiveTab(sessionStorage.getItem(tabStorageKey) === 'freight' ? 'freight' : 'products');
+      }
+    } catch {}
 
     window.addEventListener(WATCHLIST_SCROLL_EVENT, handleSwitchToProducts);
-    window.addEventListener(WATCHLIST_REFRESH_EVENT, handleSwitchToProducts);
-    window.addEventListener('hashchange', handleSwitchToProducts);
 
     return () => {
       window.removeEventListener(WATCHLIST_SCROLL_EVENT, handleSwitchToProducts);
-      window.removeEventListener(WATCHLIST_REFRESH_EVENT, handleSwitchToProducts);
-      window.removeEventListener('hashchange', handleSwitchToProducts);
     };
-  }, []);
+  }, [tabStorageKey]);
 
   const watchlistRef = useRef<HTMLDivElement>(null);
   const marketTab = activeTab === 'products' ? 'product_price' : 'freight_rate';
@@ -68,6 +80,9 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
       { surface: 'home_watchlist', market_tab: tab === 'products' ? 'product_price' : 'freight_rate' },
       'tab_select', { action_value: marketTab },
     );
+    try {
+      sessionStorage.setItem(tabStorageKey, tab);
+    } catch {}
     setActiveTab(tab);
   }
 
@@ -75,25 +90,6 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
     trackMarketAction({ surface: 'home_watchlist', market_tab: marketTab }, 'inquiry', { action_value: kind });
     setFreshInquiry({ kind, tab: marketTab });
   }
-
-  // Proactively fetch freight data on initial mount or when switching to freight tab
-  useEffect(() => {
-    let mounted = true;
-    if (!freightData) {
-      if (activeTab === 'freight') {
-        setIsFreightLoading(true);
-      }
-      getWatchlistFreightAction(lang).then(data => {
-        if (mounted) {
-          setFreightData(data);
-          setIsFreightLoading(false);
-        }
-      }).catch(() => {
-        if (mounted) setIsFreightLoading(false);
-      });
-    }
-    return () => { mounted = false; };
-  }, [activeTab, lang, freightData]);
 
   return (
     <div ref={watchlistRef} className="mt-5 relative w-full">
@@ -147,26 +143,15 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
           className={activeTab === 'freight' ? 'animate-in fade-in zoom-in-95 duration-300 w-full' : 'hidden'} 
           aria-hidden={activeTab !== 'freight'}
         >
-          {isFreightLoading && !freightData ? (
-            <div className="w-full">
-              <FreightChartGridSkeleton />
-            </div>
-          ) : freightData ? (
-            <FreightChartClient
+          <Suspense fallback={<FreightChartGridSkeleton />}>
+            <WatchlistFreight
+              data={freightData}
               common={dict?.common || {}}
-              initialShippingContainers={freightData.shippingContainers}
-              initialFavorites={freightData.favoritePorts}
-              initialUserType={freightData.userType}
               lang={lang}
-              isHomePage={true}
               onFreshInquiry={openInquiry}
               productInquiryLabel={productInquiryLabel}
             />
-          ) : (
-            <div className="w-full">
-              <FreightChartGridSkeleton />
-            </div>
-          )}
+          </Suspense>
         </div>
       </div>
       {freshInquiry && (

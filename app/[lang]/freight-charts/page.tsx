@@ -30,13 +30,13 @@ async function getFreightInitialData(lang: string = 'en') {
 
   let shippingContainers: any[] = []
   let userType: string | null = null
-  let favoritePorts: any[] = []
+  let favoritePorts: any[] | null = null
 
   // Execute all independent API fetches concurrently in parallel using centralized services
   const [containersSettled, profileSettled, favsSettled] = await Promise.allSettled([
     withTimeout(tradingService.getShippingContainers(safeLang), 3000, []),
     token ? withTimeout(getUserProfile(token, safeLang).then(r => r.userProfile ? { data: r.userProfile } : null), 2500, null) : Promise.resolve(null),
-    withTimeout(tradingService.getFavoritePorts(token || '', safeLang), 3000, [])
+    withTimeout(tradingService.getFavoritePorts(token || '', safeLang), 3000, null)
   ])
 
   // 1. Process shipping containers

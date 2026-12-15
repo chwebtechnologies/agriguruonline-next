@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useState, useEffect } from 'react'
 import { setLastHomeSection } from '@/lib/watchlist-utils'
+import { navigateToReturnPage } from '@/lib/navigation-utils'
 
 export function PageHeader({ 
   title, 
@@ -78,12 +79,12 @@ export function PageHeader({
           setLastHomeSection(hash)
         }
       }
-      router.push(backHref)
+      navigateToReturnPage(backHref, router.push)
     } else {
       if (typeof window !== 'undefined' && window.history.length > 1) {
         router.back()
       } else {
-        router.push('/')
+        navigateToReturnPage('/', router.push)
       }
     }
   }

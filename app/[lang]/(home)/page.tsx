@@ -18,7 +18,6 @@ import type { Metadata } from 'next'
 import { getStandardMetadata, getSafeLanguage, getSiteUrl, getTextExcerpt, SEO_DICTIONARY, serializeJsonLd } from '@/lib/seo'
 import WatchlistSection from '@/components/home/WatchlistSection'
 import WatchlistSectionSkeleton from '@/components/home/WatchlistSectionSkeleton'
-import WatchlistScrollHandler from '@/components/home/WatchlistScrollHandler'
 import HomeSectionScrollHandler from '@/components/home/HomeSectionScrollHandler'
 import { cookies } from 'next/headers'
 import { getUserProfile } from '@/lib/user-data'
@@ -507,7 +506,6 @@ export default async function LocalizedHomePage() {
             <HeroCarousel slides={slides} dict={dict} />
             
             <section data-analytics-section="market_watchlist" id="market-watchlist" className="w-full pt-1 md:pt-6 pb-2 scroll-mt-14 md:scroll-mt-24">
-              <WatchlistScrollHandler />
               <div className="max-w-3xl mx-auto text-center px-4">
                 <div className="inline-block mb-4">
                   <h2 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-foreground relative pb-3">

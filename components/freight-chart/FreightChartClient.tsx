@@ -83,7 +83,7 @@ const openNextDropdown = (mobileId: string, desktopId: string) => {
 
 interface FreightChartClientProps {
   initialShippingContainers?: ShippingContainer[];
-  initialFavorites?: FavoriteFreightItem[];
+  initialFavorites: FavoriteFreightItem[] | null;
   initialUserType?: string | null;
   lang?: string;
   common?: any;
@@ -93,8 +93,8 @@ interface FreightChartClientProps {
 }
 
 export default function FreightChartClient({
-  initialShippingContainers = [],
-  initialFavorites = [],
+  initialShippingContainers: shippingContainers = [],
+  initialFavorites,
   initialUserType = null,
   lang = 'en',
   common = {},
@@ -105,137 +105,76 @@ export default function FreightChartClient({
   const router = useRouter();
 
   // Dropdown source data
-  const [shippingContainers] = useState<ShippingContainer[]>(initialShippingContainers);
   const [loadingPorts, setLoadingPorts] = useState<PortInfo[]>([]);
   const [destinationPorts, setDestinationPorts] = useState<PortInfo[]>([]);
   
-  const [addedFreights, setAddedFreights] = useState<FavoriteFreightItem[]>(() => {
-    if (initialFavorites && initialFavorites.length > 0) return initialFavorites;
-    if (typeof window !== 'undefined') {
-      try {
-        const cached = sessionStorage.getItem('ag_watchlist_freight_cache');
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch {}
-    }
-    return initialFavorites;
-  });
-  const [isFetchingFavorites, setIsFetchingFavorites] = useState<boolean>(false);
+  const [fallbackFavorites, setFallbackFavorites] = useState<FavoriteFreightItem[]>([]);
+  const [isFetchingFallback, setIsFetchingFallback] = useState(false);
+  const addedFreights = initialFavorites ?? fallbackFavorites;
+  const isFetchingFavorites = initialFavorites === null && isFetchingFallback;
 
   useEffect(() => {
-    if (addedFreights.length > 0) {
-      try {
-        sessionStorage.setItem('ag_watchlist_freight_cache', JSON.stringify(addedFreights));
-      } catch {}
-    }
-  }, [addedFreights]);
+    if (initialFavorites !== null) return;
 
-  useEffect(() => {
-    let isMounted = true;
-    
-    const fetchLatestFavorites = async () => {
-      try {
-        setIsFetchingFavorites(true);
-        const favsRes = await getFavoritePortsAction(lang);
-        if (!isMounted) return;
-        if (favsRes.success && Array.isArray(favsRes.data)) {
-          const getTitle = (obj: any, fallback = 'N/A') => {
-            if (!obj) return fallback;
-            if (typeof obj === 'string') return obj;
-            return obj.title || obj.name || obj.label || fallback;
-          };
-          const getFlag = (obj: any) => {
-            if (!obj) return '';
-            if (typeof obj === 'string') return obj;
-            return obj.flag || obj.country?.flag || '';
-          };
-          const mapped: FavoriteFreightItem[] = favsRes.data.map((item: any) => {
-            const shipBy = getTitle(item.shipping_container) !== 'N/A' 
-              ? getTitle(item.shipping_container) 
-              : (getTitle(item.shippingContainer) !== 'N/A' ? getTitle(item.shippingContainer) : (item.ship_by || item.shipBy || 'N/A'));
-            const pol = getTitle(item.loading_port) !== 'N/A' 
-              ? getTitle(item.loading_port) 
-              : (getTitle(item.loadingPort) !== 'N/A' ? getTitle(item.loadingPort) : (item.pol || 'N/A'));
-            const polFlag = getFlag(item.loading_port) || getFlag(item.loadingPort) || item.loading_port?.country?.flag || item.pol_flag || '';
-            const pod = getTitle(item.destination_port) !== 'N/A' 
-              ? getTitle(item.destination_port) 
-              : (getTitle(item.destinationPort) !== 'N/A' ? getTitle(item.destinationPort) : (item.pod || 'N/A'));
-            const podFlag = getFlag(item.destination_port) || getFlag(item.destinationPort) || item.destination_port?.country?.flag || item.pod_flag || '';
-            const freight = (item.freight != null ? Math.round(Number(item.freight)) : (item.current_freight != null ? Math.round(Number(item.current_freight)) : 0)).toString();
-            const freightPmt = (item.freightPMT != null ? Math.round(Number(item.freightPMT)) : (item.freight_pmt != null ? Math.round(Number(item.freight_pmt)) : (item.price != null ? Math.round(Number(item.price)) : 0))).toString();
-            const change = (item.change != null ? Math.round(Number(item.change)) : (item.price_change != null ? Math.round(Number(item.price_change)) : (item.change_percentage != null ? Math.round(Number(item.change_percentage)) : 0))).toString();
-            const isExplicitlyDisabled = (val: any) => {
-              return val === false || val === 'false' || val === 'off' || val === 'disable' || val === 'disabled';
-            };
-            const chartStatus = !(isExplicitlyDisabled(item.chart_status) || isExplicitlyDisabled(item.chartStatus) || isExplicitlyDisabled(item.is_chart));
-            const loadCapacity = item.shipping_container?.default_load_capacity || item.load_capacity || 26;
-            const loadUnit = item.shipping_container?.default_unit?.title || item.load_unit || 'MT';
-            return {
-              id: item.id || item.favourite_freight_id || item.favourite_port_id || item.favorite_port_id || item._id || String(Date.now()),
-              shipBy,
-              pol,
-              polFlag,
-              pod,
-              podFlag,
-              freight,
-              freightPmt,
-              change,
-              chartStatus,
-              loadCapacity,
-              loadUnit,
-              originalItem: item
-            };
-          });
-          setAddedFreights(mapped);
-        }
-      } catch (err) {
-        console.error("Failed to fetch latest freight favorites", err);
-      } finally {
-        if (isMounted) setIsFetchingFavorites(false);
-      }
-    };
-
-    if (isHomePage) {
-      if (initialFavorites && initialFavorites.length > 0) {
-        setAddedFreights(initialFavorites);
-        setIsFetchingFavorites(false);
-      } else {
-        setIsFetchingFavorites(false);
-      }
-      return;
-    }
-
-    if (!initialFavorites || initialFavorites.length === 0) {
-      fetchLatestFavorites();
-    } else {
-      setAddedFreights(initialFavorites);
-      setIsFetchingFavorites(false);
-    }
-    return () => { isMounted = false; };
-  }, [lang, isHomePage, initialFavorites]);
-
-  useEffect(() => {
-    if (!isFetchingFavorites && addedFreights.length === 0) {
-      if (initialFavorites && initialFavorites.length > 0) {
-        setAddedFreights(initialFavorites);
-      }
-    }
-  }, [initialFavorites, isFetchingFavorites, addedFreights.length]);
-
-  // Handle pageshow event (e.g. browser back button from /login)
-  useEffect(() => {
-    const handlePageShow = (e: PageTransitionEvent) => {
-      if (e.persisted) {
-        if (initialFavorites && initialFavorites.length > 0) {
-          setAddedFreights(initialFavorites);
-        }
-      }
-    };
-    window.addEventListener('pageshow', handlePageShow);
-    return () => window.removeEventListener('pageshow', handlePageShow);
-  }, [initialFavorites]);
+    let active = true;
+    setIsFetchingFallback(true);
+    getFavoritePortsAction(lang).then(favsRes => {
+      if (!active || !favsRes.success || !Array.isArray(favsRes.data)) return;
+      const getTitle = (obj: any, fallback = 'N/A') => {
+        if (!obj) return fallback;
+        if (typeof obj === 'string') return obj;
+        return obj.title || obj.name || obj.label || fallback;
+      };
+      const getFlag = (obj: any) => {
+        if (!obj) return '';
+        if (typeof obj === 'string') return obj;
+        return obj.flag || obj.country?.flag || '';
+      };
+      const mapped: FavoriteFreightItem[] = favsRes.data.map((item: any) => {
+        const shipBy = getTitle(item.shipping_container) !== 'N/A'
+          ? getTitle(item.shipping_container)
+          : (getTitle(item.shippingContainer) !== 'N/A' ? getTitle(item.shippingContainer) : (item.ship_by || item.shipBy || 'N/A'));
+        const pol = getTitle(item.loading_port) !== 'N/A'
+          ? getTitle(item.loading_port)
+          : (getTitle(item.loadingPort) !== 'N/A' ? getTitle(item.loadingPort) : (item.pol || 'N/A'));
+        const polFlag = getFlag(item.loading_port) || getFlag(item.loadingPort) || item.loading_port?.country?.flag || item.pol_flag || '';
+        const pod = getTitle(item.destination_port) !== 'N/A'
+          ? getTitle(item.destination_port)
+          : (getTitle(item.destinationPort) !== 'N/A' ? getTitle(item.destinationPort) : (item.pod || 'N/A'));
+        const podFlag = getFlag(item.destination_port) || getFlag(item.destinationPort) || item.destination_port?.country?.flag || item.pod_flag || '';
+        const freight = (item.freight != null ? Math.round(Number(item.freight)) : (item.current_freight != null ? Math.round(Number(item.current_freight)) : 0)).toString();
+        const freightPmt = (item.freightPMT != null ? Math.round(Number(item.freightPMT)) : (item.freight_pmt != null ? Math.round(Number(item.freight_pmt)) : (item.price != null ? Math.round(Number(item.price)) : 0))).toString();
+        const change = (item.change != null ? Math.round(Number(item.change)) : (item.price_change != null ? Math.round(Number(item.price_change)) : (item.change_percentage != null ? Math.round(Number(item.change_percentage)) : 0))).toString();
+        const isExplicitlyDisabled = (val: any) => {
+          return val === false || val === 'false' || val === 'off' || val === 'disable' || val === 'disabled';
+        };
+        const chartStatus = !(isExplicitlyDisabled(item.chart_status) || isExplicitlyDisabled(item.chartStatus) || isExplicitlyDisabled(item.is_chart));
+        const loadCapacity = item.shipping_container?.default_load_capacity || item.load_capacity || 26;
+        const loadUnit = item.shipping_container?.default_unit?.title || item.load_unit || 'MT';
+        return {
+          id: item.id || item.favourite_freight_id || item.favourite_port_id || item.favorite_port_id || item._id || String(Date.now()),
+          shipBy,
+          pol,
+          polFlag,
+          pod,
+          podFlag,
+          freight,
+          freightPmt,
+          change,
+          chartStatus,
+          loadCapacity,
+          loadUnit,
+          originalItem: item
+        };
+      });
+      setFallbackFavorites(mapped);
+    }).catch(error => {
+      console.error('Failed to fetch latest freight favorites', error);
+    }).finally(() => {
+      if (active) setIsFetchingFallback(false);
+    });
+    return () => { active = false; };
+  }, [initialFavorites, lang]);
 
   // Loading states
   const [polLoading, setPolLoading] = useState(false);
@@ -455,28 +394,6 @@ export default function FreightChartClient({
       trackMarketAction(market, 'add_submit', { outcome: result.success ? 'success' : 'failure' });
 
       if (result.success) {
-        // Optimistic item
-        const shipByObj = shippingContainers.find(s => s.id === selectedShipBy);
-        const polObj = loadingPorts.find(p => p.id === selectedPOL);
-        const podObj = destinationPorts.find(p => p.id === selectedPOD);
-
-        const fallbackItem: FavoriteFreightItem = {
-          id: result.data?.id || result.data?.favourite_freight_id || result.data?.favourite_port_id || result.data?._id || String(Date.now()),
-          shipBy: shipByObj?.title || '20FT FCL',
-          pol: polObj?.name || 'Mundra',
-          polFlag: polObj?.country?.flag || polObj?.flag || '',
-          pod: podObj?.name || 'Dammam',
-          podFlag: podObj?.country?.flag || podObj?.flag || '',
-          freight: (result.data?.freight != null ? Math.round(Number(result.data.freight)) : 2663).toString(),
-          freightPmt: (result.data?.freightPMT != null ? Math.round(Number(result.data.freightPMT)) : (result.data?.freight_pmt != null ? Math.round(Number(result.data.freight_pmt)) : 102)).toString(),
-          change: (result.data?.change != null ? Math.round(Number(result.data.change)) : (result.data?.price_change != null ? Math.round(Number(result.data.price_change)) : 25)).toString(),
-          chartStatus: true,
-          loadCapacity: shipByObj?.default_load_capacity || 26,
-          loadUnit: 'MT',
-          originalItem: result.data
-        };
-        setAddedFreights(prev => [fallbackItem, ...prev]);
-
         toast.success('Freight added to chart successfully!');
         setShowMobileAddForm(false);
         
@@ -526,15 +443,14 @@ export default function FreightChartClient({
       const result = await deleteFavoritePortAction(id, lang);
       trackMarketAction(market, 'remove', { outcome: result.success ? 'success' : 'failure' });
       if (result.success) {
-        setAddedFreights(prev => prev.filter(item => item.id !== id));
+        setFallbackFavorites(items => items.filter(item => String(item.id) !== String(id)));
         toast.success('Freight deleted successfully');
       } else {
-        setAddedFreights(prev => prev.filter(item => item.id !== id));
-        toast.success('Freight deleted');
+        toast.error(result.error || 'Failed to delete freight');
       }
     } catch (err) {
-      setAddedFreights(prev => prev.filter(item => item.id !== id));
-      toast.success('Freight deleted');
+      console.error('Failed to delete favorite freight:', err);
+      toast.error('Failed to delete freight');
     } finally {
       setIsDeleting(false);
       setDeleteConfirmId(null);

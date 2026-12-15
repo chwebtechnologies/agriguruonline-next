@@ -3,7 +3,6 @@
  */
 
 export const WATCHLIST_SCROLL_KEY = 'agriguru:scroll_to_watchlist';
-export const WATCHLIST_REFRESH_EVENT = 'agriguru:refresh-watchlist';
 export const WATCHLIST_SCROLL_EVENT = 'agriguru:scroll-watchlist';
 export const OPEN_HEADER_SEARCH_EVENT = 'agriguru:open-header-search';
 export const LAST_HOME_SECTION_KEY = 'agriguru:last_home_section';

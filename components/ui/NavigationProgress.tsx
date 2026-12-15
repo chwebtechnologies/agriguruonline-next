@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState, useRef } from 'react'
-import { usePathname, useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { RETURN_NAVIGATION_EVENT } from '@/lib/navigation-utils'
 import { forceUnlockScroll } from '@/lib/scroll-lock'
 import { NAVIGATION_START_EVENT } from './FastLink'
 
@@ -13,14 +14,17 @@ function getPageDestination(href: string) {
   if (pathname === window.location.pathname && search === window.location.search) return
   if (pathname.startsWith('/api/') || /\.(pdf|zip|xlsx|xls|png|jpg|jpeg|svg|webp|csv)$/i.test(pathname)) return
 
-  return pathname + search
+  const query = url.searchParams.toString()
+  return query ? `${pathname}?${query}` : pathname
 }
 
 export default function NavigationProgress({ label = 'Loading…' }: { label?: string }) {
   const pathname = usePathname()
+  const router = useRouter()
   const searchParams = useSearchParams()
   const [isPending, setIsPending] = useState(false)
   const pendingDestination = useRef<string | null>(null)
+  const returnDestination = useRef<string | null>(null)
   const query = searchParams.toString()
   const currentUrl = query ? `${pathname}?${query}` : pathname
   const previousUrl = useRef(currentUrl)
@@ -29,13 +33,16 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
   useEffect(() => {
     if (currentUrl === previousUrl.current) return
 
+    const shouldRefresh = returnDestination.current === currentUrl
+    const changedPage = previousUrl.current.split('?')[0] !== pathname
     previousUrl.current = currentUrl
+    returnDestination.current = null
     pendingDestination.current = null
     clearTimeout(timeout.current)
     setIsPending(false)
-    forceUnlockScroll()
-    if (!window.location.hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
-  }, [currentUrl])
+    if (changedPage) forceUnlockScroll()
+    if (shouldRefresh) router.refresh()
+  }, [currentUrl, pathname, router])
 
   useEffect(() => {
     const reset = () => {
@@ -75,26 +82,45 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
     }
 
     const handlePopState = () => {
-      const destination = window.location.pathname + window.location.search
-      if (destination !== previousUrl.current) start(destination)
+      const url = new URL(window.location.href)
+      const query = url.searchParams.toString()
+      const destination = query ? `${url.pathname}?${query}` : url.pathname
+      if (destination === previousUrl.current) {
+        returnDestination.current = null
+        reset()
+        return
+      }
+      returnDestination.current = destination
+      start(destination)
+    }
+
+    const handleReturnNavigation = (event: Event) => {
+      const destination = getPageDestination((event as CustomEvent<string>).detail)
+      if (!destination) return
+      returnDestination.current = destination
+      start(destination)
     }
 
     const handlePageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) reset()
+      if (!event.persisted) return
+      reset()
+      router.refresh()
     }
 
     window.addEventListener('popstate', handlePopState)
+    window.addEventListener(RETURN_NAVIGATION_EVENT, handleReturnNavigation)
     window.addEventListener(NAVIGATION_START_EVENT, handleLinkNavigation)
     document.addEventListener('click', handleAnchorClick)
     window.addEventListener('pageshow', handlePageShow)
     return () => {
       window.removeEventListener('popstate', handlePopState)
+      window.removeEventListener(RETURN_NAVIGATION_EVENT, handleReturnNavigation)
       window.removeEventListener(NAVIGATION_START_EVENT, handleLinkNavigation)
       document.removeEventListener('click', handleAnchorClick)
       window.removeEventListener('pageshow', handlePageShow)
       clearTimeout(timeout.current)
     }
-  }, [])
+  }, [router])
 
   if (!isPending) return null
 

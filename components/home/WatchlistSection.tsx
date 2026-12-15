@@ -1,5 +1,5 @@
 import React from 'react';
-import { getWatchlistProductsAction } from '@/app/actions/watchlist';
+import { getWatchlistFreightAction, getWatchlistProductsAction } from '@/app/actions/watchlist';
 import { withTimeout } from '@/lib/api-utils';
 import WatchlistSectionClient from './WatchlistSectionClient';
 
@@ -9,12 +9,16 @@ interface WatchlistSectionProps {
 }
 
 export default async function WatchlistSection({ dict, lang = 'en' }: WatchlistSectionProps) {
+  const freightData = getWatchlistFreightAction(lang).catch(error => {
+    console.error('WatchlistSection failed to fetch initial freight data:', error);
+    return { shippingContainers: [], favoritePorts: null, userType: null };
+  });
   // Fetch initial product data on the server with a reasonable timeout to prevent blocking SSR forever
-  let productData = {
+  let productData: Awaited<ReturnType<typeof getWatchlistProductsAction>> = {
     products: [] as any[],
     shippingTerms: [] as any[],
     userType: null as string | null,
-    favoriteProducts: [] as any[],
+    favoriteProducts: null,
     marketedProducts: [] as any[],
   };
 
@@ -33,6 +37,7 @@ export default async function WatchlistSection({ dict, lang = 'en' }: WatchlistS
       dict={dict} 
       lang={lang} 
       initialProductData={productData} 
+      freightData={freightData}
     />
   );
 }

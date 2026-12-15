@@ -27,7 +27,6 @@ import {
   isHomePagePath, 
   scrollToMarketWatchlist, 
   WATCHLIST_SCROLL_KEY, 
-  WATCHLIST_REFRESH_EVENT, 
   WATCHLIST_SCROLL_EVENT 
 } from '@/lib/watchlist-utils';
 
@@ -579,12 +578,9 @@ export function AddFavoriteProductModal({
         const isHome = isHomePagePath(pathname, lang);
 
         if (isHome) {
-          // Immediately update home page product charts watchlist and scroll to section
           if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent(WATCHLIST_REFRESH_EVENT));
             window.dispatchEvent(new CustomEvent(WATCHLIST_SCROLL_EVENT));
           }
-          router.refresh();
           setTimeout(() => {
             scrollToMarketWatchlist({ smooth: true });
           }, 120);

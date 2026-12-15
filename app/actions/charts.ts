@@ -6,6 +6,7 @@ import { tradingService } from "@/lib/api";
 import { encryptData } from "@/lib/crypto-utils";
 import { getUserProfile } from "@/lib/user-data";
 import { getValidAuthToken } from "@/lib/auth-token";
+import { revalidateWatchlist } from "@/lib/revalidate-watchlist";
 import { customFetch } from "@/lib/api/fetcher";
 export interface ServerActionResponse<T = any> {
   success: boolean;
@@ -148,15 +149,13 @@ export async function addFavoriteProductAction(
     const token = await getValidAuthToken();
     const safeLang = getSafeLang(lang);
 
-    const result = await tradingService.addFavoriteProduct(payload, token || undefined, safeLang);
+    let result = await tradingService.addFavoriteProduct(payload, token || undefined, safeLang);
     if (!result.success && result.error && /unauthori/i.test(result.error)) {
       const refreshRes = await refreshTokensAction();
-      if (refreshRes.success && refreshRes.access_token) {
-        return await tradingService.addFavoriteProduct(payload, refreshRes.access_token, safeLang);
-      } else {
-        return await tradingService.addFavoriteProduct(payload, undefined, safeLang);
-      }
+      const retryToken = refreshRes.success ? refreshRes.access_token : undefined;
+      result = await tradingService.addFavoriteProduct(payload, retryToken, safeLang);
     }
+    if (result.success) revalidateWatchlist(safeLang, "product-charts");
     return result;
   } catch (err: any) {
     console.error("addFavoriteProductAction error:", err);
@@ -175,13 +174,13 @@ export async function deleteFavoriteProductAction(
     const token = await getValidAuthToken();
     const safeLang = getSafeLang(lang);
 
-    const result = await tradingService.deleteFavoriteProduct(id, token || undefined, safeLang);
+    let result = await tradingService.deleteFavoriteProduct(id, token || undefined, safeLang);
     if (!result.success && result.error && /unauthori/i.test(result.error)) {
       const refreshRes = await refreshTokensAction();
-      if (refreshRes.success && refreshRes.access_token) {
-        return await tradingService.deleteFavoriteProduct(id, refreshRes.access_token, safeLang);
-      }
+      const retryToken = refreshRes.success ? refreshRes.access_token : undefined;
+      result = await tradingService.deleteFavoriteProduct(id, retryToken, safeLang);
     }
+    if (result.success) revalidateWatchlist(safeLang, "product-charts");
     return result;
   } catch (err: any) {
     console.error("deleteFavoriteProductAction error:", err);

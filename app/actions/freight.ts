@@ -8,6 +8,7 @@ import { customFetch, customFetchJSON } from "@/lib/api/fetcher";
 import { refreshTokensAction } from "@/app/actions/auth";
 import { getUserProfile } from "@/lib/user-data";
 import { getValidAuthToken } from "@/lib/auth-token";
+import { revalidateWatchlist } from "@/lib/revalidate-watchlist";
 
 /**
  * Fetch shipping containers for Freight Chart
@@ -97,16 +98,13 @@ export async function addFavoritePortAction(
     const token = await getValidAuthToken();
     const safeLang = getSafeLang(lang);
 
-    const result = await tradingService.addFavoritePort(payload, token || undefined, safeLang);
+    let result = await tradingService.addFavoritePort(payload, token || undefined, safeLang);
     if (!result.success && result.error && /unauthori/i.test(result.error)) {
       const refreshRes = await refreshTokensAction();
-      if (refreshRes.success && refreshRes.access_token) {
-        return await tradingService.addFavoritePort(payload, refreshRes.access_token, safeLang);
-      } else {
-        // Fallback to guest add if token is expired/invalid
-        return await tradingService.addFavoritePort(payload, undefined, safeLang);
-      }
+      const retryToken = refreshRes.success ? refreshRes.access_token : undefined;
+      result = await tradingService.addFavoritePort(payload, retryToken, safeLang);
     }
+    if (result.success) revalidateWatchlist(safeLang, "freight-charts");
     return result;
   } catch (err: any) {
     console.error("addFavoritePortAction error:", err);
@@ -125,13 +123,13 @@ export async function deleteFavoritePortAction(
     const token = await getValidAuthToken();
     const safeLang = getSafeLang(lang);
 
-    const result = await tradingService.deleteFavoritePort(id, token || undefined, safeLang);
+    let result = await tradingService.deleteFavoritePort(id, token || undefined, safeLang);
     if (!result.success && result.error && /unauthori/i.test(result.error)) {
       const refreshRes = await refreshTokensAction();
-      if (refreshRes.success && refreshRes.access_token) {
-        return await tradingService.deleteFavoritePort(id, refreshRes.access_token, safeLang);
-      }
+      const retryToken = refreshRes.success ? refreshRes.access_token : undefined;
+      result = await tradingService.deleteFavoritePort(id, retryToken, safeLang);
     }
+    if (result.success) revalidateWatchlist(safeLang, "freight-charts");
     return result;
   } catch (err: any) {
     console.error("deleteFavoritePortAction error:", err);

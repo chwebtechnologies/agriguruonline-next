@@ -1,6 +1,5 @@
 'use server';
 
-import { cookies } from 'next/headers';
 import { getSafeLang, getNormalizedUserType, withTimeout } from '@/lib/api-utils';
 import { tradingService } from '@/lib/api/trading.service';
 import { getUserProfile } from '@/lib/user-data';
@@ -13,14 +12,14 @@ export async function getWatchlistProductsAction(lang: string = 'en') {
   let products: any[] = [];
   let shippingTerms: any[] = [];
   let userType: string | null = null;
-  let favoriteProducts: any[] = [];
+  let favoriteProducts: any[] | null = null;
   let marketedProducts: any[] = [];
 
   const [productsSettled, termsSettled, profileSettled, favsSettled] = await Promise.allSettled([
     withTimeout(tradingService.getAllProducts(safeLang), 3000, []),
     withTimeout(tradingService.getShippingTerms(safeLang), 3000, []),
     token ? withTimeout(getUserProfile(token, safeLang).then(r => r.userProfile ? { data: r.userProfile } : null), 2500, null) : Promise.resolve(null),
-    withTimeout(tradingService.getFavoriteProducts(token || '', safeLang), 3000, [])
+    withTimeout(tradingService.getFavoriteProducts(token || '', safeLang), 3000, null)
   ]);
 
   if (productsSettled.status === 'fulfilled' && Array.isArray(productsSettled.value)) {
@@ -143,12 +142,12 @@ export async function getWatchlistFreightAction(lang: string = 'en') {
 
   let shippingContainers: any[] = [];
   let userType: string | null = null;
-  let favoritePorts: any[] = [];
+  let favoritePorts: any[] | null = null;
 
   const [containersSettled, profileSettled, favsSettled] = await Promise.allSettled([
     withTimeout(tradingService.getShippingContainers(safeLang), 3000, []),
     token ? withTimeout(getUserProfile(token, safeLang).then(r => r.userProfile ? { data: r.userProfile } : null), 2500, null) : Promise.resolve(null),
-    withTimeout(tradingService.getFavoritePorts(token || '', safeLang), 3000, [])
+    withTimeout(tradingService.getFavoritePorts(token || '', safeLang), 3000, null)
   ]);
 
   if (containersSettled.status === 'fulfilled' && containersSettled.value) {

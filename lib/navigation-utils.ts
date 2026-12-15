@@ -1,3 +1,10 @@
+export const RETURN_NAVIGATION_EVENT = 'agriguru:return-navigation'
+
+export function navigateToReturnPage(href: string, push: (href: string) => void) {
+  window.dispatchEvent(new CustomEvent(RETURN_NAVIGATION_EVENT, { detail: href }))
+  push(href)
+}
+
 /**
  * Utility to determine deterministic, hierarchical back navigation.
  * Instead of naive browser history back (which can get stuck, loop, or leave the site):

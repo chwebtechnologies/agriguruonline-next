@@ -13,6 +13,7 @@ export default function HomeSectionScrollHandler() {
   const pathname = usePathname();
 
   useEffect(() => {
+    let scrollTimer: ReturnType<typeof setTimeout> | undefined;
     const checkAndScroll = () => {
       if (typeof window === 'undefined') return;
 
@@ -44,7 +45,8 @@ export default function HomeSectionScrollHandler() {
 
       if (targetSection) {
         // Small delay to allow the page DOM and header to settle
-        setTimeout(() => {
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
           scrollToHomeSection(targetSection!, { smooth: true });
         }, 100);
       }
@@ -56,6 +58,7 @@ export default function HomeSectionScrollHandler() {
     window.addEventListener('hashchange', checkAndScroll);
 
     return () => {
+      clearTimeout(scrollTimer);
       window.removeEventListener(WATCHLIST_SCROLL_EVENT, checkAndScroll);
       window.removeEventListener('hashchange', checkAndScroll);
     };
