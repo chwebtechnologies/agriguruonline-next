@@ -16,8 +16,6 @@ import { cookies } from 'next/headers'
 import { getUserProfile } from '@/lib/user-data'
 import { getValidAuthToken } from '@/lib/auth-token'
 
-export const revalidate = 60;
-
 interface ProductDetail {
   id: string
   name: string
@@ -79,9 +77,9 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const params = await props.params;
   const lang = getSafeLanguage(params?.lang);
-  const slug = params?.slug ? decodeURIComponent(params.slug) : '';
+  const slug = params?.slug || '';
 
-  const data = await withTimeout(tradingService.getProduct(slug, lang).catch(() => null), 3500, null);
+  const data = await withTimeout(tradingService.getProduct(slug, lang, 'no-store').catch(() => null), 3500, null);
 
   const siteUrl = getSiteUrl()
   const alternates = getAlternates(`product/${params.slug}`, lang)
@@ -182,7 +180,7 @@ import { Suspense } from 'react'
 
 export default async function ProductDetailPage(props: { params: Promise<{ lang: string; slug: string }> }) {
   const params = await props.params;
-  const lang = params?.lang || 'en'
+  const lang = getSafeLanguage(params?.lang)
   const slug = params?.slug || ''
 
   return (
@@ -245,7 +243,7 @@ function ProductDetailSkeleton({ slug, lang = 'en' }: { slug: string, lang?: str
 
 async function ProductDetailContent({ lang, slug }: { lang: string; slug: string }) {
   const [product, dict] = await Promise.all([
-    withTimeout(tradingService.getProduct(slug, lang).catch(() => null), 2500, null),
+    withTimeout(tradingService.getProduct(slug, lang, 'no-store').catch(() => null), 2500, null),
     getDictionary(lang).catch(() => ({})),
   ])
   
