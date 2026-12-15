@@ -282,7 +282,6 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
     buy: commonDict.buy || "Buy",
     sell: commonDict.sell || "Sell",
     specifications: commonDict.specifications || "Specifications",
-    description: commonDict.description || "Description",
     category: commonDict.category || "Category",
     origin: commonDict.origin || "Origin",
     relatedProducts: commonDict.related_products || "Similar Products",
@@ -413,7 +412,7 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
 
             <hr className="border-border" />
 
-            {/* Specifications & Description */}
+            {/* Specifications */}
             <div className="space-y-6">
               {product.quality_specification && (() => {
                 const parsedSpecs = parseSpecifications(product.quality_specification);
@@ -455,38 +454,31 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
                   </div>
                 );
               })()}
-
-              {product.description && (
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-foreground mb-3 flex items-center gap-2">
-                    <i className="fa-solid fa-align-left text-brand-blue"></i>
-                    <span>{common.description}</span>
-                  </h3>
-                  <div className="p-4 bg-background/50 rounded-xl border border-border">
-                    <div 
-                      className="prose prose-sm dark:prose-invert max-w-none text-foreground/80 leading-relaxed"
-                      dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(product.description) }} 
-                    />
-                  </div>
-                </div>
-              )}
             </div>
-
-            {/* Action Buttons (Mobile) */}
-            <ProductActionButtons 
-              productSlugOrId={slug}
-              lang={lang}
-              common={common}
-              userType={userType}
-              layout="stacked"
-              className="flex md:hidden mt-6"
-              size="md"
-              productName={productName}
-              countryName={product.country?.name || 'Unknown'}
-              price={product.loading_ports && product.loading_ports.length > 0 && product.loading_ports[0].price > 0 ? product.loading_ports[0].price : '0.00'}
-            />
-
           </div>
+
+          {product.description && (
+            <div className="min-w-0 md:col-span-full p-4 bg-background/50 rounded-xl border border-border">
+              <div
+                className="prose prose-sm dark:prose-invert max-w-none text-foreground/80 leading-relaxed"
+                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(product.description) }}
+              />
+            </div>
+          )}
+
+          {/* Action Buttons (Mobile) */}
+          <ProductActionButtons
+            productSlugOrId={slug}
+            lang={lang}
+            common={common}
+            userType={userType}
+            layout="stacked"
+            className="md:hidden"
+            size="md"
+            productName={productName}
+            countryName={product.country?.name || 'Unknown'}
+            price={product.loading_ports && product.loading_ports.length > 0 && product.loading_ports[0].price > 0 ? product.loading_ports[0].price : '0.00'}
+          />
         </div>
       </div>
 
