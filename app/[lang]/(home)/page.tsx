@@ -323,7 +323,7 @@ async function HomeFeed({ activeLang, dict }: { activeLang: string; dict: any })
   return (
     <>
       {articles.length > 0 && (
-        <section id="news-section" className="w-full pt-8 pb-2 scroll-mt-14 md:scroll-mt-24">
+        <section data-analytics-section="news" id="news-section" className="w-full pt-8 pb-2 scroll-mt-14 md:scroll-mt-24">
           <div className="max-w-3xl mx-auto text-center px-4">
             <div className="inline-block mb-4">
               <h2 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-foreground relative pb-3">
@@ -340,7 +340,7 @@ async function HomeFeed({ activeLang, dict }: { activeLang: string; dict: any })
       )}
 
       {events.length > 0 && (
-        <section id="events-section" className="w-full pt-6 pb-2 scroll-mt-14 md:scroll-mt-24">
+        <section data-analytics-section="events" id="events-section" className="w-full pt-6 pb-2 scroll-mt-14 md:scroll-mt-24">
           <div className="max-w-3xl mx-auto text-center px-4">
             <div className="inline-block mb-4">
               <h2 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-foreground relative pb-3">
@@ -357,7 +357,7 @@ async function HomeFeed({ activeLang, dict }: { activeLang: string; dict: any })
       )}
 
       {products.length > 0 && (
-        <section id="marketed-products-section" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
+        <section data-analytics-section="marketed_products" id="marketed-products-section" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
           <div className="max-w-3xl mx-auto text-center px-4">
             <div className="inline-block mb-4">
               <h2 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-foreground relative pb-3">
@@ -411,7 +411,7 @@ async function HomeFeed({ activeLang, dict }: { activeLang: string; dict: any })
       )}
 
       {mediaVideos.length > 0 && (
-        <section id="video-gallery-section" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
+        <section data-analytics-section="video_gallery" id="video-gallery-section" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
           <div className="max-w-3xl mx-auto text-center px-4">
             <div className="inline-block mb-4">
               <h2 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-foreground relative pb-3">
@@ -428,7 +428,7 @@ async function HomeFeed({ activeLang, dict }: { activeLang: string; dict: any })
       )}
 
       {marketUpdates.length > 0 && (
-        <section id="market-updates-section" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
+        <section data-analytics-section="market_updates" id="market-updates-section" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
           <div className="max-w-3xl mx-auto text-center px-4">
             <div className="inline-block mb-4">
               <h2 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-foreground relative pb-3">
@@ -445,7 +445,7 @@ async function HomeFeed({ activeLang, dict }: { activeLang: string; dict: any })
       )}
 
       {participationCategories.length > 0 && (
-        <section id="participation-gallery-section" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
+        <section data-analytics-section="participation_gallery" id="participation-gallery-section" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
           <div className="max-w-3xl mx-auto text-center px-4">
             <div className="inline-block mb-4">
               <h2 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-foreground relative pb-3">
@@ -462,7 +462,7 @@ async function HomeFeed({ activeLang, dict }: { activeLang: string; dict: any })
       )}
 
       {associatePartners.length > 0 && (
-        <section id="associate-partners-section" className="w-full pt-6 pb-8 border-t border-border/40 scroll-mt-14 md:scroll-mt-24">
+        <section data-analytics-section="associate_partners" id="associate-partners-section" className="w-full pt-6 pb-8 border-t border-border/40 scroll-mt-14 md:scroll-mt-24">
           <div className="max-w-3xl mx-auto text-center px-4 mb-4">
             <div className="inline-block">
               <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground relative pb-3">
@@ -506,7 +506,7 @@ export default async function LocalizedHomePage() {
             </header>
             <HeroCarousel slides={slides} dict={dict} />
             
-            <section id="market-watchlist" className="w-full pt-1 md:pt-6 pb-2 scroll-mt-14 md:scroll-mt-24">
+            <section data-analytics-section="market_watchlist" id="market-watchlist" className="w-full pt-1 md:pt-6 pb-2 scroll-mt-14 md:scroll-mt-24">
               <WatchlistScrollHandler />
               <div className="max-w-3xl mx-auto text-center px-4">
                 <div className="inline-block mb-4">

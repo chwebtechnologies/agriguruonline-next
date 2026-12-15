@@ -20,6 +20,8 @@ import { NotificationPermissionPopup } from '@/components/modals/NotificationPer
 import GuestAppPromo from '@/components/modals/GuestAppPromo'
 import { ThemeProvider } from '@/components/providers/ThemeProvider'
 import OfflineNotification from '@/components/layout/OfflineNotification'
+import Analytics from '@/components/analytics/Analytics'
+import { analyticsEnabled } from '@/lib/analytics-consent'
 
 import '../globals.css'
 import '../inter.css'
@@ -169,7 +171,7 @@ export default async function LocalizedRootLayout(props: {
         })()}
         <link rel="preload" href="/fonts/inter/v1/inter-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="stylesheet" href="/fa-all.min.css" />
+        <link rel="stylesheet" href="/fa-7.3.1.min.css" crossOrigin="anonymous" />
         <Script
           id="trusted-types-policy"
           strategy="beforeInteractive"
@@ -180,6 +182,11 @@ export default async function LocalizedRootLayout(props: {
       </head>
 
       <body className="min-h-full flex flex-col bg-background text-foreground">
+        {analyticsEnabled && (
+          <Suspense fallback={null}>
+            <Analytics />
+          </Suspense>
+        )}
         <ThemeProvider>
           <NotificationProvider>
             <Suspense fallback={null}>

@@ -25,6 +25,7 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
   }
 
   const pages = Array.from({ length: endPage - startPage + 1 }, (_, i) => startPage + i);
+  const pageHref = (page: number) => page === 1 ? baseUrl : `${baseUrl}?page=${page}`;
 
   const navigateTo = (e: React.MouseEvent<HTMLAnchorElement>, pageNumber: number) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -33,7 +34,7 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
     // Scroll instantly to top so user is not stuck at the bottom during page switch
     window.scrollTo({ top: 0, behavior: 'instant' });
     startTransition(() => {
-      router.push(`${baseUrl}?page=${pageNumber}`, { scroll: false });
+      router.push(pageHref(pageNumber), { scroll: false });
     });
   };
 
@@ -42,14 +43,16 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
   const disabledClassName = isPending ? "opacity-50 pointer-events-none" : "";
 
   return (
-    <div className="flex justify-center items-center space-x-1 sm:space-x-2 mt-8">
+    <nav aria-label="Pagination" data-analytics-section="pagination" className="flex justify-center items-center space-x-1 sm:space-x-2 mt-8">
       {/* Previous Button */}
       {currentPage > 1 ? (
         <Link
-          href={`${baseUrl}?page=${currentPage - 1}`}
+          href={pageHref(currentPage - 1)}
           onClick={(e) => navigateTo(e, currentPage - 1)}
           className={`${baseClassName} ${hoverClassName} ${disabledClassName}`}
           aria-label="Previous page"
+          data-analytics-action="previous_listing_page"
+          data-analytics-destination-page={currentPage - 1}
         >
           <i className="fa-solid fa-chevron-left text-xs sm:text-sm"></i>
         </Link>
@@ -63,9 +66,11 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
       {startPage > 1 && (
         <>
           <Link
-            href={`${baseUrl}?page=1`}
+            href={pageHref(1)}
             onClick={(e) => navigateTo(e, 1)}
             aria-label="Go to page 1"
+            data-analytics-action="select_listing_page"
+            data-analytics-destination-page={1}
             className={`hidden sm:flex items-center justify-center w-10 h-10 rounded-xl border border-border bg-card text-foreground font-bold shadow-2xs cursor-pointer ${hoverClassName} ${disabledClassName}`}
           >
             1
@@ -77,9 +82,11 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
       {pages.map((page) => (
         <Link
           key={page}
-          href={`${baseUrl}?page=${page}`}
+          href={pageHref(page)}
           onClick={(e) => navigateTo(e, page)}
           aria-label={`Go to page ${page}`}
+          data-analytics-action="select_listing_page"
+          data-analytics-destination-page={page}
           className={`flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl border transition-colors duration-200 font-bold text-sm shadow-2xs cursor-pointer ${disabledClassName} ${
             currentPage === page
               ? 'bg-brand-blue text-white border-brand-blue shadow-sm pointer-events-none'
@@ -95,9 +102,11 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
         <>
           {endPage < totalPages - 1 && <span className="hidden sm:flex items-center justify-center w-10 h-10 text-foreground/50 font-bold">...</span>}
           <Link
-            href={`${baseUrl}?page=${totalPages}`}
+            href={pageHref(totalPages)}
             onClick={(e) => navigateTo(e, totalPages)}
             aria-label={`Go to page ${totalPages}`}
+            data-analytics-action="select_listing_page"
+            data-analytics-destination-page={totalPages}
             className={`hidden sm:flex items-center justify-center w-10 h-10 rounded-xl border border-border bg-card text-foreground font-bold shadow-2xs cursor-pointer ${hoverClassName} ${disabledClassName}`}
           >
             {totalPages}
@@ -108,10 +117,12 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
       {/* Next Button */}
       {currentPage < totalPages ? (
         <Link
-          href={`${baseUrl}?page=${currentPage + 1}`}
+          href={pageHref(currentPage + 1)}
           onClick={(e) => navigateTo(e, currentPage + 1)}
           className={`${baseClassName} ${hoverClassName} ${disabledClassName}`}
           aria-label="Next page"
+          data-analytics-action="next_listing_page"
+          data-analytics-destination-page={currentPage + 1}
         >
           <i className="fa-solid fa-chevron-right text-xs sm:text-sm"></i>
         </Link>
@@ -120,6 +131,6 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
           <i className="fa-solid fa-chevron-right text-xs sm:text-sm"></i>
         </span>
       )}
-    </div>
+    </nav>
   );
 }

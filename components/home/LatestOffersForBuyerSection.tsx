@@ -17,7 +17,7 @@ export default function LatestOffersForBuyerSection({
   const hasListings = offers.length > 0;
 
   return (
-    <section id="buyer-offers-section" aria-labelledby="buyer-offers-section-title" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
+    <section data-analytics-section="buyer_offers" id="buyer-offers-section" aria-labelledby="buyer-offers-section-title" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
       <div className="w-full bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
         <div className="flex flex-col lg:flex-row w-full">
           {/* Left Column: Title, Description, Button, Video */}

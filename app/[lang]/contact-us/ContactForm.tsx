@@ -1,5 +1,6 @@
 "use client";
 
+import { trackSiteOutcome } from '@/lib/site-analytics';
 import React, { useState, useEffect } from 'react';
 import type { Country } from 'react-phone-number-input';
 import SearchableCountrySelect from '@/components/ui/SearchableCountrySelect';
@@ -110,6 +111,7 @@ export default function ContactForm({ contactDict = {}, defaultCountry = 'IN', c
 
       const res = await submitContactUsAction(payload);
 
+      trackSiteOutcome("contact_submit", Boolean(res.success));
       if (res.success) {
         toast.success(contactDict.success_msg || 'Your message has been sent successfully!');
         e.currentTarget.reset();
@@ -120,6 +122,7 @@ export default function ContactForm({ contactDict = {}, defaultCountry = 'IN', c
         toast.error(res.message || contactDict.failed_msg || 'Failed to send message. Please try again.');
       }
     } catch (error) {
+      trackSiteOutcome('contact_submit', false);
       console.error('Submission error:', error);
       toast.error(contactDict.error_msg || 'An unexpected error occurred. Please try again.');
     } finally {
@@ -128,7 +131,7 @@ export default function ContactForm({ contactDict = {}, defaultCountry = 'IN', c
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-4 sm:space-y-5 flex-1 flex flex-col">
+    <form data-clarity-mask="true" data-analytics-section="contact_form" data-analytics-action="submit_contact_form" onSubmit={handleSubmit} noValidate className="space-y-4 sm:space-y-5 flex-1 flex flex-col">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
         {/* Name */}
         <div className="space-y-1.5">

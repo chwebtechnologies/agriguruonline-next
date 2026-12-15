@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { isAnalyticsActive, subscribeToAnalyticsPreference } from "@/lib/analytics-consent";
+import { trackAuthStep } from "@/lib/site-analytics";
 import EmailStep from "./EmailStep";
 import OtpStep from "./OtpStep";
 import RegisterStep from "./RegisterStep";
@@ -9,6 +11,8 @@ import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/PageHeader";
 import LoginRequiredBanner from "./LoginRequiredBanner";
 import { getStoredPlanSelection } from "@/lib/membership-storage";
+
+const serverPreference = () => false;
 
 type AuthStep = "EMAIL" | "OTP" | "REGISTER";
 
@@ -39,6 +43,17 @@ export default function AuthFlow({ lang, redirectUrl, dict, commonDict }: AuthFl
     return "";
   });
   const [isAppleFlow, setIsAppleFlow] = useState(false);
+  const [registrationMethod, setRegistrationMethod] = useState<"email" | "google" | "apple">("email");
+  const trackingActive = useSyncExternalStore(subscribeToAnalyticsPreference, isAnalyticsActive, serverPreference);
+  const lastTrackedStep = useRef<AuthStep | null>(null);
+  useEffect(() => {
+    if (!trackingActive) {
+      lastTrackedStep.current = null;
+    } else if (lastTrackedStep.current !== step) {
+      lastTrackedStep.current = step;
+      trackAuthStep(step === "EMAIL" ? "email" : step === "OTP" ? "otp" : "register");
+    }
+  }, [trackingActive, step]);
 
   useEffect(() => {
     // Cleanup expired OTPs from localStorage on mount
@@ -120,6 +135,7 @@ export default function AuthFlow({ lang, redirectUrl, dict, commonDict }: AuthFl
 
   const handleOtpVerify = async (otp: string, nextStep: string | null) => {
     if (nextStep === "REQUIRE_REGISTRATION") {
+      setRegistrationMethod(isAppleFlow ? "apple" : "email");
       try {
         sessionStorage.setItem("ag_auth_step", "REGISTER");
       } catch (e) {}
@@ -179,7 +195,8 @@ export default function AuthFlow({ lang, redirectUrl, dict, commonDict }: AuthFl
     }
   };
 
-  const handleSocialSuccess = async (socialEmail: string, nextStep: string | null) => {
+  const handleSocialSuccess = async (method: "google" | "apple", socialEmail: string, nextStep: string | null) => {
+    setRegistrationMethod(method);
     if (socialEmail) {
       setEmail(socialEmail);
       try {
@@ -240,7 +257,7 @@ export default function AuthFlow({ lang, redirectUrl, dict, commonDict }: AuthFl
         backText={commonDict?.back || "Back"} 
         onBackClick={handlePageHeaderBack}
       />
-      <div className="w-full flex flex-col items-center px-4 sm:px-0">
+      <div data-clarity-mask="true" data-analytics-section={step === "EMAIL" ? "auth_email" : step === "OTP" ? "auth_otp" : "auth_register"} className="w-full flex flex-col items-center px-4 sm:px-0">
         <LoginRequiredBanner redirectUrl={redirectUrl} dict={dict} />
         {step === "EMAIL" && (
           <EmailStep
@@ -248,8 +265,8 @@ export default function AuthFlow({ lang, redirectUrl, dict, commonDict }: AuthFl
             isAppleFlow={isAppleFlow}
             onCancelAppleFlow={handleCancelAppleFlow}
             onNext={handleEmailNext}
-            onGoogleSuccess={handleSocialSuccess}
-            onAppleSuccess={handleSocialSuccess}
+            onGoogleSuccess={(email, next) => handleSocialSuccess("google", email, next)}
+            onAppleSuccess={(email, next) => handleSocialSuccess("apple", email, next)}
             lang={lang}
             dict={dict}
           />
@@ -271,6 +288,7 @@ export default function AuthFlow({ lang, redirectUrl, dict, commonDict }: AuthFl
         {step === "REGISTER" && (
           <RegisterStep
             email={email}
+            method={registrationMethod}
             onComplete={handleRegisterComplete}
             lang={lang}
             dict={dict}

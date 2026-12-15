@@ -1,12 +1,13 @@
-import { clarityProjectId, readAnalyticsConsent, type AnalyticsConsent } from '@/lib/analytics-consent'
+import { clarityProjectId, getAnalyticsPreference, isAnalyticsActive } from '@/lib/analytics-consent'
+import { describeAnalyticsPage } from '@/lib/analytics-page'
 import { getAnalyticsIdentity } from '@/lib/analytics-identity'
 
 type AuthEvent = 'login' | 'sign_up'
+type AnalyticsStorage = 'granted' | 'denied'
 type ClarityCommand =
-  | ['consentv2', { ad_Storage: 'denied'; analytics_Storage: AnalyticsConsent }]
-  | ['set', 'auth_state', 'guest' | 'signed_in']
-  | ['identify', string]
-  | ['event', AuthEvent | 'logout']
+  | ['consentv2', { ad_Storage: 'denied'; analytics_Storage: AnalyticsStorage }]
+  | ['set', string, string]
+  | ['event', string]
 
 type Clarity = ((...command: ClarityCommand) => unknown) & { q?: ClarityCommand[]; v?: string }
 
@@ -25,61 +26,63 @@ interface PendingAuthEvent {
 const authEventKey = 'ag_clarity_auth_event'
 let tag: HTMLScriptElement | undefined
 let revoking = false
-let analyticsStorage: AnalyticsConsent | undefined
+let analyticsStorage: AnalyticsStorage | undefined
 let previousPathname: string | undefined
 let previousIdentity: ReturnType<typeof getAnalyticsIdentity> | undefined
 let pendingAuthEvent: PendingAuthEvent | null = null
 
-function sendConsent(consent: AnalyticsConsent) {
-  window.clarity?.('consentv2', { ad_Storage: 'denied', analytics_Storage: consent })
+function syncConsent(storage: AnalyticsStorage) {
+  if (analyticsStorage === storage) return
+  window.clarity?.('consentv2', { ad_Storage: 'denied', analytics_Storage: storage })
+  window.clarity?.('set', 'analytics_mode', storage === 'granted' ? 'cookies' : 'cookieless')
+  analyticsStorage = storage
 }
 
 export function syncClarity() {
-  if (!clarityProjectId || revoking) return
-  const consent = readAnalyticsConsent()
-  if (consent === 'denied') return
-  const storage = consent ?? 'denied'
+  const preference = getAnalyticsPreference()
+  if (!clarityProjectId || revoking || preference === undefined || preference === 'denied') return
+  const storage = preference === 'cookies' ? 'granted' : 'denied'
 
   if (!tag) {
     const queue: Clarity = (...command) => { queue.q?.push(command) }
     queue.q = []
     window.clarity ??= queue
-    sendConsent(storage)
-    analyticsStorage = storage
+    syncConsent(storage)
 
     const script = document.createElement('script')
     script.async = true
     script.src = `https://www.clarity.ms/tag/${clarityProjectId}`
-    script.onload = syncClarity
+    script.onload = () => {
+      previousPathname = undefined
+      syncClarity()
+    }
     script.onerror = () => {
       script.remove()
       tag = undefined
+      analyticsStorage = undefined
       previousPathname = undefined
       if (window.clarity === queue) delete window.clarity
     }
     tag = script
     document.head.appendChild(script)
-  } else if (analyticsStorage !== storage) {
-    sendConsent(storage)
-    analyticsStorage = storage
+  } else {
+    syncConsent(storage)
   }
 
-  if (consent !== 'granted') {
-    previousPathname = undefined
-    previousIdentity = undefined
-    return
-  }
   const identity = getAnalyticsIdentity()
-  const pathname = window.location.pathname
+  const url = new URL(window.location.href)
+  const page = describeAnalyticsPage(url.pathname, url.searchParams)
+  const pathname = page.path
   if (
     previousPathname !== pathname ||
     previousIdentity?.authState !== identity.authState ||
     previousIdentity?.userId !== identity.userId
   ) {
     window.clarity?.('set', 'auth_state', identity.authState)
-    if (identity.userId) {
-      const result = window.clarity?.('identify', identity.userId)
-      void Promise.resolve(result).catch(() => {})
+    window.clarity?.('set', 'page_group', page.group)
+    window.clarity?.('set', 'site_language', page.language)
+    if (page.listingPage) {
+      window.clarity?.('set', 'listing_view', page.title)
     }
     if (previousIdentity?.authState === 'signed_in' && identity.authState === 'guest') {
       window.clarity?.('event', 'logout')
@@ -106,7 +109,7 @@ function flushAuthEvent(identity: ReturnType<typeof getAnalyticsIdentity>) {
 
   if (
     pending && (pending.event === 'login' || pending.event === 'sign_up') &&
-    pending.expiresAt > Date.now() && identity.authState === 'signed_in' &&
+    pending.expiresAt > Date.now() && (pending.event === 'sign_up' || identity.authState === 'signed_in') &&
     identity.userId === pending.userId
   ) {
     window.clarity('event', pending.event)
@@ -114,7 +117,7 @@ function flushAuthEvent(identity: ReturnType<typeof getAnalyticsIdentity>) {
 }
 
 export function trackClarityAuthEvent(event: AuthEvent) {
-  if (!clarityProjectId || readAnalyticsConsent() !== 'granted') return
+  if (!clarityProjectId || !isAnalyticsActive()) return
   const { userId } = getAnalyticsIdentity()
   pendingAuthEvent = { event, userId, expiresAt: Date.now() + 60_000 }
   try {
@@ -139,10 +142,19 @@ export function stopClarity() {
   if (window.clarity?.q) window.clarity.q.length = 0
   tag.onload = null
   try {
-    sendConsent('denied')
+    window.clarity?.('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' })
   } finally {
     // Clarity can still record cookieless interactions in denial mode. Reload
     // into a document where optional analytics scripts never load.
     window.location.reload()
+  }
+}
+
+export function trackClarityEvent(name: string) {
+  if (!clarityProjectId || !isAnalyticsActive()) return
+  try {
+    window.clarity?.('event', name)
+  } catch {
+    // The app action has already run independently of the vendor.
   }
 }

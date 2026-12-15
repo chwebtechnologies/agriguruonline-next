@@ -872,7 +872,7 @@ export default function InquiryDetailsPanel({
   }
 
   return (
-    <div className="bg-card border border-border rounded-2xl flex flex-col min-h-full shadow-sm relative">
+    <div data-clarity-mask="true" data-analytics-section="inquiry_details" className="bg-card border border-border rounded-2xl flex flex-col min-h-full shadow-sm relative">
 
 
       {/* --- 2. DETAILS & NEGOTIATION --- */}

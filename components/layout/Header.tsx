@@ -5,8 +5,7 @@ import { tradingService } from '@/lib/api'
 import { SearchProduct } from '@/types/search'
 import { getSafeLanguage } from '@/lib/seo'
 import { withTimeout } from '@/lib/api-utils'
-import { Suspense } from 'react'
-import Analytics from '@/components/analytics/Analytics'
+import { AnalyticsSession } from '@/components/analytics/Analytics'
 import { analyticsEnabled } from '@/lib/analytics-consent'
 import { getAnalyticsAccountId } from '@/lib/analytics-identity'
 
@@ -133,13 +132,10 @@ export default async function Header(props?: HeaderProps) {
 
   const profile = authState?.userProfile
   const analytics = analyticsEnabled && (
-    <Suspense fallback={null}>
-      <Analytics
-        userId={authState?.isAuthenticated
-          ? (getAnalyticsAccountId(profile?.id) ?? getAnalyticsAccountId(profile?._id) ?? getAnalyticsAccountId(profile?.customer_id))
-          : undefined}
-      />
-    </Suspense>
+    <AnalyticsSession userId={authState?.isAuthenticated
+      ? (getAnalyticsAccountId(profile?.id) ?? getAnalyticsAccountId(profile?._id) ?? getAnalyticsAccountId(profile?.customer_id))
+      : undefined}
+    />
   )
 
   if (authState?.isAuthenticated && authState?.token) {

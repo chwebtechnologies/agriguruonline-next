@@ -12,12 +12,13 @@ import { getDefaultUserCountry, getCountryName, fetchGeoCountry } from "@/lib/co
 
 interface RegisterStepProps {
   email: string;
+  method: "email" | "google" | "apple";
   onComplete: () => void;
   lang: string;
   dict?: any;
 }
 
-export default function RegisterStep({ email, onComplete, lang, dict }: RegisterStepProps) {
+export default function RegisterStep({ email, method, onComplete, lang, dict }: RegisterStepProps) {
   const [fullName, setFullName] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [phone, setPhone] = useState("");
@@ -105,7 +106,7 @@ export default function RegisterStep({ email, onComplete, lang, dict }: Register
           localStorage.removeItem("apple_last_name");
         } catch (e) {}
         
-        trackSuccessfulAuth("sign_up", appleTxnId ? "apple" : "email");
+        trackSuccessfulAuth("sign_up", appleTxnId ? "apple" : method);
         toast.success("Account created successfully!");
         onComplete();
       } catch (err: any) {

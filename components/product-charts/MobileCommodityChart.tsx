@@ -2595,7 +2595,7 @@ export default function MobileCommodityChart({
 
             {/* Swipe up for details hint (Mobile only when half-sheet) */}
             {!isFullScreen && (
-              <div
+              <div data-analytics-action="expand_mobile_chart"
                 onClick={() => {
                   if (onDragStart) onDragStart(0);
                   if (onDragMove) onDragMove(-100);

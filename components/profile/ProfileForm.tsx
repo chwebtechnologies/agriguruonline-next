@@ -1,5 +1,6 @@
 "use client";
 
+import { trackSiteOutcome } from '@/lib/site-analytics';
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { isValidPhoneNumber } from "react-phone-number-input";
@@ -427,6 +428,7 @@ export default function ProfileForm({ categories = [], countries = [], lang = "e
         throw new Error(result.error || "Failed to update profile");
       }
 
+      trackSiteOutcome("profile_save", true);
       toast.success(result.message || "Profile updated successfully!");
       
       // Update initial state to reflect new saved values
@@ -437,6 +439,7 @@ export default function ProfileForm({ categories = [], countries = [], lang = "e
       router.refresh();
       
     } catch (error: any) {
+      trackSiteOutcome("profile_save", false);
       toast.error(error.message || "An error occurred while updating profile");
       console.error("Profile update error:", error);
     } finally {
@@ -445,11 +448,11 @@ export default function ProfileForm({ categories = [], countries = [], lang = "e
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-2 lg:gap-6">
+    <form data-clarity-mask="true" data-analytics-section="profile_form" data-analytics-action="save_profile_form" onSubmit={handleSubmit} noValidate className="flex flex-col gap-2 lg:gap-6">
         
       {/* Basic Details Group */}
       <div ref={personalRef} className="group bg-card border border-border shadow-xs rounded-2xl flex flex-col overflow-hidden">
-        <div onClick={togglePersonal} className="px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between cursor-pointer lg:pointer-events-none list-none lg:border-b lg:border-border select-none bg-muted/30 rounded-2xl lg:rounded-b-none transition-colors">
+        <div data-analytics-action="toggle_personal_details" onClick={togglePersonal} className="px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between cursor-pointer lg:pointer-events-none list-none lg:border-b lg:border-border select-none bg-muted/30 rounded-2xl lg:rounded-b-none transition-colors">
             <div className="flex items-center gap-3 sm:gap-4">
               <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-brand-blue/10 text-brand-blue flex items-center justify-center shadow-2xs">
                 <i className="fa-regular fa-user text-[14px] sm:text-base"></i>
@@ -570,7 +573,7 @@ export default function ProfileForm({ categories = [], countries = [], lang = "e
 
       {/* Business Details Group */}
       <div ref={businessRef} className="group bg-card border border-border shadow-xs rounded-2xl flex flex-col overflow-hidden">
-        <div onClick={toggleBusiness} className="px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between cursor-pointer lg:pointer-events-none list-none lg:border-b lg:border-border select-none bg-muted/30 rounded-2xl lg:rounded-b-none transition-colors">
+        <div data-analytics-action="toggle_business_details" onClick={toggleBusiness} className="px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between cursor-pointer lg:pointer-events-none list-none lg:border-b lg:border-border select-none bg-muted/30 rounded-2xl lg:rounded-b-none transition-colors">
             <div className="flex items-center gap-3 sm:gap-4">
               <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-brand-blue/10 text-brand-blue flex items-center justify-center shadow-2xs">
                 <i className="fa-solid fa-briefcase text-[14px] sm:text-base"></i>
@@ -615,7 +618,7 @@ export default function ProfileForm({ categories = [], countries = [], lang = "e
 
             <div className="flex flex-col gap-1.5 relative md:col-span-2" ref={categoryRef}>
               <label className={`text-xs font-bold uppercase tracking-wider pl-0.5 ${errors.categories ? 'text-red-500' : 'text-foreground/80'}`}>Categories <span className="text-red-500">*</span></label>
-              <div 
+              <div data-analytics-action="open_profile_categories"
                 onClick={() => setIsCategoryOpen(!isCategoryOpen)}
                 className={`w-full px-3.5 min-h-[48px] bg-background hover:bg-muted/30 border ${errors.categories ? 'border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20' : 'border-border/80 hover:border-border focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/20'} rounded-xl flex items-center justify-between cursor-pointer focus:bg-background focus:outline-none transition-all font-medium text-sm shadow-xs`}
                 tabIndex={0}
@@ -669,7 +672,7 @@ export default function ProfileForm({ categories = [], countries = [], lang = "e
                   </div>
                   <div className="overflow-y-auto p-1.5 custom-scrollbar">
                     {filteredCategories.map(cat => (
-                      <div 
+                      <div data-analytics-action="select_profile_category"
                         key={cat.id} 
                         onClick={() => toggleCategory(cat.id)}
                         className="px-3 py-2 text-sm rounded-lg cursor-pointer hover:bg-muted/60 transition-colors flex items-center justify-between"

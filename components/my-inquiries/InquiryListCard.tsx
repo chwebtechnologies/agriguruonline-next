@@ -122,7 +122,7 @@ export default function InquiryListCard({ item, type, isActive, isChecked, onCli
   }
 
   return (
-    <div 
+    <div data-analytics-action="open_inquiry"
       onClick={onClick}
       className={`group relative p-2.5 sm:p-3 mb-2.5 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-all duration-200 select-none ${
         isActive 
@@ -131,7 +131,7 @@ export default function InquiryListCard({ item, type, isActive, isChecked, onCli
       }`}
     >
       {/* Square Checkbox matching mockup */}
-      <div 
+      <div data-analytics-action="select_inquiry"
         className="shrink-0 flex items-center justify-center cursor-pointer"
         onClick={(e) => onCheck ? onCheck(e) : undefined}
       >

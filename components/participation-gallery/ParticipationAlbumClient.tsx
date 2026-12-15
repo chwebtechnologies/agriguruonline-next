@@ -89,7 +89,7 @@ export default function ParticipationAlbumClient({
               className="group flex flex-col rounded-2xl bg-card border border-border overflow-hidden hover:shadow-lg hover:border-primary/50 transition-all duration-200 shadow-xs"
             >
               {/* Square Thumbnail – click opens YARL at correct index */}
-              <div
+              <div data-analytics-action="open_album_photo"
                 onClick={() => setLightboxIndex(globalIndex)}
                 className="relative w-full aspect-square bg-card overflow-hidden block cursor-pointer"
               >

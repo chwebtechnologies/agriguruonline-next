@@ -136,12 +136,12 @@ export default async function SmartDocsLayout({
       />
 
       {/* Center SaaS Workspace (with bottom padding for fixed footer) */}
-      <main className="flex-1 w-full flex flex-col min-h-0 overflow-hidden pb-11 sm:pb-12">
+      <main data-clarity-mask="true" data-analytics-section="smart_docs_workspace" className="flex-1 w-full flex flex-col min-h-0 overflow-hidden pb-11 sm:pb-12">
         {children}
       </main>
 
       {/* Locked Screen Bottom Footer */}
-      <SmartDocsFooter dict={dict} />
+      <SmartDocsFooter dict={dict} lang={activeLang} />
     </div>
   );
 }

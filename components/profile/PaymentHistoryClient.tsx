@@ -134,7 +134,7 @@ export default function PaymentHistoryClient({ transactions = [], lang }: Paymen
   }, [filteredTransactions, currentPage, pageSize]);
 
   return (
-    <div className="bg-card border border-border shadow-xs rounded-2xl overflow-hidden mt-2">
+    <div data-clarity-mask="true" data-analytics-section="payment_history" className="bg-card border border-border shadow-xs rounded-2xl overflow-hidden mt-2">
       {/* Search Bar on Right */}
       <div className="p-3.5 sm:p-4 border-b border-border flex justify-end items-center">
         <div className="relative w-full sm:w-72">

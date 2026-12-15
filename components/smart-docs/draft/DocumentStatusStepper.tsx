@@ -928,7 +928,7 @@ export function DocumentStatusStepper({
                 const isVisible = !isHidden;
 
                 return (
-                  <div
+                  <div data-analytics-action="toggle_document_type"
                     key={doc.id}
                     onClick={!isLocked ? () => handleToggle(doc.id) : undefined}
                     className={`group flex items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-lg transition-all ${
@@ -1085,7 +1085,7 @@ export function DocumentStatusStepper({
                 });
 
                 return (
-                  <div
+                  <div data-analytics-action="open_document_step"
                     key={step.id || step._id || index}
                     aria-disabled={isStepLocked || stepNavigationDisabled}
                     onClick={!isStepLocked && !stepNavigationDisabled ? () => handleStepClick(step, index) : undefined}

@@ -318,7 +318,7 @@ export default function SearchableCountrySelect({
                   {popularCountries.map((c) => {
                     const isSelected = selectedCountry?.code === c.code;
                     return (
-                      <div
+                      <div data-analytics-action="select_popular_country"
                         key={`pop-${c.code}`}
                         onClick={() => handleSelect(c.code)}
                         className={`px-3 py-2 rounded-xl flex items-center justify-between cursor-pointer transition-colors text-xs sm:text-sm ${
@@ -358,7 +358,7 @@ export default function SearchableCountrySelect({
                   const isHighlighted = highlightedIndex === index;
 
                   return (
-                    <div
+                    <div data-analytics-action="select_country"
                       key={c.code}
                       onClick={() => handleSelect(c.code)}
                       onMouseEnter={() => setHighlightedIndex(index)}

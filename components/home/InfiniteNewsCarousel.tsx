@@ -182,6 +182,7 @@ export default function InfiniteNewsCarousel({ articles, lang, dict = {} }: { ar
         {/* SEO friendly View All link formatted as a normal button */}
         <Link 
           href={targetHref}
+          data-analytics-action="view_all_news"
           onClick={() => {
             setLastHomeSection('news-section');
           }}
@@ -194,6 +195,7 @@ export default function InfiniteNewsCarousel({ articles, lang, dict = {} }: { ar
         <div className="flex items-center gap-2 sm:gap-3">
           <button 
             onClick={movePrev}
+            data-analytics-action="previous_news_card"
             aria-label={dict?.home?.previous_news || 'Previous News'}
             className="w-10 h-10 rounded-full bg-card border border-border text-foreground flex items-center justify-center hover:bg-primary hover:border-primary hover:text-white transition-all shadow-sm hover:shadow-md active:scale-95"
           >
@@ -201,6 +203,7 @@ export default function InfiniteNewsCarousel({ articles, lang, dict = {} }: { ar
           </button>
           <button 
             onClick={moveNext}
+            data-analytics-action="next_news_card"
             aria-label={dict?.home?.next_news || 'Next News'}
             className="w-10 h-10 rounded-full bg-card border border-border text-foreground flex items-center justify-center hover:bg-primary hover:border-primary hover:text-white transition-all shadow-sm hover:shadow-md active:scale-95"
           >

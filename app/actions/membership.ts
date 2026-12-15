@@ -285,7 +285,7 @@ export async function captureSubscriptionAction(
     razorpay_signature?: string;
   },
   lang: string = 'en'
-): Promise<ActionResult> {
+): Promise<ActionResult & { captureConfirmed?: boolean }> {
   const token = await getValidAuthToken();
   const cookieStore = await cookies();
 
@@ -482,6 +482,7 @@ export async function captureSubscriptionAction(
       success: true,
       message: json.message || 'Payment verified and membership activated!',
       data: json.data,
+      captureConfirmed: res.ok && !isAlreadyActive && (json.success === true || json.success === 1),
     };
   } catch (err: any) {
     console.error('[captureSubscriptionAction] Error:', err);

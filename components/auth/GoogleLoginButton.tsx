@@ -1,5 +1,6 @@
 "use client";
 
+import { trackSiteOutcome } from '@/lib/site-analytics';
 import { trackSuccessfulAuth } from "@/lib/google-analytics";
 import { GoogleLogin } from "@react-oauth/google";
 import { useTransition } from "react";
@@ -27,6 +28,7 @@ export default function GoogleLoginButton({ lang, onSuccess }: GoogleLoginButton
         const result = await serverGoogleLogin(credential, lang);
 
         if (!result.ok) {
+          trackSiteOutcome("google_auth", false);
           toast.error(result.error || "Google Login failed");
           return;
         }
@@ -52,6 +54,7 @@ export default function GoogleLoginButton({ lang, onSuccess }: GoogleLoginButton
           toast.success(successData?.message || "Logged in successfully");
         }
 
+        trackSiteOutcome("google_auth", Boolean(token || nextStep === "REQUIRE_REGISTRATION"));
         if (onSuccess) {
           onSuccess(userEmail, nextStep);
         } else {
@@ -77,6 +80,7 @@ export default function GoogleLoginButton({ lang, onSuccess }: GoogleLoginButton
           window.location.href = `/${lang}/dashboard`;
         }
       } catch (error) {
+        trackSiteOutcome("google_auth", false);
         toast.error("Network error during Google Login");
       }
     });
@@ -101,6 +105,7 @@ export default function GoogleLoginButton({ lang, onSuccess }: GoogleLoginButton
         <GoogleLogin
           onSuccess={handleCredentialResponse}
           onError={() => {
+            trackSiteOutcome("google_auth", false);
             toast.error("Google Login was canceled or failed");
           }}
           size="large"

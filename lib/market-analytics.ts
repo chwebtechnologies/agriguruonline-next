@@ -1,5 +1,5 @@
 import { getAnalyticsContext, trackFeatureEvent } from '@/lib/google-analytics'
-import { subscribeToAnalyticsConsent } from '@/lib/analytics-consent'
+import { subscribeToAnalyticsPreference } from '@/lib/analytics-consent'
 
 export type MarketSurface = 'home_watchlist' | 'product_charts' | 'freight_charts' | 'product_detail' | 'product_catalog'
 export type MarketTab = 'product_price' | 'freight_rate'
@@ -74,7 +74,7 @@ export function monitorMarketFollowup() {
     if (!getAnalyticsContext()) clearFollowup()
   }
   clearIfDisabled()
-  subscribeToAnalyticsConsent(clearIfDisabled)
+  subscribeToAnalyticsPreference(clearIfDisabled)
   window.addEventListener('auth-state-change', clearFollowup)
 }
 

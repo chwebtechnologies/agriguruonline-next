@@ -17,7 +17,7 @@ declare global {
 
 declare const self: ServiceWorkerGlobalScope;
 
-const staticAssetsCache = "agriguru-static-assets-v5";
+const staticAssetsCache = "agriguru-static-assets-v6";
 const localIconsCache = "agriguru-local-icons-v5";
 const precache = "agriguru-precache-v5";
 
@@ -25,10 +25,9 @@ function isValidAssetResponse(request: Request, response: Response): boolean {
   if (response.status !== 200) return false;
 
   const { pathname } = new URL(request.url);
-  if (!pathname.startsWith("/_next/static/")) return true;
-
   const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (pathname.endsWith(".css")) return contentType === "text/css";
+  if (pathname.endsWith(".woff2")) return contentType === "font/woff2";
   if (pathname.endsWith(".js")) {
     return /^(application|text)\/(javascript|ecmascript)$/.test(contentType ?? "");
   }
@@ -85,16 +84,13 @@ const serwist = new Serwist({
       matcher: ({ request }) => request.mode === "navigate",
       handler: new NetworkOnly(),
     },
-    // 2. Next.js static content-hashed CSS and JS bundles, and static webfonts:
-    // Safe to cache with CacheFirst because they have immutable content hashes.
-    // Only cache status 200 OK responses.
+    // 2. Content-hashed Next.js assets and versioned icon stylesheets.
     {
       matcher: ({ url, sameOrigin }) =>
         sameOrigin &&
         (
-          (url.pathname.startsWith("/_next/static/") && /\.(?:css|js)$/i.test(url.pathname)) ||
-          url.pathname === "/fa-all.min.css" ||
-          url.pathname.startsWith("/webfonts/")
+          (url.pathname.startsWith("/_next/static/") && /\.(?:css|js|woff2)$/i.test(url.pathname)) ||
+          /^\/fa-\d+\.\d+\.\d+\.min\.css$/.test(url.pathname)
         ),
       handler: new CacheFirst({
         cacheName: staticAssetsCache,

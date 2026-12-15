@@ -1,12 +1,14 @@
 'use client';
 
 import React from 'react';
+import { AnalyticsPreferences } from '@/components/analytics/Analytics';
 
 interface SmartDocsFooterProps {
   dict?: any;
+  lang: string;
 }
 
-export function SmartDocsFooter({ dict }: SmartDocsFooterProps) {
+export function SmartDocsFooter({ dict, lang }: SmartDocsFooterProps) {
   const currentYear = new Date().getFullYear();
 
   return (
@@ -27,6 +29,9 @@ export function SmartDocsFooter({ dict }: SmartDocsFooterProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          <div className="absolute bottom-full right-2 bg-card px-2 text-xs sm:static">
+            <AnalyticsPreferences lang={lang} compact />
+          </div>
           <a
             href="https://wa.me/918980131000?text=Hello%20AgriGuru%20Team%2C%20I%20need%20assistance%20with%20Smart%20Docs."
             target="_blank"

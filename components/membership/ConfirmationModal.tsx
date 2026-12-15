@@ -1,5 +1,6 @@
 'use client';
 
+import { trackSiteOutcome } from '@/lib/site-analytics';
 import React, { useEffect, useState, useTransition, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -120,11 +121,11 @@ async function callCreateSubscription(payload: any, lang: string): Promise<Payme
 /**
  * Resilient payment verification using Server Action
  */
-async function callCaptureSubscription(payload: any, lang: string): Promise<PaymentCallResult> {
+async function callCaptureSubscription(payload: any, lang: string): Promise<PaymentCallResult & { captureConfirmed?: boolean }> {
   try {
     const res = await captureSubscriptionAction(payload, lang);
     if (res && res.success) {
-      return { success: true, message: res.message, data: (res as any).data };
+      return { success: true, message: res.message, data: res.data, captureConfirmed: res.captureConfirmed };
     }
     return {
       success: false,
@@ -451,6 +452,7 @@ export default function ConfirmationModal({
    */
   const handlePostActivationSuccess = async (successMessage: string) => {
     // 1. Show toast message
+    trackSiteOutcome("membership_activation", true);
     toast.success(successMessage);
 
     // 2. Clear stored plan selection to prevent infinite redirection loops
@@ -504,12 +506,15 @@ export default function ConfirmationModal({
         const result = await startTrialAction(payload, lang);
 
         if (!result.success) {
+          trackSiteOutcome("trial_activation", false);
           toast.error(result.error || 'Failed to activate free trial. Please try again.');
           return;
         }
 
+        trackSiteOutcome('trial_activation', true);
         await handlePostActivationSuccess(result.message || 'Free trial activated successfully!');
       } catch (err: any) {
+        trackSiteOutcome('trial_activation', false);
         console.error('[ConfirmationModal] startTrial error:', err);
         const msg = err?.message || '';
         if (/unexpected response/i.test(msg)) {
@@ -647,6 +652,7 @@ export default function ConfirmationModal({
               return;
             }
 
+            if (captureRes.captureConfirmed) trackSiteOutcome('paid_membership_activation', true);
             await handlePostActivationSuccess(
               captureRes.message || 'Razorpay subscription verified and activated!'
             );
@@ -1001,6 +1007,7 @@ export default function ConfirmationModal({
                                 return;
                               }
 
+                              if (captureRes.captureConfirmed) trackSiteOutcome('paid_membership_activation', true);
                               await handlePostActivationSuccess(
                                 captureRes.message || 'PayPal subscription activated successfully!'
                               );

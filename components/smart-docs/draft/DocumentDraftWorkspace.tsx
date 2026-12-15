@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'next/navigation';
+import { trackSiteOutcome } from '@/lib/site-analytics';
 import {
   type StepperDocumentItem,
   type InstructionPartyOption,
@@ -787,19 +788,21 @@ function DraftFormPane({
   active,
   loading = false,
   mode = 'contract',
+  analyticsSection,
   onRetry,
   children,
 }: {
   active: boolean;
   loading?: boolean;
   mode?: 'confirmation' | 'contract';
+  analyticsSection: string;
   onRetry?: () => void;
   children: React.ReactNode;
 }) {
   if (!active) return null;
 
   return (
-    <div className="flex h-full w-full min-w-0 flex-col wrap-anywhere" aria-busy={loading} data-active-draft-form="">
+    <div className="flex h-full w-full min-w-0 flex-col wrap-anywhere" aria-busy={loading} data-active-draft-form="" data-analytics-section={analyticsSection}>
       {loading && <DocumentDraftSkeleton mode={mode} isFormCardOnly />}
       {onRetry && !loading && (
         <div role="alert" className="flex flex-col items-center gap-3 p-8 text-center">
@@ -5310,7 +5313,7 @@ export function DocumentDraftWorkspace({
         className="w-full flex-1 min-w-0 min-h-fit lg:min-h-0 lg:h-full bg-card border border-border rounded-xl shadow-xs overflow-visible lg:overflow-hidden flex flex-col relative z-10"
       >
         {/* Confirmation Document Form: Visible when Confirmation Step is active */}
-        <DraftFormPane active={isConfirmation} {...formPaneProps} mode="confirmation">
+        <DraftFormPane analyticsSection="doc_confirmation" active={isConfirmation} {...formPaneProps} mode="confirmation">
           <ConfirmationDocumentForm
             onDraftChanges={isConfirmation ? handleDraftChanges : undefined}
             key="draft-form-confirmation"
@@ -5389,6 +5392,7 @@ export function DocumentDraftWorkspace({
             onSubmitContract={(payload) => runDraftMutation(async () => {
               const visit = activeFetchSeqRef.current;
               const result = await submitConfirmationAction(payload, lang);
+              if (activeFetchSeqRef.current === visit) trackSiteOutcome('smart_docs_submit_confirmation', result.success);
               if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
               const confirmationId = result.confirmation_id || effectiveConfirmationId || payload.id;
@@ -5414,7 +5418,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* Contract Document Form: Visible when Contract Step is active */}
-        <DraftFormPane active={isContract} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_contract" active={isContract} {...formPaneProps}>
           <ContractDocumentForm
             onDraftChanges={isContract ? handleDraftChanges : undefined}
             key="draft-form-contract"
@@ -5487,6 +5491,7 @@ export function DocumentDraftWorkspace({
                 const id = await resolveDocumentMutationId(isContractStep, canonicalContractId, passedId);
                 if (!id) return missingWorkflowDocumentId();
                 const result = await submitContractAction(payload, lang, id);
+                if (activeFetchSeqRef.current === visit) trackSiteOutcome('smart_docs_submit_contract', result.success);
                 if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
                 const documentId = result.id || id;
@@ -5502,7 +5507,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* Proforma Invoice Document Form: Visible when Proforma Step is active */}
-        <DraftFormPane active={isProforma} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_proforma" active={isProforma} {...formPaneProps}>
           <ProformaDocumentForm
             contractShipBy={contractShipBy}
             onDraftChanges={isProforma ? handleDraftChanges : undefined}
@@ -5575,7 +5580,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* Shipment Instruction Document Form: Visible when Shipment Instruction Step is active */}
-        <DraftFormPane active={isShipmentInstruction} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_shipment_instruction" active={isShipmentInstruction} {...formPaneProps}>
           <ShipmentInstructionDocumentForm
             contractShipBy={contractShipBy}
             onDraftChanges={isShipmentInstruction ? handleDraftChanges : undefined}
@@ -5676,7 +5681,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* Bill of Lading Document Form: Visible when Bill of Lading Step is active */}
-        <DraftFormPane active={isBillOfLading} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_bill_of_lading" active={isBillOfLading} {...formPaneProps}>
           <BillOfLadingDocumentForm
             contractShipBy={contractShipBy}
             shipmentCocFields={shipmentCocFields}
@@ -5765,7 +5770,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* Custom Invoice Document Form: Visible when Custom Invoice Step is active */}
-        <DraftFormPane active={isCustomInvoice} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_custom_invoice" active={isCustomInvoice} {...formPaneProps}>
           <CustomInvoiceDocumentForm
               contractShipBy={contractShipBy}
               onDraftChanges={isCustomInvoice ? handleDraftChanges : undefined}
@@ -5838,7 +5843,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* Commercial Invoice Document Form: Visible when Commercial Invoice Step is active */}
-        <DraftFormPane active={isCommercialInvoice} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_commercial_invoice" active={isCommercialInvoice} {...formPaneProps}>
             <CommercialInvoiceDocumentForm
               contractShipBy={contractShipBy}
               onDraftChanges={isCommercialInvoice ? handleDraftChanges : undefined}
@@ -5916,7 +5921,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* Packing List Document Form: Visible when Packing List Step is active */}
-        <DraftFormPane active={isPackingList} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_packing_list" active={isPackingList} {...formPaneProps}>
             <PackingListDocumentForm
               contractShipBy={contractShipBy}
               onDraftChanges={isPackingList ? handleDraftChanges : undefined}
@@ -6002,7 +6007,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* Phyto Certificate Document Form: Visible when Phyto Certificate Step is active */}
-        <DraftFormPane active={isPhytoCertificate} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_phyto_certificate" active={isPhytoCertificate} {...formPaneProps}>
             <PhytoCertificateDocumentForm
               shipmentCocFields={shipmentCocFields}
               onDraftChanges={isPhytoCertificate ? handleDraftChanges : undefined}
@@ -6088,7 +6093,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* Fumigation Certificate Document Form: Visible when Fumigation Certificate Step is active */}
-        <DraftFormPane active={isFumigationCertificate} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_fumigation_certificate" active={isFumigationCertificate} {...formPaneProps}>
             <FumigationCertificateDocumentForm
               shipmentCocFields={shipmentCocFields}
               onDraftChanges={isFumigationCertificate ? handleDraftChanges : undefined}
@@ -6175,7 +6180,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* Certificate of Origin Document Form: Visible when Certificate of Origin Step is active */}
-        <DraftFormPane active={isCertificateOfOrigin} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_certificate_of_origin" active={isCertificateOfOrigin} {...formPaneProps}>
             <CertificateOfOriginDocumentForm
               contractShipBy={contractShipBy}
               shipmentCocFields={shipmentCocFields}
@@ -6267,7 +6272,7 @@ export function DocumentDraftWorkspace({
         </DraftFormPane>
 
         {/* W & Q Certificate Document Form: Visible when W & Q Certificate Step is active */}
-        <DraftFormPane active={isWqCertificate} {...formPaneProps}>
+        <DraftFormPane analyticsSection="doc_wq_certificate" active={isWqCertificate} {...formPaneProps}>
             <WqCertificateDocumentForm
               contractShipBy={contractShipBy}
               onDraftChanges={isWqCertificate ? handleDraftChanges : undefined}

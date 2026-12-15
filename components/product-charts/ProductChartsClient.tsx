@@ -1,6 +1,7 @@
 'use client';
 
 import { trackAddProductGate, useAddProductAnalytics } from '@/components/analytics/useAddProductAnalytics';
+import { trackClarityEvent } from '@/lib/microsoft-clarity';
 import { useMarketExposure, useMarketOverlay } from '@/components/analytics/useMarketExposure';
 import { catalogId, marketReason, trackMarketAction, type MarketContext } from '@/lib/market-analytics';
 
@@ -1069,7 +1070,7 @@ export default function ProductChartsClient({
       country: selectedCountry || prod.country?.id || '',
       product: selectedProduct, ship_by: selectedShipBy, incoterm: selectedTerm,
       loading_port: selectedPOL, destination_port: selectedPOD,
-    });
+    }, prod.name);
     setIsAdding(true);
     
     try {
@@ -1090,6 +1091,7 @@ export default function ProductChartsClient({
 
       if (result.success) {
         analytics.result(journey, 'success', undefined, isHomePage);
+        trackClarityEvent('watchlist_product_added');
         const shipByObj = (shippingContainers || []).find(s => s.id === selectedShipBy);
         const termObj = (shippingTerms || []).find(t => t.id === selectedTerm);
         const polObj = (loadingPorts || []).find(p => p.id === selectedPOL);
@@ -1499,7 +1501,7 @@ export default function ProductChartsClient({
                 {/* Step-by-Step Pointers Grid matching input columns with 100% exact alignment */}
                 <div className={`grid ${gridCols} gap-1.5 px-0 border border-transparent`}>
                   {/* Col 1: Category (Optional Filter) */}
-                  <div 
+                  <div data-analytics-action="product_category"
                     onClick={() => document.getElementById('desktop-category-select')?.click()}
                     className={`group h-[74px] rounded-xl p-1.5  flex flex-col items-center justify-center text-center border select-none w-full min-w-0 overflow-hidden cursor-pointer transition-all ${
                       selectedCategory
@@ -1520,7 +1522,7 @@ export default function ProductChartsClient({
                   </div>
 
                   {/* Col 2: Country (Optional Filter) */}
-                  <div 
+                  <div data-analytics-action="product_country"
                     onClick={() => document.getElementById('desktop-country-select')?.click()}
                     className={`group h-[74px] rounded-xl p-1.5  flex flex-col items-center justify-center text-center border select-none w-full min-w-0 overflow-hidden cursor-pointer transition-all ${
                       selectedCountry
@@ -1541,7 +1543,7 @@ export default function ProductChartsClient({
                   </div>
 
                   {/* Col 3: Product Name (Required / Main Step) */}
-                  <div 
+                  <div data-analytics-action="product_select"
                     onClick={() => document.getElementById('desktop-product-select')?.click()}
                     className={`group h-[74px] rounded-xl p-1 flex items-center justify-center border select-none w-full min-w-0 overflow-hidden cursor-pointer transition-all ${
                       !selectedProduct
@@ -1565,7 +1567,7 @@ export default function ProductChartsClient({
                   </div>
 
                   {/* Col 4: Ship By (Step 2) */}
-                  <div 
+                  <div data-analytics-action="product_container"
                     title={!selectedProduct ? "Please select Product first to unlock" : ""}
                     onClick={() => {
                       if (selectedProduct) document.getElementById('desktop-shipby-select')?.click();
@@ -1593,7 +1595,7 @@ export default function ProductChartsClient({
                   </div>
 
                   {/* Col 5: Term (Step 3) */}
-                  <div 
+                  <div data-analytics-action="product_incoterm"
                     title={!selectedShipBy ? "Please select Container first to unlock" : ""}
                     onClick={() => {
                       if (selectedShipBy) document.getElementById('desktop-term-select')?.click();
@@ -1620,7 +1622,7 @@ export default function ProductChartsClient({
                   </div>
 
                   {/* Col 6: POL (Step 4) */}
-                  <div 
+                  <div data-analytics-action="product_loading_port"
                     title={!selectedTerm ? "Please select Term first to unlock" : ""}
                     onClick={() => {
                       if (selectedTerm) document.getElementById('desktop-pol-select')?.click();
@@ -1647,7 +1649,7 @@ export default function ProductChartsClient({
                   </div>
 
                   {/* Col 7: POD (Step 5) */}
-                  <div 
+                  <div data-analytics-action="product_destination_port"
                     title={!isPodRequired ? "Not required for selected term" : !selectedPOL ? "Please select POL first to unlock" : ""}
                     onClick={() => {
                       if (isPodRequired && selectedPOL) document.getElementById('desktop-pod-select')?.click();
@@ -1688,7 +1690,7 @@ export default function ProductChartsClient({
                     </div>
                   </div>
 
-                  <div 
+                  <div data-analytics-action="add_product"
                     title={!isAddProductEnabled ? "Please complete all steps to unlock" : ""}
                     onClick={() => {
                       if (isAddProductEnabled) handleAddProduct();

@@ -7,7 +7,8 @@ export async function GET(req: NextRequest) {
     req.headers.get("x-country-code") ||
     "";
 
-  return NextResponse.json({
-    country: country ? country.toUpperCase() : null,
-  });
+  return NextResponse.json(
+    { country: country ? country.trim().toUpperCase() || null : null },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }

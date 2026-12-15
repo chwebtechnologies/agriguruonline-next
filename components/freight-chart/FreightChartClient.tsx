@@ -893,7 +893,7 @@ export default function FreightChartClient({
                   {/* Step-by-Step Pointers Grid matching input columns with 100% exact alignment */}
                   <div className={`grid ${gridCols} gap-1.5 px-0 border border-transparent`}>
                     {/* Col 1: Ship by (Step 1) */}
-                    <div
+                    <div data-analytics-action="freight_container"
                       onClick={() => document.getElementById('desktop-shipby-select')?.click()}
                       className={`group h-[74px] rounded-xl p-1 flex items-center justify-center border select-none w-full min-w-0 overflow-hidden cursor-pointer transition-all ${
                         !selectedShipBy
@@ -917,7 +917,7 @@ export default function FreightChartClient({
                     </div>
 
                     {/* Col 2: Loading Port (Step 2) */}
-                    <div
+                    <div data-analytics-action="freight_loading_port"
                       title={!selectedShipBy ? "Please select Container first to unlock" : ""}
                       onClick={() => {
                         if (selectedShipBy) document.getElementById('desktop-pol-select')?.click();
@@ -945,7 +945,7 @@ export default function FreightChartClient({
                     </div>
 
                     {/* Col 3: Destination Port (Step 3) */}
-                    <div
+                    <div data-analytics-action="freight_destination_port"
                       title={!selectedPOL ? "Please select Loading Port first to unlock" : ""}
                       onClick={() => {
                         if (selectedPOL) document.getElementById('desktop-pod-select')?.click();
@@ -1030,7 +1030,7 @@ export default function FreightChartClient({
                     </div>
 
                     {/* Col 8: Final Step - Add Freight Button Pointer */}
-                    <div
+                    <div data-analytics-action="add_freight"
                       title={!isAddFreightEnabled ? "Please complete all steps to unlock" : ""}
                       onClick={() => {
                         if (isAddFreightEnabled) handleAddFreight();

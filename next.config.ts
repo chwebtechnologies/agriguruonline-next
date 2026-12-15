@@ -251,6 +251,13 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
       },
       {
+        source: '/fa-7.3.1.min.css',
+        headers: [
+          { key: 'Access-Control-Allow-Origin', value: '*' },
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+        ],
+      },
+      {
         source: '/webfonts/:file.:ext(woff2|woff|ttf)',
         headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
       },
@@ -343,6 +350,10 @@ const nextConfig: NextConfig = {
     const smartDocsUrl = process.env.NEXT_PUBLIC_SMART_DOCS_API_URL || process.env.SMART_DOCS_API_URL || '';
 
     return [
+      {
+        source: '/fa-all.min.css',
+        destination: '/fa-7.3.1.min.css',
+      },
       {
         source: '/api/proxy-trading/:path*',
         destination: `${tradingUrl.replace(/\/api\/?$/, '').replace(/\/$/, '')}/:path*`,

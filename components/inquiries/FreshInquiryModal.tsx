@@ -1,5 +1,6 @@
 'use client';
 
+import { trackSiteOutcome } from '@/lib/site-analytics';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
@@ -178,6 +179,7 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
         endDate: format(dates.end, 'yyyy-MM-dd'),
         comment: read('comment'),
       }, lang);
+      trackSiteOutcome("inquiry_submit", Boolean(result.success));
       if (result.success) {
         onSubmitResult?.('success');
         toast.success(result.message);
@@ -190,6 +192,7 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
         if (result.status === 'login') router.push(`/${lang}/login`);
       }
     } catch {
+      trackSiteOutcome('inquiry_submit', false);
       onSubmitResult?.('failure');
       setError(`Could not submit your ${action}. Please try again.`);
     } finally {
@@ -230,7 +233,7 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
         </p>
       )}
       {ready && (
-        <form id={formId} onSubmit={handleSubmit}>
+        <form data-clarity-mask="true" data-analytics-section="inquiry_form" data-analytics-action="submit_inquiry_form" id={formId} onSubmit={handleSubmit}>
           {error && <p role="alert" className="mb-3 rounded-xl border border-brand-red/30 bg-brand-red/10 p-3 text-sm text-brand-red">{error}</p>}
           <fieldset disabled={submitting} className="grid min-w-0 grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2">
             {isProduct && <TextField name="product" label="Product Name" required />}

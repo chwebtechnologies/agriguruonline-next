@@ -17,7 +17,7 @@ export function getAnalyticsIdentity() {
   if (user) {
     fallbackAccountId = undefined
     return {
-      userId: getAnalyticsAccountId(user.id) ?? getAnalyticsAccountId(user.customer_id),
+      userId: getAnalyticsAccountId(user.id) ?? getAnalyticsAccountId(user._id) ?? getAnalyticsAccountId(user.customer_id),
       authState: 'signed_in',
     } as const
   }

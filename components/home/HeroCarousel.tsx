@@ -23,6 +23,7 @@ export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]
   return (
     <div
       id="homepage-banners"
+      data-analytics-section="home_banners"
       className={`${homeHeroFrame} grid md:block`}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
@@ -72,6 +73,7 @@ export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]
                   </p>
                   <Link 
                     href={slide.link}
+                    data-analytics-action={`open_banner_${slide.id}`}
                     className="group/btn inline-flex items-center justify-center px-3 py-1.5 sm:px-4 sm:py-2 md:px-4 md:py-2 xl:px-5 xl:py-2 text-[10px] sm:text-[11px] md:text-xs xl:text-sm font-bold rounded-lg bg-white text-gray-900 hover:bg-gray-50 transition-all duration-300 shadow-[0_4px_14px_0_rgba(0,0,0,0.1)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.15)] hover:-translate-y-0.5"
                     tabIndex={isActive ? 0 : -1}
                   >
@@ -255,6 +257,7 @@ export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]
           <button
             key={slide.id}
             type="button"
+            data-analytics-action={`select_banner_${slide.id}`}
             onClick={() => setCurrentSlide(index)}
             className="min-w-[32px] min-h-[32px] p-2 flex items-center justify-center cursor-pointer focus:outline-none -m-1"
             aria-label={slide.title}

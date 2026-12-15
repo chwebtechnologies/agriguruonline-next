@@ -355,7 +355,7 @@ export const NotificationPermissionPopup = () => {
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      className="[body:has(#analytics-preferences-panel)_&]:hidden fixed right-3 sm:right-6 bottom-20 lg:bottom-6 z-50 max-w-[390px] w-[calc(100%-1.5rem)] sm:w-[380px] animate-in slide-in-from-right-8 fade-in-0 duration-400 ease-out"
+      className="fixed right-3 sm:right-6 bottom-20 lg:bottom-6 z-50 max-w-[390px] w-[calc(100%-1.5rem)] sm:w-[380px] animate-in slide-in-from-right-8 fade-in-0 duration-400 ease-out"
     >
       <div className="relative overflow-hidden rounded-2xl bg-card/95 backdrop-blur-xl border-2 border-rose-500/35 dark:border-rose-500/50 shadow-[0_20px_50px_rgba(0,0,0,0.2)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.65)] p-4 sm:p-5 ring-1 ring-rose-500/10 transition-all duration-300 hover:shadow-2xl">
 

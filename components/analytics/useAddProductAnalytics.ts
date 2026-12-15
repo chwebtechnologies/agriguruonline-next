@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useEffectEvent, useRef, useSyncExternalStore } from 'react'
-import { gaMeasurementId, readAnalyticsConsent, subscribeToAnalyticsConsent } from '@/lib/analytics-consent'
+import { gaMeasurementId, isAnalyticsActive, subscribeToAnalyticsPreference } from '@/lib/analytics-consent'
 import { getAnalyticsContext, trackFeatureEvent } from '@/lib/google-analytics'
 import { catalogId, createMarketId, sameMarketIdentity, startWatchlistFollowup, type MarketSurface } from '@/lib/market-analytics'
 
@@ -29,6 +29,7 @@ type AddJourney = {
   manual: Partial<Selections>
   ready: boolean
   productId?: string
+  productName?: string
 }
 
 function active(journey: AddJourney | null | undefined): journey is AddJourney {
@@ -68,8 +69,8 @@ export function trackAddProductGate(journey: AddJourney | null, action: 'shown' 
   if (journey) emit(journey, 'add_product_gate', { action_name: action, reason })
 }
 
-const getServerConsent = () => null
-const subscribeToFormConsent = gaMeasurementId ? subscribeToAnalyticsConsent : () => () => {}
+const getServerPreference = () => false
+const subscribeToFormPreference = gaMeasurementId ? subscribeToAnalyticsPreference : () => () => {}
 
 export function useAddProductAnalytics(
   surface: MarketSurface, formMode: FormMode, selections: Selections, ready: boolean, podRequired: boolean,
@@ -77,7 +78,7 @@ export function useAddProductAnalytics(
 ) {
   const ref = useRef(initialJourney ?? null)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const consent = useSyncExternalStore(subscribeToFormConsent, readAnalyticsConsent, getServerConsent)
+  const trackingActive = useSyncExternalStore(subscribeToFormPreference, isAnalyticsActive, getServerPreference)
 
   function begin(entry: Entry, productId?: unknown, mode = formMode) {
     close()
@@ -133,13 +134,15 @@ export function useAddProductAnalytics(
 
   useEffect(() => {
     observe()
-  }, [consent, open, selections.category, selections.country, selections.product, selections.ship_by,
+  }, [trackingActive, open, selections.category, selections.country, selections.product, selections.ship_by,
     selections.incoterm, selections.loading_port, selections.destination_port, ready, podRequired])
 
-  function submit(actualSelections = selections) {
+  function submit(actualSelections = selections, catalogProductName?: string) {
     const journey = opened()
     if (!journey) return null
     journey.productId = catalogId(actualSelections.product)
+    const name = catalogProductName?.trim().slice(0, 100)
+    journey.productName = name && /^[\p{L}\p{M}\p{N} .,&()'\u2019+%/\-]+$/u.test(name) ? name : undefined
     journey.submitted = true
     journey.submitCount += 1
     emit(journey, 'add_product_submit', {
@@ -154,8 +157,10 @@ export function useAddProductAnalytics(
     journey.finished = outcome === 'success'
     emit(journey, 'add_product_result', {
       outcome, reason, submit_attempt: journey.submitCount,
+      product_name: journey.productName,
       destination: outcome === 'success' ? (toWatchlist ? 'home_watchlist' : 'current_page') : undefined,
     })
+    if (outcome === 'success') emit(journey, 'watchlist_product_added', { product_name: journey.productName })
     if (toWatchlist && outcome === 'success') startWatchlistFollowup(journey.id, journey.productId)
   }
 

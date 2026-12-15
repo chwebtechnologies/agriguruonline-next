@@ -1,5 +1,7 @@
 'use client';
 
+import { trackClarityEvent } from '@/lib/microsoft-clarity';
+
 import { startAddProductJourney, useAddProductAnalytics } from '@/components/analytics/useAddProductAnalytics';
 import { useMarketExposure, useMarketOverlay } from '@/components/analytics/useMarketExposure';
 import { marketReason } from '@/lib/market-analytics';
@@ -546,7 +548,7 @@ export function AddFavoriteProductModal({
       country: selectedCountry || prod?.country?.id || countryId,
       product: selectedProduct, ship_by: selectedShipBy, incoterm: selectedTerm,
       loading_port: selectedPOL, destination_port: selectedPOD,
-    });
+    }, prod?.name);
     setIsAdding(true);
 
     try {
@@ -567,6 +569,7 @@ export function AddFavoriteProductModal({
 
       if (result.success) {
         analytics.result(journey, 'success', undefined, true);
+        trackClarityEvent('watchlist_product_added');
         toast.success("Product added successfully!");
         onClose();
         if (onSuccess) {

@@ -2432,7 +2432,7 @@ export function ConfirmationsDataTable({
                   const rowKey = row.id || row.contract_no || row.confirmation_no || row.ref_no || index;
 
                   return (
-                    <tr
+                    <tr data-analytics-action="open_trade_document"
                       key={rowKey}
                       onClick={() => {
                         if (onRowClick) {

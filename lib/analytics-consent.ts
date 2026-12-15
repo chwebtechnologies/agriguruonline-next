@@ -1,43 +1,96 @@
-const googleId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID?.trim() ?? ''
-const clarityId = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID?.trim() ?? ''
+import { PRODUCTION_APEX_HOSTNAME } from '@/lib/seo-policy'
+
+const analyticsTestMode = process.env.NEXT_PUBLIC_ANALYTICS_TEST_MODE === 'true'
+const allowLocalhost = process.env.NEXT_PUBLIC_ANALYTICS_ALLOW_LOCALHOST === 'true'
+// Public IDs for the website stream and Clarity project.
+const productionGoogleId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID?.trim() ?? 'G-PR8FF61L5P'
+const productionClarityId = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID?.trim() ?? 'x4a3yvf1fh'
+const testGoogleId = process.env.NEXT_PUBLIC_TEST_GA_MEASUREMENT_ID?.trim() ?? ''
+const testClarityId = process.env.NEXT_PUBLIC_TEST_CLARITY_PROJECT_ID?.trim() ?? ''
+const googleId = analyticsTestMode ? (testGoogleId !== productionGoogleId ? testGoogleId : '') : productionGoogleId
+const clarityId = analyticsTestMode ? (testClarityId !== productionClarityId ? testClarityId : '') : productionClarityId
 
 export const gaMeasurementId = /^G-[A-Z0-9]+$/.test(googleId) ? googleId : ''
 export const clarityProjectId = /^[a-z0-9]{5,32}$/i.test(clarityId) ? clarityId : ''
 export const analyticsEnabled = Boolean(gaMeasurementId || clarityProjectId)
 
+function isLoopbackHost(hostname: string) {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
+}
+
+export function isAnalyticsHost() {
+  if (typeof window === 'undefined') return false
+  const hostname = window.location.hostname
+  const productionHost = hostname === PRODUCTION_APEX_HOSTNAME || hostname === `www.${PRODUCTION_APEX_HOSTNAME}`
+  if (analyticsTestMode) return !productionHost
+  return productionHost || (allowLocalhost && isLoopbackHost(hostname))
+}
+
 const legacyConsentKey = 'ag_analytics_consent'
 const consentKey = 'ag_analytics_consent_v2'
 const preferenceChanged = 'analytics-preference-change'
 
-export type AnalyticsConsent = 'granted' | 'denied'
-let inMemoryConsent: AnalyticsConsent | undefined
+export type AnalyticsPreference = 'cookieless' | 'cookies' | 'denied'
 
-export function readAnalyticsConsent(): AnalyticsConsent | null {
-  if (!analyticsEnabled) return null
-  if (inMemoryConsent) return inMemoryConsent
+// Clarity requires an affirmative choice in the EEA, UK, and Switzerland.
+const consentRequiredCountries = new Set([
+  'AT', 'BE', 'BG', 'CH', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'EU', 'FI', 'FR',
+  'GB', 'GR', 'HR', 'HU', 'IE', 'IS', 'IT', 'LI', 'LT', 'LU', 'LV', 'MT',
+  'NL', 'NO', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK', 'UK',
+])
+
+let inMemoryPreference: AnalyticsPreference | undefined
+let regionalDefault: AnalyticsPreference | undefined
+let regionalDefaultRequest: Promise<void> | undefined
+
+export function getAnalyticsPreference(): AnalyticsPreference | undefined {
+  if (!analyticsEnabled || !isAnalyticsHost()) return 'denied'
+  if (inMemoryPreference !== undefined) return inMemoryPreference
 
   try {
     const saved = window.localStorage.getItem(consentKey)
-    if (saved === 'denied') return 'denied'
-    if (saved === 'both' || (saved === 'google' && !clarityProjectId) || (saved === 'clarity' && !gaMeasurementId)) {
-      return 'granted'
-    }
-    if (saved) return null
-
-    const legacy = window.localStorage.getItem(legacyConsentKey)
-    if (legacy === 'denied') return 'denied'
-    if (legacy === 'granted' && !clarityProjectId) return 'granted'
+    if (saved === 'cookies' || saved === 'cookieless' || saved === 'denied') return saved
+    if (saved === null && window.localStorage.getItem(legacyConsentKey) === 'denied') return 'denied'
+    // An enabled loopback host is a developer test and has no ingress country.
+    if (isLoopbackHost(window.location.hostname)) return 'cookies'
+    return regionalDefault
   } catch {
     // An existing opt-out cannot be checked if storage is inaccessible.
     return 'denied'
   }
-  return null
 }
 
-export function subscribeToAnalyticsConsent(callback: () => void) {
+export function isAnalyticsActive() {
+  const preference = getAnalyticsPreference()
+  return preference === 'cookies' || preference === 'cookieless'
+}
+
+export function loadAnalyticsDefault() {
+  if (!analyticsEnabled || !isAnalyticsHost()) return
+  regionalDefaultRequest ??= (async () => {
+    // Use the same-origin country endpoint. Unknown locations use cookieless measurement.
+    let preference: AnalyticsPreference = 'cookieless'
+    try {
+      const response = await fetch('/api/geo', { cache: 'no-store', signal: AbortSignal.timeout(3000) })
+      if (response.ok) {
+        const { country } = await response.json()
+        if (typeof country === 'string' && /^[A-Z]{2}$/.test(country) &&
+          country !== 'XX' && country !== 'ZZ' && !consentRequiredCountries.has(country)) {
+          preference = 'cookies'
+        }
+      }
+    } catch {
+      // The site can measure page views when the country endpoint is unavailable.
+    }
+    regionalDefault = preference
+    window.dispatchEvent(new Event(preferenceChanged))
+  })()
+}
+
+export function subscribeToAnalyticsPreference(callback: () => void) {
   function onStorage(event: StorageEvent) {
     if (event.key === consentKey || event.key === legacyConsentKey || event.key === null) {
-      inMemoryConsent = undefined
+      inMemoryPreference = undefined
       callback()
     }
   }
@@ -52,13 +105,13 @@ export function subscribeToAnalyticsConsent(callback: () => void) {
   }
 }
 
-export function setAnalyticsConsent(value: AnalyticsConsent) {
+export function setAnalyticsPreference(preference: AnalyticsPreference) {
+  if (!isAnalyticsHost()) return
   try {
-    const providers = gaMeasurementId && clarityProjectId ? 'both' : clarityProjectId ? 'clarity' : 'google'
-    window.localStorage.setItem(consentKey, value === 'granted' ? providers : 'denied')
-    inMemoryConsent = undefined
+    window.localStorage.setItem(consentKey, preference)
+    inMemoryPreference = undefined
   } catch {
-    inMemoryConsent = value
+    inMemoryPreference = preference
   }
   window.dispatchEvent(new Event(preferenceChanged))
 }

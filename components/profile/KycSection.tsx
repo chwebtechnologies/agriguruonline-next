@@ -387,8 +387,8 @@ export default function KycSection({ profileData, lang = "en", initialKycDocs = 
   const isExpired = statusLower === 'expired';
 
   return (
-    <div ref={kycRef} className="group bg-card border border-border shadow-xs rounded-2xl flex flex-col overflow-hidden">
-      <div onClick={toggleKyc} className="px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 bg-muted/30 cursor-pointer lg:pointer-events-none list-none rounded-2xl lg:rounded-b-none lg:border-b lg:border-border transition-colors select-none">
+    <div data-clarity-mask="true" data-analytics-section="kyc_verification" ref={kycRef} className="group bg-card border border-border shadow-xs rounded-2xl flex flex-col overflow-hidden">
+      <div data-analytics-action="toggle_kyc" onClick={toggleKyc} className="px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 bg-muted/30 cursor-pointer lg:pointer-events-none list-none rounded-2xl lg:rounded-b-none lg:border-b lg:border-border transition-colors select-none">
         <div className="flex items-center gap-3 sm:gap-4">
           <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 shadow-2xs ${
             isApproved ? 'bg-status-approved-bg text-status-approved-text' :
@@ -477,7 +477,7 @@ export default function KycSection({ profileData, lang = "en", initialKycDocs = 
                   }`}
                 >
                   {/* Clickable Area for Replace (or View if Approved) */}
-                  <div 
+                  <div data-analytics-action="replace_kyc_document"
                     onClick={() => {
                       if (!isApproved) {
                         handleReplaceClick(currentUploadedDoc.document_type_id!);

@@ -265,7 +265,7 @@ export default function MyInquiriesClient({
   };
 
   return (
-    <div className="flex flex-col gap-6 font-sans">
+    <div data-clarity-mask="true" data-analytics-section="inquiries_workspace" className="flex flex-col gap-6 font-sans">
       {/* Main Split Content */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 xl:gap-6 items-stretch">
         

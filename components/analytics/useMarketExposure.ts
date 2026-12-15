@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, type RefObject } from 'react'
-import { gaMeasurementId, subscribeToAnalyticsConsent } from '@/lib/analytics-consent'
+import { gaMeasurementId, subscribeToAnalyticsPreference } from '@/lib/analytics-consent'
 import { getAnalyticsContext, trackFeatureEvent } from '@/lib/google-analytics'
 import {
   createMarketId, marketAttribution, marketFollowupChanged, markWatchlistArrival, sameMarketIdentity,
@@ -137,7 +137,7 @@ export function useMarketExposure(
       observer.observe(element)
     }
     observeViewport()
-    const unsubscribe = subscribeToAnalyticsConsent(sync)
+    const unsubscribe = subscribeToAnalyticsPreference(sync)
     document.addEventListener('visibilitychange', sync)
     window.addEventListener('focus', sync)
     window.addEventListener('blur', sync)
