@@ -61,14 +61,6 @@ main {
   max-width: 100%;
 }
 
-.site-route-content {
-  display: contents;
-}
-
-.site-main:has(> [data-navigation-skeleton]) > .site-route-content {
-  display: none;
-}
-
 .ai-predict-report {
   font-size: 0.9375rem;
   line-height: 1.65;

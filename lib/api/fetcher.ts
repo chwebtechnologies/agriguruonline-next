@@ -13,17 +13,25 @@ export interface ApiFetchOptions extends RequestInit {
 
 import { refreshTokensAction } from "@/app/actions/auth";
 import { isJwtExpired } from "@/lib/auth-cookie";
+import { withTimeout } from "@/lib/api-utils";
 
-let isRefreshing = false;
-let refreshSubscribers: ((token: string) => void)[] = [];
+let clientRefresh: Promise<string | null> | undefined;
 
-function onRefreshed(token: string) {
-  refreshSubscribers.forEach((callback) => callback(token));
-  refreshSubscribers = [];
-}
+function refreshClientToken() {
+  clientRefresh ??= withTimeout(refreshTokensAction(), 12_000, { success: false })
+    .then((result) => {
+      if (!result.success || !result.access_token) return null;
+      window.dispatchEvent(new CustomEvent('auth-token-refreshed', {
+        detail: { token: result.access_token },
+      }));
+      return result.access_token;
+    })
+    .catch(() => null)
+    .finally(() => {
+      clientRefresh = undefined;
+    });
 
-function addRefreshSubscriber(callback: (token: string) => void) {
-  refreshSubscribers.push(callback);
+  return clientRefresh;
 }
 
 /**
@@ -181,6 +189,7 @@ export async function customFetch(url: string, options: ApiFetchOptions = {}): P
       clearTimeout(timeoutId);
       if (slowTimer) clearTimeout(slowTimer);
       if (didEmitSlow && typeof window !== 'undefined') {
+        didEmitSlow = false;
         window.dispatchEvent(new CustomEvent('app:slow-connection-resolved'));
       }
     };
@@ -198,52 +207,20 @@ export async function customFetch(url: string, options: ApiFetchOptions = {}): P
 
       // 401 Interceptor for both server-side and client-side fetches
       if (res.status === 401 && isAuthRequest && !finalUrl.includes('/auth/refresh-token')) {
-        // Only core auth/user profile endpoints can determine if the overall user session is truly dead.
-        // Secondary microservices (smart-docs-api, trading-api, cms-api) may return 401 due to feature permissions/plans
-        // and MUST NEVER trigger a full-site logout or redirect to /login!
-        const isCoreUserApi =
-          finalUrl.includes('/profile') ||
-          finalUrl.includes('/user/') ||
-          finalUrl.includes('/auth/user') ||
-          finalUrl.includes('/auth/me');
-
         if (typeof window !== 'undefined') {
-          if (!isRefreshing) {
-            isRefreshing = true;
-            try {
-              const result = await refreshTokensAction();
-              if (result.success && result.access_token) {
-                onRefreshed(result.access_token);
-                window.dispatchEvent(
-                  new CustomEvent('auth-token-refreshed', { detail: { token: result.access_token } })
-                );
-              } else {
-                onRefreshed('');
-              }
-            } catch (error) {
-              onRefreshed('');
-            } finally {
-              isRefreshing = false;
-            }
+          const refreshedToken = await refreshClientToken();
+          if (!refreshedToken) {
+            cleanupTimers();
+            return res;
           }
 
-          // Wait for the token refresh to finish before retrying
-          const retryPromise = new Promise((resolve) => {
-            addRefreshSubscriber(async (newTokenStatus) => {
-              if (newTokenStatus) {
-                if (headers.has('Authorization')) {
-                  headers.set('Authorization', `Bearer ${newTokenStatus}`);
-                  fetchInit.headers = headers;
-                }
-                resolve(await fetch(finalUrl, fetchInit));
-              } else {
-                resolve(res); // Return original 401 if refresh failed
-              }
-            });
+          headers.set('Authorization', `Bearer ${refreshedToken}`);
+          cleanupTimers();
+          const retryTimeout = AbortSignal.timeout(effectiveTimeout);
+          return await fetch(finalUrl, {
+            ...fetchInit,
+            signal: rest.signal ? AbortSignal.any([retryTimeout, rest.signal]) : retryTimeout,
           });
-          
-          clearTimeout(timeoutId);
-          return (await retryPromise) as Response;
         } else {
           // Server-side (Server Components and Server Actions)
           try {
@@ -260,9 +237,9 @@ export async function customFetch(url: string, options: ApiFetchOptions = {}): P
               cookieParts.push(`auth_token=${refreshRes.access_token}`);
               retryHeaders.set('Cookie', cookieParts.join('; '));
               fetchInit.headers = retryHeaders;
-              clearTimeout(timeoutId);
               const retriedRes = await fetch(finalUrl, fetchInit);
               if (retriedRes.status !== 401) {
+                cleanupTimers();
                 return retriedRes;
               }
             }
@@ -275,9 +252,9 @@ export async function customFetch(url: string, options: ApiFetchOptions = {}): P
             const guestHeaders = new Headers(fetchInit.headers);
             guestHeaders.delete('Authorization');
             fetchInit.headers = guestHeaders;
-            cleanupTimers();
             const guestRes = await fetch(finalUrl, fetchInit);
             if (guestRes.ok) {
+              cleanupTimers();
               return guestRes;
             }
           }

@@ -63,53 +63,43 @@ const waitForSWActive = (reg: ServiceWorkerRegistration): Promise<void> => {
 const getFirebaseSWRegistration = async (): Promise<ServiceWorkerRegistration | undefined> => {
   if (!('serviceWorker' in navigator)) return undefined;
   try {
-    const registrations = await navigator.serviceWorker.getRegistrations();
-    // 1. Unregister any standalone firebase-messaging-sw registered at root '/'
-    // to prevent it from evicting /sw.js or causing controller thrashing across hard refreshes.
-    for (const r of registrations) {
-      const swUrl = r.active?.scriptURL || r.installing?.scriptURL || r.waiting?.scriptURL || '';
-      if (swUrl.includes('firebase-messaging-sw') && r.scope === window.location.origin + '/') {
-        await r.unregister();
+    const rootScope = window.location.origin + '/';
+    if (process.env.NODE_ENV === 'production') {
+      // The bootstrap replaces the root worker in place, retaining its existing subscription.
+      const currentRoot = await navigator.serviceWorker.getRegistration(rootScope);
+      if (currentRoot) await waitForSWActive(currentRoot);
+      const rootRegistration = currentRoot
+        ? currentRoot
+        : await Promise.race([
+            navigator.serviceWorker.ready,
+            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 3000)),
+          ]);
+      const scriptUrl = rootRegistration?.active?.scriptURL;
+      if (rootRegistration?.scope === rootScope && scriptUrl &&
+          ['/sw.js', '/firebase-messaging-sw.js'].includes(new URL(scriptUrl).pathname)) {
+        return rootRegistration;
       }
     }
 
-    // 2. In production, /sw.js is the primary service worker that already imports /firebase-messaging-sw.js.
-    // Use navigator.serviceWorker.ready so FCM uses the single unified service worker.
-    if (process.env.NODE_ENV === 'production' || navigator.serviceWorker.controller) {
-      try {
-        const readyReg = await Promise.race([
-          navigator.serviceWorker.ready,
-          new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 3000)),
-        ]);
-        if (readyReg) return readyReg;
-      } catch (e) {}
-    }
-
-    // 3. In development (where /sw.js is disabled) or fallback:
-    // Check if an existing registration with push scope exists
-    const updatedRegs = await navigator.serviceWorker.getRegistrations();
-    const existing = updatedRegs.find(r =>
-      (r.active?.scriptURL || r.installing?.scriptURL || r.waiting?.scriptURL || '').includes('firebase-messaging-sw')
-    );
-    if (existing) {
+    const pushScope = '/firebase-cloud-messaging-push-scope';
+    const existing = await navigator.serviceWorker.getRegistration(pushScope);
+    const scriptUrl = (existing?.active || existing?.installing || existing?.waiting)?.scriptURL;
+    if (existing?.scope === window.location.origin + pushScope && scriptUrl &&
+        new URL(scriptUrl).pathname === '/firebase-messaging-sw.js') {
       await waitForSWActive(existing);
       return existing;
     }
 
     // Register with isolated push scope so it NEVER intercepts or conflicts with main site '/'
     const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
-      scope: '/firebase-cloud-messaging-push-scope',
+      scope: pushScope,
       updateViaCache: 'none',
     });
     await waitForSWActive(reg);
     return reg;
   } catch (err) {
     console.error('[FCM] Failed to get service worker registration:', err);
-    try {
-      return await navigator.serviceWorker.ready;
-    } catch {
-      return undefined;
-    }
+    return undefined;
   }
 };
 

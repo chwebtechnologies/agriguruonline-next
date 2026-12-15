@@ -145,6 +145,7 @@ export default async function LocalizedRootLayout(props: {
       suppressHydrationWarning
     >
       <head data-clarity-unmask="true">
+        <ServiceWorkerRegister lang={activeLang} />
         <script
           id="theme-initializer"
           dangerouslySetInnerHTML={{
@@ -200,21 +201,18 @@ export default async function LocalizedRootLayout(props: {
               <Header dict={dict} activeLang={activeLang} />
             </Suspense>
 
-            <main className="site-main relative w-full flex-grow">
+            <main className="relative w-full flex-grow">
               <Suspense fallback={null}>
                 <NavigationProgress />
               </Suspense>
-              <div className="site-route-content">
-                <Suspense fallback={<PageContentSkeleton />}>
-                  {children}
-                </Suspense>
-              </div>
+              <Suspense fallback={<PageContentSkeleton />}>
+                {children}
+              </Suspense>
             </main>
 
             <Suspense fallback={null}>
               <Footer />
             </Suspense>
-            <ServiceWorkerRegister />
             <Suspense fallback={null}>
               <GuestAppPromo lang={activeLang} />
             </Suspense>

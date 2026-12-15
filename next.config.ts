@@ -1,10 +1,6 @@
 import type { NextConfig } from "next";
-import withSerwistInit from "@serwist/next";
 import path from "path";
-import { getIndexableHostname, getSiteUrl, NO_INDEX_HEADER, PRIVATE_SEO_ROUTES, PRODUCTION_APEX_HOSTNAME } from "./lib/seo-policy";
-
-// Suppress Serwist warning about Turbopack not being supported
-process.env.SERWIST_SUPPRESS_TURBOPACK_WARNING = "1";
+import { getIndexableHostname, getSiteUrl, NO_INDEX_HEADER, PRIVATE_SEO_ROUTES, PRODUCTION_APEX_HOSTNAME, SUPPORTED_LANGUAGES } from "./lib/seo-policy";
 
 const apexHostnamePattern = PRODUCTION_APEX_HOSTNAME.replace(/\./g, '\\.');
 
@@ -287,6 +283,16 @@ const nextConfig: NextConfig = {
         permanent: true,
       }] : []),
       {
+        source: `/:lang(${SUPPORTED_LANGUAGES.join('|')})/flyer/:slug`,
+        destination: '/:lang/market-updates/:slug',
+        permanent: true,
+      },
+      {
+        source: '/flyer/:slug',
+        destination: '/en/market-updates/:slug',
+        permanent: true,
+      },
+      {
         source: '/:lang/about',
         destination: '/:lang/about-us',
         permanent: true,
@@ -436,11 +442,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-const withSerwist = withSerwistInit({
-  swSrc: "app/sw.ts",
-  swDest: "public/sw.js",
-  disable: process.env.NODE_ENV !== "production", // Disabled in dev due to Turbopack, enabled in prod for caching
-  reloadOnOnline: false, // Disabled to prevent forced hard page reload; handled gracefully via silent client-side re-fetch
-});
-
-export default withSerwist(nextConfig);
+export default nextConfig;
