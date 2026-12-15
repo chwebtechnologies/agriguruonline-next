@@ -4,12 +4,17 @@ import React, { Suspense, use, useState, useEffect, useRef } from 'react';
 import { useMarketExposure, useMarketOverlay } from '@/components/analytics/useMarketExposure';
 import { trackMarketAction } from '@/lib/market-analytics';
 import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
-import { FreshInquiryModal } from '@/components/inquiries/FreshInquiryModal';
-import type { getWatchlistFreightAction, getWatchlistProductsAction } from '@/app/actions/watchlist';
+import dynamic from 'next/dynamic';
+import { getWatchlistFreightAction, type getWatchlistProductsAction } from '@/app/actions/watchlist';
 import ProductChartsClient from '@/components/product-charts/ProductChartsClient';
-import FreightChartClient from '@/components/freight-chart/FreightChartClient';
 import { FreightChartGridSkeleton } from '@/components/freight-chart/FreightChartGridSkeleton';
 import { WATCHLIST_SCROLL_KEY, WATCHLIST_SCROLL_EVENT } from '@/lib/watchlist-utils';
+
+const FreshInquiryModal = dynamic(() => import('@/components/inquiries/FreshInquiryModal').then((mod) => mod.FreshInquiryModal), { ssr: false });
+const FreightChartClient = dynamic(() => import('@/components/freight-chart/FreightChartClient'), {
+  ssr: false,
+  loading: () => <FreightChartGridSkeleton />,
+});
 
 type FreightData = Awaited<ReturnType<typeof getWatchlistFreightAction>>;
 
@@ -32,11 +37,11 @@ interface WatchlistSectionClientProps {
   dict?: any;
   lang?: string;
   initialProductData: Awaited<ReturnType<typeof getWatchlistProductsAction>>;
-  freightData: Promise<FreightData>;
 }
 
-export default function WatchlistSectionClient({ dict, lang = 'en', initialProductData, freightData }: WatchlistSectionClientProps) {
+export default function WatchlistSectionClient({ dict, lang = 'en', initialProductData }: WatchlistSectionClientProps) {
   const [activeTab, setActiveTab] = useState<'products' | 'freight'>('products');
+  const [freightData, setFreightData] = useState<Promise<FreightData> | null>(null);
   
   const [freshInquiry, setFreshInquiry] = useState<{
     kind: FreshInquiryKind;
@@ -68,6 +73,16 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
       window.removeEventListener(WATCHLIST_SCROLL_EVENT, handleSwitchToProducts);
     };
   }, [tabStorageKey]);
+
+  useEffect(() => {
+    if (activeTab !== 'freight' || freightData) return;
+    const request = getWatchlistFreightAction(lang).catch(() => ({
+      shippingContainers: [],
+      favoritePorts: null,
+      userType: null,
+    }));
+    setFreightData(request);
+  }, [activeTab, lang, freightData]);
 
   const watchlistRef = useRef<HTMLDivElement>(null);
   const marketTab = activeTab === 'products' ? 'product_price' : 'freight_rate';
@@ -144,13 +159,13 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
           aria-hidden={activeTab !== 'freight'}
         >
           <Suspense fallback={<FreightChartGridSkeleton />}>
-            <WatchlistFreight
+            {freightData ? <WatchlistFreight
               data={freightData}
               common={dict?.common || {}}
               lang={lang}
               onFreshInquiry={openInquiry}
               productInquiryLabel={productInquiryLabel}
-            />
+            /> : <FreightChartGridSkeleton />}
           </Suspense>
         </div>
       </div>

@@ -28,6 +28,12 @@ function safeSlug(segment: string) {
 }
 
 function describeRoute(pathname: string) {
+  if (pathname === '/') {
+    const requestedLanguage = typeof document === 'undefined' ? undefined : document.documentElement.lang
+    const language = SUPPORTED_LANGUAGES.find((locale) => locale === requestedLanguage) ?? 'en'
+    return { path: `/${language}`, group: 'home', language }
+  }
+
   const [language, route, ...details] = pathname.split('/').filter(Boolean)
   if (!SUPPORTED_LANGUAGES.some((lang) => lang === language)) {
     return { path: '/', group: 'other', language: 'unknown' }

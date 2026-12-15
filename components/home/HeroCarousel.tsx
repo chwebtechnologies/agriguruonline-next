@@ -7,14 +7,23 @@ import { homeHeroFrame } from './HomeHeroSkeleton';
 import type { HomeHeroSlide } from './home-hero-slides';
 
 export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]; dict: { header: { market_reports: string; alerts: string } } }) {
-  const [currentSlide, setCurrentSlide] = useState(0);
+  const [{ currentSlide, previousSlide }, setSlide] = useState({ currentSlide: 0, previousSlide: -1 });
+  const selectSlide = (index: number) => setSlide((state) => (
+    index === state.currentSlide ? state : { currentSlide: index, previousSlide: state.currentSlide }
+  ));
   const [isPaused, setIsPaused] = useState(false);
 
   useEffect(() => {
     if (isPaused) return;
-    
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const connection = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+
     const timer = setInterval(() => {
-      setCurrentSlide((prev) => (prev + 1) % slides.length);
+      if (document.readyState !== 'complete' || document.hidden || motion.matches ||
+          connection?.saveData || connection?.effectiveType?.endsWith('2g')) return;
+      setSlide(({ currentSlide }) => ({ currentSlide: (currentSlide + 1) % slides.length, previousSlide: currentSlide }));
     }, 10000);
     
     return () => clearInterval(timer);
@@ -29,16 +38,17 @@ export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]
       onMouseLeave={() => setIsPaused(false)}
     >
       {slides.map((slide, index) => {
+        if (index !== currentSlide && index !== previousSlide) return null;
         const isActive = index === currentSlide;
         
         return (
           <div
             key={slide.id}
             id={slide.id}
-            className={`relative col-start-1 row-start-1 min-w-0 w-full md:absolute md:inset-0 transition-opacity duration-1000 ease-in-out ${isActive ? 'opacity-100 z-10' : 'opacity-0 z-0'}`}
+            className={`relative col-start-1 row-start-1 min-w-0 w-full md:absolute md:inset-0 transition-opacity duration-1000 ease-in-out ${isActive ? 'z-10' : 'z-0 pointer-events-none'} ${isActive && previousSlide !== -1 ? 'motion-safe:animate-[home-hero-enter_1s_ease-in-out]' : ''}`}
             aria-hidden={!isActive}
           >
-            <div className="w-full h-full flex items-center justify-center relative">
+            <div className="w-full min-h-[280px] h-full flex items-center justify-center relative">
               {/* Background Gradient */}
               <div 
                 className="absolute inset-0 w-full h-full opacity-100 dark:opacity-80 transition-opacity duration-300"
@@ -73,6 +83,7 @@ export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]
                   </p>
                   <Link 
                     href={slide.link}
+                    prefetch={false}
                     data-analytics-action={`open_banner_${slide.id}`}
                     className="group/btn inline-flex items-center justify-center px-3 py-1.5 sm:px-4 sm:py-2 md:px-4 md:py-2 xl:px-5 xl:py-2 text-[10px] sm:text-[11px] md:text-xs xl:text-sm font-bold rounded-lg bg-white text-gray-900 hover:bg-gray-50 transition-all duration-300 shadow-[0_4px_14px_0_rgba(0,0,0,0.1)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.15)] hover:-translate-y-0.5"
                     tabIndex={isActive ? 0 : -1}
@@ -227,7 +238,7 @@ export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]
                        <div className="w-full flex-1 bg-gradient-to-b from-white/20 to-transparent rounded-2xl flex flex-col items-center justify-center gap-3 xl:gap-4 border border-white/10 p-3 xl:p-4">
                          {/* QR Code abstraction */}
                          <div className="w-20 h-20 xl:w-24 xl:h-24 bg-white p-1.5 rounded-xl shadow-inner flex items-center justify-center">
-                            <img src="/apple-qr.svg" alt="App QR Code" width={96} height={96} className="w-full h-full object-contain" />
+                            <img src="/apple-qr.svg" alt="App QR Code" width={96} height={96} loading="lazy" className="w-full h-full object-contain" />
                          </div>
                          <div className="text-center flex flex-col items-center">
                            <span className="text-[9px] xl:text-[10px] font-bold text-white/90 mb-1.5 leading-tight">Available on App Store <br/> & Google Play</span>
@@ -258,10 +269,10 @@ export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]
             key={slide.id}
             type="button"
             data-analytics-action={`select_banner_${slide.id}`}
-            onClick={() => setCurrentSlide(index)}
+            onClick={() => selectSlide(index)}
             className="min-w-[32px] min-h-[32px] p-2 flex items-center justify-center cursor-pointer focus:outline-none -m-1"
             aria-label={slide.title}
-            aria-controls={slide.id}
+            aria-controls={index === currentSlide || index === previousSlide ? slide.id : undefined}
             aria-current={index === currentSlide}
           >
             <span

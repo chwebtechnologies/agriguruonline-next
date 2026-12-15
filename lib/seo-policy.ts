@@ -26,7 +26,13 @@ export function getSiteUrl(): string {
 
   // Existing production deployments may still have the apex origin in their environment.
   const configuredHostname = configuredUrl.toLowerCase().match(/^https?:\/\/([^/]+)$/)?.[1]
-  if (configuredHostname === PRODUCTION_APEX_HOSTNAME || configuredHostname === productionHostname) {
+  // A build started with a local .env must not publish localhost canonicals on the production host.
+  const isLoopback = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(configuredHostname ?? '')
+  if (
+    configuredHostname === PRODUCTION_APEX_HOSTNAME ||
+    configuredHostname === productionHostname ||
+    (process.env.NODE_ENV === 'production' && isLoopback)
+  ) {
     return productionSiteUrl
   }
 

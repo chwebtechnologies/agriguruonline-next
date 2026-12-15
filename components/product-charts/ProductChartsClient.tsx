@@ -21,15 +21,14 @@ import {
 } from '@/app/actions/charts';
 import { toast } from 'sonner';
 import { FlagIcon } from '@/components/ui/FlagIcon';
-import { ProductInquiryModal } from '@/components/marketed-products/ProductInquiryModal';
-import { ChartProductInquiryModal } from '@/components/marketed-products/ChartProductInquiryModal';
 import { fetchProductDetails, fetchShippingTerms, fetchPaymentTerms, checkKYCStatus, fetchFavoriteProductDetails, checkFavoriteProductLimit } from '@/app/actions/product';
 import { checkPriceAlertLimitAction, checkPriceAnalysisLimitAction } from '@/app/actions/charts';
 import { scrollToMarketWatchlist, openHeaderSearch, setLastHomeSection } from '@/lib/watchlist-utils';
 import { useScrollLock } from '@/lib/scroll-lock';
-import { prefetchPriceHistory } from '@/components/product-charts/MobileCommodityChart';
 
 
+
+const ChartProductInquiryModal = dynamic(() => import('@/components/marketed-products/ChartProductInquiryModal').then((mod) => mod.ChartProductInquiryModal), { ssr: false });
 
 interface Category {
   id: string;
@@ -160,6 +159,13 @@ export default function ProductChartsClient({
   onFreshInquiry,
   productInquiryLabel = 'Inquiry / Offer'
 }: ChartsClientProps) {
+  function warmChart(id: string | number, available?: boolean) {
+    if (!available) return;
+    void import('@/components/product-charts/MobileCommodityChart')
+      .then(({ prefetchPriceHistory }) => prefetchPriceHistory(id, lang, false))
+      .catch(() => {});
+  }
+
   const router = useRouter();
   const [productsData] = useState<Product[]>(initialProducts);
   const [shippingTerms] = useState<ShippingTerm[]>(initialShippingTerms);
@@ -1097,11 +1103,6 @@ export default function ProductChartsClient({
 
   const gridCols = "grid-cols-[minmax(0,0.92fr)_minmax(0,0.98fr)_minmax(0,1.75fr)_minmax(0,0.9fr)_minmax(0,0.78fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_minmax(0,0.68fr)_minmax(0,0.72fr)_minmax(0,0.65fr)_minmax(0,1.32fr)]";
 
-  const marqueeCopies = 5;
-  const marqueeItems = initialMarketedProducts && initialMarketedProducts.length > 0 
-    ? Array(marqueeCopies).fill(initialMarketedProducts).flat() 
-    : [];
-
   // Calculate dynamic duration to maintain constant speed (e.g. 5 seconds per item)
   const itemSpeedSeconds = 5;
   const marqueeDuration = `${(initialMarketedProducts?.length || 1) * itemSpeedSeconds}s`;
@@ -1112,53 +1113,58 @@ export default function ProductChartsClient({
       <style>{`
         @keyframes marqueeProductCharts {
           0% { transform: translate3d(0, 0, 0); }
-          100% { transform: translate3d(-20%, 0, 0); }
+          100% { transform: translate3d(-50%, 0, 0); }
         }
       `}</style>
       
       {initialMarketedProducts && initialMarketedProducts.length > 0 && (
         <div className="overflow-hidden whitespace-nowrap w-full bg-card rounded-md border border-border mb-1.5 sm:mb-4 flex items-center shadow-sm hover:[&>div]:[animation-play-state:paused]">
-          <div className="inline-block animate-[marquee_60s_linear_infinite]" style={{ WebkitAnimationName: 'marqueeProductCharts', animationName: 'marqueeProductCharts', willChange: 'transform', animationDuration: marqueeDuration }}>
-            {marqueeItems.map((p, i) => {
-              // Generate a consistent dummy change if it's 0, just to make it look realistic as requested
-              let changeVal = Number(p.change) || 0;
-              if (changeVal === 0) {
-                changeVal = Number(((p.name.length % 7) - 2.5 + (p.price % 3)).toFixed(2));
-                if (changeVal === 0) changeVal = 2.20; // Fallback
-              }
-              const isPositive = changeVal >= 0;
-              const sign = isPositive ? '+' : '-';
-              return (
-                <div key={i} className="inline-flex items-center px-4 border-r border-border last:border-0 h-10 group/item">
-                  {p.countryFlag && <FlagIcon src={getFlagUrl(p.countryFlag)} alt={`${p.country || 'Country'} Flag`} title={`${p.country || 'Country'} Flag`} className="w-5 h-3.5 shrink-0 border border-border mr-2" />}
-                  <span className="font-semibold text-foreground/80 text-[13px]">{p.name}</span>
-                  {p.port && <span className="text-foreground/75 text-[11px] font-medium ml-2 uppercase">({p.port})</span>}
-                  <span className="text-blue-600 dark:text-blue-500 font-bold text-[13px] mx-3">${p.price}</span>
-                  <span className={`font-semibold text-[13px] flex items-center ${isPositive ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
-                    <i className={`fa-solid ${isPositive ? 'fa-caret-up' : 'fa-caret-down'} text-[11px] mr-1`}></i>
-                    {sign}{Math.abs(changeVal).toFixed(2)}%
-                  </span>
-                  {p.id && (
-                    <button 
-                      type="button"
-                      onClick={() => {
-                        if (window.innerWidth < 1024) {
-                          handleOpenMobileAdd('market_ticker', p.id);
-                        } else {
-                          analytics.begin('market_ticker', p.id);
-                          analytics.field('product', p.id);
-                        }
-                        handleProductSelect(p.id);
-                      }}
-                      aria-label={`Add ${p.name} to chart`}
-                      className="ml-4 px-2.5 py-1 bg-brand-blue hover:bg-brand-blue-hover text-white text-[11px] font-semibold rounded cursor-pointer shadow-sm"
-                    >
-                      Add
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+          <div className="flex w-max min-w-[200%] shrink-0 motion-safe:animate-[marqueeProductCharts_var(--ticker-duration)_linear_infinite]" style={{ '--ticker-duration': marqueeDuration } as React.CSSProperties}>
+            {[0, 1].map((copy) => (
+              <div key={copy} aria-hidden={copy === 1 || undefined} className="flex flex-1">
+                {initialMarketedProducts.map((p, i) => {
+                  // Generate a consistent dummy change if it's 0, just to make it look realistic as requested
+                  let changeVal = Number(p.change) || 0;
+                  if (changeVal === 0) {
+                    changeVal = Number(((p.name.length % 7) - 2.5 + (p.price % 3)).toFixed(2));
+                    if (changeVal === 0) changeVal = 2.20; // Fallback
+                  }
+                  const isPositive = changeVal >= 0;
+                  const sign = isPositive ? '+' : '-';
+                  return (
+                    <div key={i} className="inline-flex items-center px-4 border-r border-border last:border-0 h-10 group/item">
+                      {p.countryFlag && <FlagIcon src={getFlagUrl(p.countryFlag)} alt={`${p.country || 'Country'} Flag`} title={`${p.country || 'Country'} Flag`} className="w-5 h-3.5 shrink-0 border border-border mr-2" />}
+                      <span className="font-semibold text-foreground/80 text-[13px]">{p.name}</span>
+                      {p.port && <span className="text-foreground/75 text-[11px] font-medium ml-2 uppercase">({p.port})</span>}
+                      <span className="text-blue-600 dark:text-blue-500 font-bold text-[13px] mx-3">${p.price}</span>
+                      <span className={`font-semibold text-[13px] flex items-center ${isPositive ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
+                        <i className={`fa-solid ${isPositive ? 'fa-caret-up' : 'fa-caret-down'} text-[11px] mr-1`}></i>
+                        {sign}{Math.abs(changeVal).toFixed(2)}%
+                      </span>
+                      {p.id && (
+                        <button
+                          type="button"
+                          tabIndex={copy === 0 ? undefined : -1}
+                          onClick={() => {
+                            if (window.innerWidth < 1024) {
+                              handleOpenMobileAdd('market_ticker', p.id);
+                            } else {
+                              analytics.begin('market_ticker', p.id);
+                              analytics.field('product', p.id);
+                            }
+                            handleProductSelect(p.id);
+                          }}
+                          aria-label={`Add ${p.name} to chart`}
+                          className="ml-4 px-2.5 py-1 bg-brand-blue hover:bg-brand-blue-hover text-white text-[11px] font-semibold rounded cursor-pointer shadow-sm"
+                        >
+                          Add
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -1556,8 +1562,8 @@ export default function ProductChartsClient({
                 return (
                   <div 
                     key={item.id || index}
-                    onMouseEnter={() => { if (item.chartStatus) prefetchPriceHistory(item.id, lang, false); }}
-                    onTouchStart={() => { if (item.chartStatus) prefetchPriceHistory(item.id, lang, false); }}
+                    onMouseEnter={() => warmChart(item.id, item.chartStatus)}
+                    onTouchStart={() => warmChart(item.id, item.chartStatus)}
                   >
                     {/* Mobile/Tablet Card Layout */}
                     <SwipeableCard 
@@ -1600,7 +1606,7 @@ export default function ProductChartsClient({
 
                     {/* Desktop Row Layout */}
                     <div 
-                      onMouseEnter={() => { if (item.chartStatus) prefetchPriceHistory(item.id, lang, false); }}
+                      onMouseEnter={() => warmChart(item.id, item.chartStatus)}
                       className={`hidden lg:grid ${gridCols} gap-1.5 items-center py-3 rounded-lg ${desktopRowBg} shadow-xs border border-border hover:shadow-sm text-[13px] xl:text-[16px] font-semibold px-0`}
                     >
                       <div className="truncate text-foreground/90 min-w-0 pl-3" title={item.category}>{item.category}</div>
@@ -2077,7 +2083,7 @@ export default function ProductChartsClient({
       )}
 
       {/* Inquiry Modal */}
-      <ChartProductInquiryModal 
+      {isInquiryModalOpen && <ChartProductInquiryModal
         isOpen={isInquiryModalOpen}
         onClose={() => setIsInquiryModalOpen(false)}
         item={actionItem}
@@ -2089,7 +2095,7 @@ export default function ProductChartsClient({
         packingTypes={inquiryData?.product?.packing_types || actionItem?.packingTypes || []}
         containers={inquiryData?.product?.containers || []}
         paymentTerms={inquiryData?.paymentTerms || []}
-      />
+      />}
 
       <ActionIndicationModal
         isOpen={isKYCModalOpen}

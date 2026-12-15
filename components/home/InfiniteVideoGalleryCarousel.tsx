@@ -216,7 +216,8 @@ export default function InfiniteVideoGalleryCarousel({
           className="flex gap-4 sm:gap-5 w-full"
           style={{ transform, transition, willChange: 'transform' }}
         >
-          {items.map((video: any, index: number) => (
+          {/* Four desktop cards plus one entering card during the slide. */}
+          {items.slice(0, 5).map((video: any, index: number) => (
             <div 
               key={video._uniqueId} 
               className="shrink-0 w-full sm:w-[calc(50%-10px)] md:w-[calc(50%-10px)] lg:w-[calc(33.333%-13.33px)] xl:w-[calc(25%-15px)] flex flex-col"
@@ -225,7 +226,6 @@ export default function InfiniteVideoGalleryCarousel({
                 video={video} 
                 index={index} 
                 lang={lang} 
-                priority={index < 4} 
                 imageBaseUrl={imageBaseUrl} 
                 dict={dict} 
               />

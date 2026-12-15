@@ -16,6 +16,22 @@ interface HeaderProps {
   categories?: Array<{ name: string; href: string }>
 }
 
+async function loadHeaderAuth(activeLang: string) {
+  try {
+    const cookieStore = await import('next/headers').then((mod) => mod.cookies())
+    const hasSession = ['user_info', 'auth_token', '__Secure-uid', 'refresh_token', 'web_refresh_token']
+      .some((name) => cookieStore.has(name))
+
+    if (hasSession) {
+      const { getClientAuthData } = await import('@/app/actions/authData')
+      return await getClientAuthData(activeLang)
+    }
+  } catch {
+    // The header can render for guests during prerendering and session lookup failures.
+  }
+  return null
+}
+
 export default async function Header(props?: HeaderProps) {
   const activeLang = props?.activeLang || getSafeLanguage(await lang())
 
@@ -52,16 +68,16 @@ export default async function Header(props?: HeaderProps) {
     }
   }
 
-  let categories = props?.categories
-  if (!categories) {
-    const apiCategories = await withTimeout(getCategories(activeLang), 1200, [])
-    categories = apiCategories
-      .filter(cat => cat.is_active !== false)
-      .map(cat => ({
-        name: cat.name,
-        href: `/${activeLang}/category/${cat.slug}`
+  const categoriesPromise = props?.categories
+    ? Promise.resolve(props.categories)
+    : withTimeout(getCategories(activeLang), 1200, []).then((categories) =>
+      categories.filter((category) => category.is_active !== false).map((category) => ({
+        name: category.name,
+        href: `/${activeLang}/category/${category.slug}`,
       }))
-  }
+    )
+
+  const authStatePromise = loadHeaderAuth(activeLang)
 
   // Fetch initial search products for SearchModal and HeaderSearch
   let initialSearchProducts: SearchProduct[] = []
@@ -71,7 +87,7 @@ export default async function Header(props?: HeaderProps) {
       ['header-search-products', activeLang],
       { revalidate: 3600 }
     );
-    const searchRes = await getCachedProducts();
+    const searchRes = await withTimeout(getCachedProducts(), 1200, null);
     let productsArray: SearchProduct[] = []
     if (searchRes?.data?.products && Array.isArray(searchRes.data.products)) {
       productsArray = searchRes.data.products
@@ -115,20 +131,7 @@ export default async function Header(props?: HeaderProps) {
     console.error('Error fetching initial search products:', error)
   }
 
-  let authState = null;
-  try {
-    const cookieStore = await import('next/headers').then(m => m.cookies());
-    const userInfoCookie = cookieStore.get("user_info");
-    const authTokenCookie = cookieStore.get("auth_token") || cookieStore.get("__Secure-uid");
-    const refreshTokenCookie = cookieStore.get("refresh_token") || cookieStore.get("web_refresh_token");
-
-    if (userInfoCookie || authTokenCookie || refreshTokenCookie) {
-      const { getClientAuthData } = await import('@/app/actions/authData');
-      authState = await getClientAuthData(activeLang);
-    }
-  } catch (error) {
-    // Graceful fallback during static build / prerendering
-  }
+  const [categories, authState] = await Promise.all([categoriesPromise, authStatePromise])
 
   const profile = authState?.userProfile
   const analytics = analyticsEnabled && (

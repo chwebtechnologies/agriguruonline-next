@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "@/components/ui/FastLink";
 import { toast } from "sonner";
-import { authService } from "@/lib/api";
+import { authService } from "@/lib/api/auth.service";
 import { validateEmailDomain, serverSendOtp, serverSendOtpApple } from "@/app/actions/auth";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 import GoogleLoginButton from "./GoogleLoginButton";

@@ -159,7 +159,7 @@ export default function Analytics() {
     <Script
       id="agriguru-google-analytics"
       src={`https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}`}
-      strategy="afterInteractive"
+      strategy="lazyOnload"
       onReady={markAnalyticsTagReady}
     />
   )

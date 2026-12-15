@@ -175,12 +175,13 @@ export default function InfiniteParticipationCarousel({
           className="flex gap-4 sm:gap-5 w-full"
           style={{ transform, transition, willChange: 'transform' }}
         >
-          {items.map((category: any, index: number) => (
+          {/* Four desktop cards plus one entering card during the slide. */}
+          {items.slice(0, 5).map((category: any) => (
             <div 
               key={category._uniqueId} 
               className="shrink-0 w-full sm:w-[calc(50%-10px)] md:w-[calc(50%-10px)] lg:w-[calc(33.333%-13.33px)] xl:w-[calc(25%-15px)] flex flex-col"
             >
-              <ParticipationGalleryCard category={category} lang={lang} priority={index < 4} dict={dict} />
+              <ParticipationGalleryCard category={category} lang={lang} dict={dict} />
             </div>
           ))}
         </div>

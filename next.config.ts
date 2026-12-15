@@ -20,8 +20,6 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   experimental: {
-    // Include styles in the initial DOM snapshot so replays survive asset rotation.
-    inlineCss: true,
     cpus: 1,
     staticGenerationMaxConcurrency: 2,
     webpackBuildWorker: true,
@@ -146,6 +144,7 @@ const nextConfig: NextConfig = {
       {
         source: '/',
         headers: [
+          { key: 'X-Accel-Buffering', value: 'no' },
           {
             key: 'Cache-Control',
             value: 'private, no-cache, no-store, max-age=0, must-revalidate',
@@ -163,6 +162,7 @@ const nextConfig: NextConfig = {
       {
         source: '/:lang(en|ar|zh|fr)',
         headers: [
+          { key: 'X-Accel-Buffering', value: 'no' },
           {
             key: 'Cache-Control',
             value: 'private, no-cache, no-store, max-age=0, must-revalidate',
@@ -356,6 +356,11 @@ const nextConfig: NextConfig = {
     const smartDocsUrl = process.env.NEXT_PUBLIC_SMART_DOCS_API_URL || process.env.SMART_DOCS_API_URL || '';
 
     return [
+      {
+        source: '/',
+        has: [{ type: 'header', key: 'x-homepage-locale', value: `(?<lang>${SUPPORTED_LANGUAGES.join('|')})` }],
+        destination: '/:lang',
+      },
       {
         source: '/fa-all.min.css',
         destination: '/fa-7.3.1.min.css',

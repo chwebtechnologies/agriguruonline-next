@@ -1,6 +1,7 @@
 import { clarityProjectId, getAnalyticsPreference, isAnalyticsActive } from '@/lib/analytics-consent'
 import { describeAnalyticsPage } from '@/lib/analytics-page'
 import { getAnalyticsIdentity } from '@/lib/analytics-identity'
+import { isHomePagePath } from '@/lib/watchlist-utils'
 
 type AuthEvent = 'login' | 'sign_up'
 type AnalyticsStorage = 'granted' | 'denied'
@@ -25,6 +26,7 @@ interface PendingAuthEvent {
 
 const authEventKey = 'ag_clarity_auth_event'
 let tag: HTMLScriptElement | undefined
+let cancelStartup: (() => void) | undefined
 let revoking = false
 let analyticsStorage: AnalyticsStorage | undefined
 let previousPathname: string | undefined
@@ -64,7 +66,36 @@ export function syncClarity() {
       if (window.clarity === queue) delete window.clarity
     }
     tag = script
-    document.head.appendChild(script)
+    const path = window.location.pathname
+    if (isHomePagePath(path, document.documentElement.lang)) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let idle: number | undefined
+      function cleanup() {
+        window.removeEventListener('load', afterLoad)
+        window.removeEventListener('pointerdown', start, true)
+        window.removeEventListener('keydown', start, true)
+        if (timer !== undefined) clearTimeout(timer)
+        if (idle !== undefined) window.cancelIdleCallback(idle)
+        cancelStartup = undefined
+      }
+      function start() {
+        cleanup()
+        if (isAnalyticsActive() && !revoking) document.head.appendChild(script)
+      }
+      function afterLoad() {
+        timer = setTimeout(() => {
+          if ('requestIdleCallback' in window) idle = window.requestIdleCallback(start, { timeout: 1000 })
+          else start()
+        }, 1200)
+      }
+      cancelStartup = cleanup
+      window.addEventListener('pointerdown', start, { once: true, capture: true, passive: true })
+      window.addEventListener('keydown', start, { once: true, capture: true })
+      if (document.readyState === 'complete') afterLoad()
+      else window.addEventListener('load', afterLoad, { once: true })
+    } else {
+      document.head.appendChild(script)
+    }
   } else {
     syncConsent(storage)
   }
@@ -135,6 +166,16 @@ export function stopClarity() {
     window.sessionStorage.removeItem(authEventKey)
   } catch {
     // Storage can be unavailable.
+  }
+
+  if (cancelStartup) {
+    cancelStartup()
+    tag = undefined
+    analyticsStorage = undefined
+    previousPathname = undefined
+    previousIdentity = undefined
+    delete window.clarity
+    return
   }
 
   if (!tag || revoking) return

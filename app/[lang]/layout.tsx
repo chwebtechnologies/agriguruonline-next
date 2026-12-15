@@ -71,8 +71,7 @@ export async function generateMetadata(props: {
       creator: '@AgriGuruOnline',
     },
     icons: {
-      icon: '/agriguruonline.ico',
-      shortcut: '/agriguruonline.ico',
+      icon: '/logo-128.png',
       apple: '/logo.png',
     },
     manifest: '/manifest.json',
@@ -86,8 +85,6 @@ export const viewport: Viewport = {
   ],
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: 'cover',
 }
 
@@ -169,9 +166,18 @@ export default async function LocalizedRootLayout(props: {
             </>
           );
         })()}
-        <link rel="preload" href="/fonts/inter/v1/inter-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" href="/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="stylesheet" href="/fa-7.3.1.min.css" crossOrigin="anonymous" />
+        <link id="icon-styles" suppressHydrationWarning rel="stylesheet" href="/fa-7.3.1.min.css" media="print" crossOrigin="anonymous" />
+        <script dangerouslySetInnerHTML={{ __html: `
+          (function () {
+            var sheet = document.getElementById('icon-styles');
+            function apply() { sheet.media = 'all'; }
+            if (sheet.sheet) apply();
+            else sheet.addEventListener('load', apply, { once: true });
+          })();
+        ` }} />
+        <noscript>
+          <link rel="stylesheet" href="/fa-7.3.1.min.css" crossOrigin="anonymous" />
+        </noscript>
         <Script
           id="trusted-types-policy"
           strategy="beforeInteractive"
@@ -190,7 +196,7 @@ export default async function LocalizedRootLayout(props: {
         <ThemeProvider>
           <NotificationProvider>
             <OfflineNotification />
-            <Suspense fallback={null}>
+            <Suspense fallback={<div aria-hidden="true" className="h-10 bg-primary-gradient" />}>
               <AnnouncementBar />
             </Suspense>
             <Suspense fallback={<HeaderGuestSkeleton dict={dict} activeLang={activeLang} />}>

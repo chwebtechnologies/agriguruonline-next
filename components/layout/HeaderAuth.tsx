@@ -11,8 +11,9 @@ import { AppMenu } from '@/components/layout/AppMenu'
 import { useCompactHeader } from './useCompactHeader'
 import { getAssetsUrl, getNormalizedUserType, getUserApiUrl, getTradingApiUrl } from '@/lib/api-utils';
 import { isRegularAccount, isMembershipExpired, isUserMember, getUserFromClientCookie } from '@/lib/membership-status';
-import { authService, customFetch } from '@/lib/api';
-import { extractPredicts } from '@/lib/api/user.service';
+import { authService } from '@/lib/api/auth.service';
+import { customFetch } from '@/lib/api/fetcher';
+import { extractPredicts } from '@/lib/api/extract-predicts';
 import { HeaderSearch } from '@/components/search/HeaderSearch'
 import { useNotification } from '@/components/providers/NotificationProvider'
 import { getUnreadStatusFromIndexedDB, setUnreadStatusInIndexedDB } from '@/lib/notificationStorage'

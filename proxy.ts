@@ -230,12 +230,20 @@ export async function proxy(request: NextRequest) {
   // 3. Locale Redirect Logic
   if (pathnameHasLocale) return applyNewCookies(NextResponse.next({ request: { headers: request.headers } }));
 
+  if (pathname === '/') {
+    // Let the configured relative rewrite retain the original host for robots headers.
+    request.headers.set('x-homepage-locale', locale);
+    const localizedResponse = NextResponse.next({ request: { headers: request.headers } });
+    localizedResponse.headers.append('Vary', 'Accept-Language');
+    return applyNewCookies(localizedResponse);
+  }
+
   if (isUnlocalizedAlerts) {
     const localizedUrl = request.nextUrl.clone();
     localizedUrl.pathname = `/${locale}/alerts`;
-    const alertsResponse = NextResponse.rewrite(localizedUrl, { request: { headers: request.headers } });
-    alertsResponse.headers.append('Vary', 'Accept-Language');
-    return applyNewCookies(alertsResponse);
+    const localizedResponse = NextResponse.rewrite(localizedUrl, { request: { headers: request.headers } });
+    localizedResponse.headers.append('Vary', 'Accept-Language');
+    return applyNewCookies(localizedResponse);
   }
 
   // Avoid redirecting static files, api endpoints, images, offline fallback, and next internal files

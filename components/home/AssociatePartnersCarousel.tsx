@@ -67,7 +67,6 @@ export default function AssociatePartnersCarousel({
                       skeletonClassName="!bg-transparent"
                       style={{ objectFit: 'contain' }}
                       sizes="(max-width: 640px) 120px, 150px"
-                      priority={index < 8}
                     />
                   </div>
                 ) : (

@@ -9,7 +9,7 @@ import { SmartDocsMenu } from '@/components/smart-docs/SmartDocsMenu';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import { useNotification } from '@/components/providers/NotificationProvider';
 import { getAssetsUrl, getNormalizedUserType, getUserApiUrl, getTradingApiUrl } from '@/lib/api-utils';
-import { customFetch } from '@/lib/api';
+import { customFetch } from '@/lib/api/fetcher';
 import { logoutUser } from '@/app/actions/auth';
 import BecomeMemberModal from '@/components/membership/BecomeMemberModal';
 import { setUnreadStatusInIndexedDB } from '@/lib/notificationStorage';

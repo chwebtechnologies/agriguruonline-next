@@ -1,9 +1,10 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
-import Lightbox from 'yet-another-react-lightbox'
-import 'yet-another-react-lightbox/styles.css'
+import dynamic from 'next/dynamic';
 import YouTubeEmbedPlayer from '@/components/ui/YouTubeEmbedPlayer'
+
+const Lightbox = dynamic(() => import('@/components/ui/VideoLightbox'), { ssr: false });
 
 function getYoutubeId(url: string): string | null {
   if (!url) return null;

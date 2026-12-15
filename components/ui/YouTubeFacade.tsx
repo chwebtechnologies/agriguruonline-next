@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
-import Lightbox from 'yet-another-react-lightbox';
-import 'yet-another-react-lightbox/styles.css';
+import dynamic from 'next/dynamic';
 import YouTubeEmbedPlayer from '@/components/ui/YouTubeEmbedPlayer';
+
+const Lightbox = dynamic(() => import('@/components/ui/VideoLightbox'), { ssr: false });
 
 interface YouTubeFacadeProps {
   videoId: string;
@@ -15,8 +16,8 @@ interface YouTubeFacadeProps {
 
 // Built-in static HD posters for platform tutorial videos (adblocker-proof, 0 latency)
 const DEFAULT_POSTERS: Record<string, string> = {
-  'vi0fcb-IjLA': '/media/tutorial-thumbnail.jpg',
-  'neEQrat8yuU': '/media/seller-tutorial-thumbnail.jpg',
+  'vi0fcb-IjLA': '/media/tutorial-thumbnail.v1.webp',
+  'neEQrat8yuU': '/media/seller-tutorial-thumbnail.v1.webp',
 };
 
 export default function YouTubeFacade({ videoId, title, className = '', poster }: YouTubeFacadeProps) {
@@ -98,8 +99,8 @@ export default function YouTubeFacade({ videoId, title, className = '', poster }
             src={candidates[attempt]}
             alt={title}
             fill
-            unoptimized
-            priority
+            loading="lazy"
+            fetchPriority="low"
             referrerPolicy="no-referrer"
             onError={handleThumbError}
             className="object-cover opacity-90 group-hover:opacity-100 transition-opacity duration-300"

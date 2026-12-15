@@ -175,7 +175,8 @@ export default function InfiniteMarketedProductsCarousel({ products, lang, commo
           className="flex gap-4 sm:gap-5 w-full"
           style={{ transform, transition, willChange: 'transform' }}
         >
-          {items.map((productItem: any, index: number) => (
+          {/* Five desktop cards plus one entering card during the slide. */}
+          {items.slice(0, 6).map((productItem: any) => (
             <div 
               key={productItem._uniqueId} 
               className="shrink-0 w-[calc(50%-8px)] sm:w-[calc(50%-10px)] md:w-[calc(33.333%-13.33px)] lg:w-[calc(25%-15px)] xl:w-[calc(20%-16px)] flex flex-col"
@@ -185,7 +186,6 @@ export default function InfiniteMarketedProductsCarousel({ products, lang, commo
                 lang={lang}
                 common={common}
                 imageBaseUrl={imageBaseUrl}
-                isLCP={index < 5}
                 userType={userType}
                 showViewDetails={false}
               />

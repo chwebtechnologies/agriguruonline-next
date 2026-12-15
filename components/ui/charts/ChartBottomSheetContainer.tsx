@@ -5,7 +5,12 @@ import { createPortal } from 'react-dom';
 import { useMarketOverlay } from '@/components/analytics/useMarketExposure';
 import { catalogId, trackMarketAction, type MarketContext } from '@/lib/market-analytics';
 import { useScrollLock } from '@/lib/scroll-lock';
-import MobileCommodityChart from '@/components/product-charts/MobileCommodityChart';
+import dynamic from 'next/dynamic';
+
+const MobileCommodityChart = dynamic(() => import('@/components/product-charts/MobileCommodityChart'), {
+  ssr: false,
+  loading: () => <div className="m-auto size-8 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-busy="true" />,
+});
 
 export interface ChartBottomSheetItem {
   id: number | string;

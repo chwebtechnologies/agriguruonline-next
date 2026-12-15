@@ -175,12 +175,13 @@ export default function InfiniteMarketUpdatesCarousel({
           className="flex gap-4 sm:gap-5 w-full"
           style={{ transform, transition, willChange: 'transform' }}
         >
-          {items.map((update: any, index: number) => (
+          {/* Four desktop cards plus one entering card during the slide. */}
+          {items.slice(0, 5).map((update: any) => (
             <div 
               key={update._uniqueId} 
               className="shrink-0 w-full sm:w-[calc(50%-10px)] md:w-[calc(50%-10px)] lg:w-[calc(33.333%-13.33px)] xl:w-[calc(25%-15px)] flex flex-col"
             >
-              <MarketUpdateCard update={update} lang={lang} priority={index < 4} dict={dict} />
+              <MarketUpdateCard update={update} lang={lang} dict={dict} />
             </div>
           ))}
         </div>

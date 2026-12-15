@@ -7,6 +7,7 @@ import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { toast } from 'sonner';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { ChartAddButton } from '@/components/ui/charts/ChartAddButton';
@@ -30,13 +31,13 @@ import {
 } from '@/app/actions/freight';
 import { checkPriceAlertLimitAction, checkPriceAnalysisLimitAction } from '@/app/actions/charts';
 import { useScrollLock } from '@/lib/scroll-lock';
-import { FreightInquiryModal } from '@/components/freight-chart/FreightInquiryModal';
-import { prefetchPriceHistory } from '@/components/product-charts/MobileCommodityChart';
 import { getMembershipStatus } from '@/lib/membership-status';
 import { setLastHomeSection } from '@/lib/watchlist-utils';
 
 // --- Shared Interfaces ---
-export interface ShippingContainer {
+export const FreightInquiryModal = dynamic(() => import('@/components/freight-chart/FreightInquiryModal'), { ssr: false });
+
+interface ShippingContainer {
   id: string;
   title: string;
   default_load_capacity?: number;
@@ -102,6 +103,13 @@ export default function FreightChartClient({
   onFreshInquiry,
   productInquiryLabel = 'Inquiry / Offer'
 }: FreightChartClientProps) {
+  function warmChart(id: string | number, available?: boolean) {
+    if (!available) return;
+    void import('@/components/product-charts/MobileCommodityChart')
+      .then(({ prefetchPriceHistory }) => prefetchPriceHistory(id, lang, true))
+      .catch(() => {});
+  }
+
   const router = useRouter();
 
   // Dropdown source data
@@ -1046,8 +1054,8 @@ export default function FreightChartClient({
                   return (
                     <div 
                       key={item.id || index}
-                      onMouseEnter={() => { if (item.chartStatus) prefetchPriceHistory(item.id, lang, true); }}
-                      onTouchStart={() => { if (item.chartStatus) prefetchPriceHistory(item.id, lang, true); }}
+                      onMouseEnter={() => warmChart(item.id, item.chartStatus)}
+                      onTouchStart={() => warmChart(item.id, item.chartStatus)}
                     >
                       {/* Mobile/Tablet Card Layout */}
                       <SwipeableCard
@@ -1089,7 +1097,7 @@ export default function FreightChartClient({
 
                       {/* Desktop Row Layout (Matching Screenshot 1 Exactly) */}
                       <div 
-                        onMouseEnter={() => { if (item.chartStatus) prefetchPriceHistory(item.id, lang, true); }}
+                        onMouseEnter={() => warmChart(item.id, item.chartStatus)}
                         className={`hidden lg:grid ${gridCols} gap-1.5 items-center py-3 rounded-lg ${desktopRowBg} shadow-xs border border-border hover:shadow-sm text-[16px] font-semibold px-0`}
                       >
                         {/* 1. Ship by */}

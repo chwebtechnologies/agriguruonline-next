@@ -166,12 +166,13 @@ export default function InfiniteNewsCarousel({ articles, lang, dict = {} }: { ar
           className="flex gap-4 sm:gap-5 w-full"
           style={{ transform, transition, willChange: 'transform' }}
         >
-          {items.map((article: any, index: number) => (
+          {/* Four desktop cards plus one entering card during the slide. */}
+          {items.slice(0, 5).map((article: any) => (
             <div 
               key={article._uniqueId} 
               className="shrink-0 w-full sm:w-[calc(50%-10px)] md:w-[calc(50%-10px)] lg:w-[calc(33.333%-13.33px)] xl:w-[calc(25%-15px)] flex flex-col"
             >
-              <NewsCard article={article} lang={lang} priority={index < 4} dict={dict} />
+              <NewsCard article={article} lang={lang} dict={dict} />
             </div>
           ))}
         </div>

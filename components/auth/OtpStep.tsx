@@ -4,7 +4,7 @@ import { trackSuccessfulAuth } from "@/lib/google-analytics";
 import { useState, useRef, useEffect, useTransition } from "react";
 import { toast } from "sonner";
 import { createSession, serverVerifyOtp, serverVerifyAppleOtp, serverSendOtp, serverSendOtpApple } from "@/app/actions/auth";
-import { authService } from "@/lib/api";
+import { authService } from "@/lib/api/auth.service";
 
 interface OtpStepProps {
   email: string;

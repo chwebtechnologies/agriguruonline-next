@@ -7,7 +7,7 @@ import "react-phone-number-input/style.css";
 import { toast } from "sonner";
 import { createSession, serverRegister, serverRegisterApple } from "@/app/actions/auth";
 import SearchablePhoneInput from "@/components/ui/SearchablePhoneInput";
-import { authService } from "@/lib/api";
+import { authService } from "@/lib/api/auth.service";
 import { getDefaultUserCountry, getCountryName, fetchGeoCountry } from "@/lib/country";
 
 interface RegisterStepProps {

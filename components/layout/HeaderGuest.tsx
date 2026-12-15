@@ -63,15 +63,15 @@ interface HeaderGuestProps {
 export function AgriGuruLogo({ size = 48, className }: { size?: number, className?: string }) {
   return (
     <Image
-      src="/logo.webp"
+      src="/header-logo-v1.webp"
       alt="AgriGuru Logo"
       title="AgriGuru Online Logo"
       width={size}
       height={size}
       className={`w-10 h-10 sm:w-12 sm:h-12 object-contain shrink-0 ${className || ''}`}
-      priority={true}
+      unoptimized
       fetchPriority="high"
-      sizes="48px"
+      loading="eager"
     />
   )
 }

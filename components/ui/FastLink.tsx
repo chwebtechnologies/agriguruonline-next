@@ -1,16 +1,20 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { useRef, type ComponentProps } from 'react'
 
 export const NAVIGATION_START_EVENT = 'agriguru:navigation-start'
 
 export default function FastLink({ onClick, onNavigate, ...props }: ComponentProps<typeof Link>) {
+  const pathname = usePathname()
+  const isHomepage = pathname === '/' || /^\/(en|ar|zh|fr)\/?$/.test(pathname || '')
   const destination = useRef<string | null>(null)
 
   return (
     <Link
       {...props}
+      prefetch={props.prefetch ?? (isHomepage ? false : undefined)}
       onClick={(event) => {
         destination.current = event.currentTarget.href
         onClick?.(event)
