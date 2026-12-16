@@ -23,7 +23,6 @@ import Analytics from '@/components/analytics/Analytics'
 import { analyticsEnabled } from '@/lib/analytics-consent'
 
 import '../globals.css'
-import '../inter.css'
 
 export async function generateMetadata(props: {
   params: Promise<{ lang: string }>

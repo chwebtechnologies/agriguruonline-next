@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { isChunkLoadError, reloadAfterChunkFailure } from '@/lib/chunk-recovery'
+import './globals.css'
 
 export default function GlobalError({
   error,

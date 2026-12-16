@@ -18,7 +18,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
-Inter is served from `public/fonts/inter/v1` over same-origin URLs. Keep the URLs in `app/inter.css` root-relative so they work whether Next.js inlines the styles or serves a stylesheet. If the font binaries change, use a new versioned directory and update both the CSS and the Latin preload in the localized root layout. Versioned font URLs are cached as immutable.
+The shared sans-serif font is defined in `app/globals.css`. It uses the device's system font and needs no web font download.
 
 ## Production Build
 

@@ -416,7 +416,6 @@ export default async function MarketUpdateDetailPage(props: { params: Promise<{ 
                   }
 
                   .article-title {
-                    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, sans-serif;
                     text-align: justify !important;
                     text-justify: inter-word !important;
                     text-align-last: left !important;
@@ -425,7 +424,6 @@ export default async function MarketUpdateDetailPage(props: { params: Promise<{ 
                   }
 
                   .editorial-body {
-                    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, sans-serif;
                     font-size: 16px;
                     font-weight: 500;
                     line-height: 1.85;

@@ -14,7 +14,7 @@ export default async function HomeLayout({ children, params }: {
   const slides = getHomeHeroSlides(activeLang, dict)
 
   return (
-    <div data-homepage className="bg-background text-foreground transition-theme" dir={activeLang === 'ar' ? 'rtl' : 'ltr'}>
+    <div className="bg-background text-foreground transition-theme" dir={activeLang === 'ar' ? 'rtl' : 'ltr'}>
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <HomeSectionScrollHandler />
