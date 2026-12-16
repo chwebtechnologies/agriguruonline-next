@@ -1,76 +1,57 @@
-import { cache } from 'react'
+import { cache, Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/FastLink'
-import Image from 'next/image'
 import DOMPurify from 'isomorphic-dompurify'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import type { Metadata } from 'next'
-import { getAssetsUrl, getNormalizedUserType, withTimeout } from '@/lib/api-utils'
+import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import { tradingService } from '@/lib/api/trading.service'
-import { getClientAuthData } from '@/app/actions/authData'
 import { ProductActionButtons } from '@/components/marketed-products/ProductActionButtons'
 
 import { cookies } from 'next/headers'
 import { getUserProfile } from '@/lib/user-data'
 import { getValidAuthToken } from '@/lib/auth-token'
 
-interface ProductDetail {
-  id: string
-  name: string
-  product_code: string
-  slug?: string
-  image: string
-  thumbnail: string
-  description: string
-  quality_specification: string
-  category: {
-    id: string
-    name: string
-  }
-  country?: {
-    name: string
-    flag: string
-    iso2?: string
-  }
-  tags?: string
-  hsn_sac_code?: string
-  containers?: {
-    id: string
-    loading_capacity: string
-    shipping_container: { title: string }
-    unit: { title: string }
-  }[]
-  packing_types?: {
-    id: string
-    title: string
-    quantity: number
-    packing_charge: number
-  }[]
-  loading_ports?: {
-    id: string
-    name: string
-    price: number
-    destination_ports: { name: string }[]
-  }[]
-}
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, type SupportedLanguage } from '@/lib/seo'
+import { getProductDescriptionText, parseProductSpecifications } from '@/lib/product-content'
 
-interface SimilarProduct {
-  id: string
-  name: string
-  product_code: string
-  slug: string
-  image: string
-  thumbnail: string
-  category?: {
-    id: string
-    name: string
+const getProduct = cache((slug: string, lang: SupportedLanguage) =>
+  withTimeout(tradingService.getProduct(slug, lang, 'no-store'), 3500, null),
+)
+
+const getProductDescription = cache((
+  source: string,
+  name: string,
+  lang: SupportedLanguage,
+  category?: string,
+  origin?: string,
+) => {
+  const html = DOMPurify.sanitize(source)
+  const text = getProductDescriptionText(html)
+  if (text) return { html, text }
+
+  const intro = {
+    en: `Explore ${name} on AgriGuru Online and submit a buying or selling inquiry.`,
+    ar: `تعرّف على ${name} عبر AgriGuru Online وقدّم استفسارًا للشراء أو البيع.`,
+    zh: `在 AgriGuru Online 上了解${name}，并提交采购或销售询盘。`,
+    fr: `Découvrez ${name} sur AgriGuru Online et envoyez une demande d’achat ou de vente.`,
   }
-}
-
-
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+  const categoryText = category && {
+    en: `Category: ${category}.`,
+    ar: `الفئة: ${category}.`,
+    zh: `类别：${category}。`,
+    fr: `Catégorie : ${category}.`,
+  }[lang]
+  const originText = origin && {
+    en: `Country of origin: ${origin}.`,
+    ar: `بلد المنشأ: ${origin}.`,
+    zh: `原产国：${origin}。`,
+    fr: `Pays d’origine : ${origin}.`,
+  }[lang]
+  return { html: '', text: [intro[lang], categoryText, originText].filter(Boolean).join(' ') }
+})
 
 export async function generateMetadata(
   props: { params: Promise<{ lang: string; slug: string }> }
@@ -79,7 +60,7 @@ export async function generateMetadata(
   const lang = getSafeLanguage(params?.lang);
   const slug = params?.slug || '';
 
-  const data = await withTimeout(tradingService.getProduct(slug, lang, 'no-store').catch(() => null), 3500, null);
+  const data = await getProduct(slug, lang)
 
   const siteUrl = getSiteUrl()
   const alternates = getAlternates(`product/${params.slug}`, lang)
@@ -87,15 +68,11 @@ export async function generateMetadata(
   const productName = data?.name || slug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
   const title = productName
   
-  const fallbackDescriptions: Record<string, string> = {
-    en: `Buy and sell ${productName} on AgriGuru Online. Check live market prices, specifications, and verified global suppliers.`,
-    ar: `بيع وشراء ${productName} على AgriGuru Online. تحقق من أسعار السوق اللحظية، المواصفات الفنية، والموردين المعتمدين عالمياً.`,
-    zh: `在 AgriGuru Online 上买卖 ${productName}。实时查看全球市场价格行情、规格参数与认证供应商。`,
-    fr: `Achetez et vendez ${productName} sur AgriGuru Online. Consultez les cours en direct, spécifications et fournisseurs vérifiés.`,
-  }
-
-  const rawDescription = data?.description?.replace(/<[^>]*>?/gm, '').replace(/\s+/g, ' ').trim()
-  const description = (rawDescription && rawDescription.length > 10 ? rawDescription.substring(0, 160) : fallbackDescriptions[lang]) || fallbackDescriptions.en
+  const { text } = getProductDescription(data?.description || '', productName, lang, data?.category?.name, data?.country?.name)
+  const characters = Array.from(text)
+  const description = characters.length > 160
+    ? `${characters.slice(0, 159).join('').trimEnd()}…`
+    : text
 
   const rawImage = data?.thumbnail || data?.image
   const imageUrl = rawImage 
@@ -139,43 +116,6 @@ export async function generateMetadata(
     alternates,
   }
 }
-
-function parseSpecifications(html?: string) {
-  if (!html) return { tableData: [], otherData: [] }
-  const decoded = html
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-  const textWithNewlines = decoded
-    .replace(/<\/(p|div|li)>/gi, '\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
-  const items = textWithNewlines.split('\n').map((s) => s.trim()).filter(Boolean)
-  const tableData: { key: string; value: string }[] = []
-  const otherData: string[] = []
-
-  items.forEach((item) => {
-    const cleanItem = item.replace(/,$/, '').trim()
-    const colonIndex = cleanItem.indexOf(':')
-    if (colonIndex > 0) {
-      const key = cleanItem.substring(0, colonIndex).trim()
-      const value = cleanItem.substring(colonIndex + 1).trim()
-      if (key.length < 50 && value) {
-        tableData.push({ key, value })
-      } else {
-        otherData.push(cleanItem)
-      }
-    } else {
-      otherData.push(cleanItem)
-    }
-  })
-  return { tableData, otherData }
-}
-
-import { Suspense } from 'react'
 
 export default async function ProductDetailPage(props: { params: Promise<{ lang: string; slug: string }> }) {
   const params = await props.params;
@@ -240,9 +180,9 @@ function ProductDetailSkeleton({ slug, lang = 'en' }: { slug: string, lang?: str
   )
 }
 
-async function ProductDetailContent({ lang, slug }: { lang: string; slug: string }) {
+async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; slug: string }) {
   const [product, dict] = await Promise.all([
-    withTimeout(tradingService.getProduct(slug, lang, 'no-store').catch(() => null), 2500, null),
+    getProduct(slug, lang),
     getDictionary(lang).catch(() => ({})),
   ])
   
@@ -281,6 +221,7 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
     buy: commonDict.buy || "Buy",
     sell: commonDict.sell || "Sell",
     specifications: commonDict.specifications || "Specifications",
+    description: commonDict.description || "Description",
     category: commonDict.category || "Category",
     origin: commonDict.origin || "Origin",
     relatedProducts: commonDict.related_products || "Similar Products",
@@ -297,11 +238,37 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
   const similarProducts = product.category?.id ? await tradingService.getSimilarProducts(product.category.id, lang, slug) : []
 
   const productName = product.name || 'Product Detail'
+  const description = getProductDescription(product.description || '', productName, lang, product.category?.name, product.country?.name)
+  const { rows, notes } = parseProductSpecifications(product.quality_specification, product.specifications)
+  const fobPrice = product.loading_ports
+    ?.map(({ price }) => typeof price === 'number' || typeof price === 'string' ? Number(price) : NaN)
+    .find((price) => Number.isFinite(price) && price > 0)
+  const fobCurrency = 'USD'
+  const fobProperty = fobPrice === undefined ? undefined : {
+    '@type': 'PropertyValue',
+    name: 'FOB price',
+    value: {
+      '@type': 'UnitPriceSpecification',
+      price: fobPrice,
+      priceCurrency: fobCurrency,
+      referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'TNE' },
+    },
+  }
+  const additionalProperty = [
+    ...rows.map(({ name, value }) => ({ '@type': 'PropertyValue', name, value })),
+    ...notes.map((value) => ({ '@type': 'PropertyValue', name: common.specifications, value })),
+    ...(fobProperty ? [fobProperty] : []),
+  ]
+  if (product.hsn_sac_code) {
+    additionalProperty.push({ '@type': 'PropertyValue', name: 'HSN', value: product.hsn_sac_code })
+  }
   const siteUrl = getSiteUrl()
+  const productUrl = getAlternates(`product/${slug}`, lang).canonical
   const rawImg = product.image || product.thumbnail;
-  const imageUrl = rawImg
-    ? (rawImg.startsWith('http') ? rawImg : `${imageBaseUrl}${rawImg}`)
-    : `${siteUrl}/logo.png`
+  const productImage = rawImg
+    ? (rawImg.startsWith('http') ? rawImg : `${imageBaseUrl}${rawImg.replace(/^\/+/, '')}`)
+    : undefined
+  const imageUrl = productImage || `${siteUrl}/logo.png`
 
   const productBackHref = product?.category?.slug
     ? `/${lang}/category/${product.category.slug}`
@@ -371,7 +338,7 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
               size="md"
               productName={productName}
               countryName={product.country?.name || 'Unknown'}
-              price={product.loading_ports && product.loading_ports.length > 0 && product.loading_ports[0].price > 0 ? product.loading_ports[0].price : '0.00'}
+              price={fobPrice ?? '0.00'}
             />
           </div>
 
@@ -409,61 +376,63 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
               </div>
             </div>
 
+            {fobPrice !== undefined && (
+              <p className="flex flex-wrap items-baseline gap-x-2 text-foreground">
+                <span className="text-sm font-semibold">FOB</span>
+                <bdi className="text-lg font-extrabold">
+                  {fobPrice} <span className="text-sm font-semibold">{`${fobCurrency} / MT`}</span>
+                </bdi>
+              </p>
+            )}
+
             <hr className="border-border" />
 
-            {/* Specifications */}
-            <div className="space-y-6">
-              {product.quality_specification && (() => {
-                const parsedSpecs = parseSpecifications(product.quality_specification);
-                if (parsedSpecs.tableData.length === 0 && parsedSpecs.otherData.length === 0) return null;
-                return (
-                  <div>
-                    <h3 className="text-base sm:text-lg font-bold text-foreground mb-3 flex items-center gap-2">
-                      <i className="fa-solid fa-list-check text-brand-green"></i>
-                      <span>{common.specifications}</span>
-                    </h3>
-                    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-                      {parsedSpecs.tableData.length > 0 && (
-                        <table className="w-full text-sm text-left">
-                          <tbody className="divide-y divide-border/60">
-                            {parsedSpecs.tableData.map((row, i) => (
-                              <tr key={i} className="hover:bg-muted/50 transition-colors">
-                                <td className="px-3.5 py-2.5 font-bold text-foreground/80 bg-background/40 w-[40%] sm:w-1/3 border-r border-border align-top">
-                                  {row.key}
-                                </td>
-                                <td className="px-3.5 py-2.5 text-foreground font-semibold align-top">
-                                  {row.value}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      )}
-                      {parsedSpecs.otherData.length > 0 && (
-                        <div className="p-3.5 bg-background/50 text-sm text-foreground/80 leading-relaxed border-t border-border">
-                          {parsedSpecs.otherData.map((text, i) => (
-                            <p key={i} className="mb-1.5 last:mb-0 flex items-start gap-2">
-                              <span className="text-brand-blue/60 mt-0.5">•</span>
-                              <span>{text}</span>
-                            </p>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
+            {(rows.length > 0 || notes.length > 0) && (
+              <section aria-labelledby="product-specifications-heading">
+                <h2 id="product-specifications-heading" className="text-base sm:text-lg font-bold text-foreground mb-3 flex items-center gap-2">
+                  <i className="fa-solid fa-list-check text-brand-green" aria-hidden="true"></i>
+                  {common.specifications}
+                </h2>
+                <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+                  {rows.length > 0 && (
+                    <table aria-labelledby="product-specifications-heading" className="w-full text-sm text-start">
+                      <tbody className="divide-y divide-border/60">
+                        {rows.map(({ name, value }, i) => (
+                          <tr key={i} className="hover:bg-muted/50 transition-colors">
+                            <th scope="row" className="text-start px-3.5 py-2.5 font-bold text-foreground/80 bg-background/40 w-[40%] sm:w-1/3 border-e border-border align-top">
+                              {name}
+                            </th>
+                            <td className="px-3.5 py-2.5 text-foreground font-semibold align-top">
+                              {value}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  {notes.length > 0 && (
+                    <ul className={`list-disc ps-8 pe-3.5 py-3.5 bg-background/50 text-sm text-foreground/80 leading-relaxed ${rows.length > 0 ? 'border-t border-border' : ''}`}>
+                      {notes.map((note, i) => <li key={i}>{note}</li>)}
+                    </ul>
+                  )}
+                </div>
+              </section>
+            )}
           </div>
 
-          {product.description && (
-            <div className="min-w-0 md:col-span-full p-4 bg-background/50 rounded-xl border border-border">
+          <section aria-labelledby="product-description-heading" className="min-w-0 md:col-span-full p-4 bg-background/50 rounded-xl border border-border">
+            <h2 id="product-description-heading" className="mb-3 text-base sm:text-lg font-bold text-foreground">
+              {common.description}
+            </h2>
+            {description.html ? (
               <div
                 className="prose prose-sm dark:prose-invert max-w-none text-foreground/80 leading-relaxed"
-                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(product.description) }}
+                dangerouslySetInnerHTML={{ __html: description.html }}
               />
-            </div>
-          )}
+            ) : (
+              <p className="text-sm text-foreground/80 leading-relaxed">{description.text}</p>
+            )}
+          </section>
 
           {/* Action Buttons (Mobile) */}
           <ProductActionButtons
@@ -476,7 +445,7 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
             size="md"
             productName={productName}
             countryName={product.country?.name || 'Unknown'}
-            price={product.loading_ports && product.loading_ports.length > 0 && product.loading_ports[0].price > 0 ? product.loading_ports[0].price : '0.00'}
+            price={fobPrice ?? '0.00'}
           />
         </div>
       </div>
@@ -486,7 +455,7 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
         <div className="mt-8">
           <h2 className="text-xl font-bold text-foreground mb-4">{common.relatedProducts}</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4">
-            {similarProducts.map((simProduct, index) => {
+            {similarProducts.map((simProduct) => {
               const simProductName = simProduct.name || simProduct.slug || 'Agricultural Commodity';
               const simRawImg = simProduct.thumbnail || simProduct.image;
               const simImageUrl = simRawImg
@@ -563,15 +532,15 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
                   "@type": "ListItem",
                   "position": 3,
                   "name": product.category?.name || "Category",
-                  "item": (product.category as any)?.slug
-                    ? `${siteUrl}/${lang}/category/${(product.category as any).slug}`
+                  "item": product.category?.slug
+                    ? `${siteUrl}/${lang}/category/${product.category.slug}`
                     : `${siteUrl}/${lang}/products`
                 },
                 {
                   "@type": "ListItem",
                   "position": 4,
                   "name": productName,
-                  "item": `${siteUrl}/${lang}/product/${slug}`
+                  "item": productUrl
                 }
               ]
             },
@@ -579,26 +548,15 @@ async function ProductDetailContent({ lang, slug }: { lang: string; slug: string
               "@context": "https://schema.org",
               "@type": "Product",
               "name": productName,
-              "image": imageUrl,
-              "description": product.description?.replace(/<[^>]+>/g, '').substring(0, 160) || productName,
-              "sku": product.product_code || slug,
-              "brand": {
-                "@type": "Brand",
-                "name": "AgriGuru Online"
-              },
-              "offers": {
-                "@type": "AggregateOffer",
-                "priceCurrency": "USD",
-                "lowPrice": product.loading_ports && product.loading_ports.length > 0 && product.loading_ports[0].price > 0
-                  ? String(product.loading_ports[0].price)
-                  : "1.00",
-                "highPrice": product.loading_ports && product.loading_ports.length > 0 && product.loading_ports[0].price > 0
-                  ? String(product.loading_ports[0].price)
-                  : "10000.00",
-                "offerCount": "1",
-                "availability": "https://schema.org/InStock",
-                "url": `${siteUrl}/${lang}/product/${slug}`
-              }
+              "url": productUrl,
+              "image": productImage,
+              "description": description.text,
+              "sku": product.product_code || undefined,
+              "category": product.category?.name || undefined,
+              "countryOfOrigin": product.country?.name
+                ? { "@type": "Country", "name": product.country.name }
+                : undefined,
+              "additionalProperty": additionalProperty.length > 0 ? additionalProperty : undefined
             }
           ])
         }}
