@@ -4,7 +4,7 @@ import MarketReportCard from '@/components/marketReports/MarketReportCard'
 import { Pagination } from '@/components/ui/Pagination'
 import ListingFilters from '@/components/shared/ListingFilters'
 import type { Metadata } from 'next'
-import type { MarketReportsResponse } from '@/types/marketReports'
+import type { MarketReportItem } from '@/types/marketReports'
 import { cache, Suspense } from 'react'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
@@ -16,7 +16,7 @@ export async function generateStaticParams() {
   return [{ lang: 'en' }, { lang: 'ar' }, { lang: 'zh' }, { lang: 'fr' }]
 }
 
-import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
+import { getStandardMetadata, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(
   props: { params: Promise<{ lang: string }> }
@@ -183,14 +183,21 @@ async function MarketReportsGrid({ lang, page, apiLimit, displayLimit, search, t
           {
             "@context": "https://schema.org",
             "@type": "ItemList",
-            "itemListElement": reports.map((report: any, index: number) => {
-              const title = report.translations?.find((t: any) => t.lang_code === lang)?.title || report.translations?.find((t: any) => t.lang_code === lang)?.subject_title || report.subject_title || report.title || "Report"
+            "itemListElement": reports.map((report: MarketReportItem, index: number) => {
+              const translation = Array.isArray(report.translations)
+                ? report.translations.find((entry) => entry.lang_code === lang)
+                : undefined
+              const title = translation?.title || translation?.subject_title || report.subject_title || report.title || "Report"
+              const description = [translation?.description, report.description, report.page_description]
+                .map((value) => typeof value === 'string' ? getTextExcerpt(value, 160) : '')
+                .find(Boolean)
               return {
                 "@type": "ListItem",
                 "position": index + 1,
                 "item": {
                   "@type": "Article",
                   "headline": title,
+                  "description": description,
                   "url": `${siteUrl}/${lang}/market-reports`
                 }
               }
