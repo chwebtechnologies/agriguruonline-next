@@ -530,16 +530,17 @@ export const cmsService = {
   getAuthorDetail: cache(async (slug: string): Promise<AuthorDetail | null> => {
     const cmsApiUrl = getCmsApiUrl();
     const url = `${cmsApiUrl}/authors/public/${encodeURIComponent(slug)}`;
-    try {
-      const json = await customFetchJSON<{ success: number; data?: AuthorDetail }>(url);
-      if (json?.success === 1 && json.data) {
-        return json.data;
-      }
-      return null;
-    } catch (err) {
-      console.error(`[cmsService.getAuthorDetail] error for slug '${slug}':`, err);
-      return null;
-    }
+    const response = await customFetch(url, {
+      signal: AbortSignal.timeout(5000),
+      retryTransientErrors: false,
+    });
+    if (response.status === 404 || response.status === 410) return null;
+    if (!response.ok) throw new Error(`CMS author request failed (HTTP ${response.status})`);
+
+    const result: { success?: boolean | number; data?: AuthorDetail } = await response.json();
+    if (result.success && result.data?.id && result.data.name) return result.data;
+    if (result.success === false || result.success === 0) return null;
+    throw new Error('CMS returned an invalid author response');
   }),
 
   /**

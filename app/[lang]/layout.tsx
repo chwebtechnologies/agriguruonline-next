@@ -7,7 +7,6 @@ import dynamic from 'next/dynamic'
 const Footer = dynamic(() => import('@/components/layout/Footer'))
 import AnnouncementBar from '@/components/layout/AnnouncementBar'
 import NavigationProgress from '@/components/ui/NavigationProgress'
-import PageContentSkeleton from '@/components/ui/PageContentSkeleton'
 import { Suspense } from 'react'
 import { Toaster } from 'sonner'
 import ServiceWorkerRegister from '@/components/ui/ServiceWorkerRegister'
@@ -221,9 +220,7 @@ export default async function LocalizedRootLayout(props: {
               <Suspense fallback={null}>
                 <NavigationProgress />
               </Suspense>
-              <Suspense fallback={<PageContentSkeleton />}>
-                {children}
-              </Suspense>
+              {children}
             </main>
 
             <Suspense fallback={null}>

@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { RETURN_NAVIGATION_EVENT } from '@/lib/navigation-utils'
 import { forceUnlockScroll } from '@/lib/scroll-lock'
 import { NAVIGATION_START_EVENT } from './FastLink'
+import EditorialDetailSkeleton, { AuthorDetailSkeleton } from './EditorialDetailSkeleton'
 
 function getPageDestination(href: string) {
   const url = new URL(href, window.location.href)
@@ -12,7 +13,7 @@ function getPageDestination(href: string) {
 
   if (url.origin !== window.location.origin || !['http:', 'https:'].includes(url.protocol)) return
   if (pathname === window.location.pathname && search === window.location.search) return
-  if (pathname.startsWith('/api/') || /\.(pdf|zip|xlsx|xls|png|jpg|jpeg|svg|webp|csv)$/i.test(pathname)) return
+  if (pathname.startsWith('/api/') || /\.(pdf|zip|xlsx|xls|png|jpg|jpeg|svg|webp|csv|xml)$/i.test(pathname)) return
 
   const query = url.searchParams.toString()
   return query ? `${pathname}?${query}` : pathname
@@ -22,7 +23,7 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
   const pathname = usePathname()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [isPending, setIsPending] = useState(false)
+  const [pendingUrl, setPendingUrl] = useState<string | null>(null)
   const pendingDestination = useRef<string | null>(null)
   const returnDestination = useRef<string | null>(null)
   const query = searchParams.toString()
@@ -39,7 +40,7 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
     returnDestination.current = null
     pendingDestination.current = null
     clearTimeout(timeout.current)
-    setIsPending(false)
+    setPendingUrl(null)
     if (changedPage) forceUnlockScroll()
     if (shouldRefresh) router.refresh()
   }, [currentUrl, pathname, router])
@@ -48,14 +49,14 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
     const reset = () => {
       clearTimeout(timeout.current)
       pendingDestination.current = null
-      setIsPending(false)
+      setPendingUrl(null)
     }
 
     const start = (destination: string) => {
       clearTimeout(timeout.current)
       pendingDestination.current = destination
-      setIsPending(true)
-      timeout.current = setTimeout(reset, 10_000)
+      setPendingUrl(destination)
+      timeout.current = setTimeout(reset, 30_000)
     }
 
     const handleLinkNavigation = (event: Event) => {
@@ -78,7 +79,12 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
       if (anchor.target && anchor.target.toLowerCase() !== '_self') return
 
       const destination = getPageDestination(anchor.href)
-      if (destination) start(destination)
+      if (!destination) return
+      if (destination === pendingDestination.current) {
+        event.preventDefault()
+        return
+      }
+      start(destination)
     }
 
     const handlePopState = () => {
@@ -122,10 +128,24 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
     }
   }, [router])
 
-  if (!isPending) return null
+  if (!pendingUrl) return null
+
+  const pendingPath = pendingUrl.split('?')[0]
+  const destinationSection = /^\/(?:en|ar|zh|fr)\/(news|author)\/[^/]+$/.exec(pendingPath)?.[1]
 
   return (
     <>
+      {destinationSection && pendingPath !== pathname && (
+        <div
+          aria-hidden="true"
+          data-navigation-skeleton={destinationSection}
+          className="absolute inset-0 z-30 min-h-[60vh] bg-background"
+        >
+          <div className="sticky top-[var(--site-header-height)] overflow-clip max-h-[calc(100dvh-var(--site-header-height))]">
+            {destinationSection === 'author' ? <AuthorDetailSkeleton /> : <EditorialDetailSkeleton />}
+          </div>
+        </div>
+      )}
       <div
         className="pointer-events-none fixed inset-x-0 top-0 z-[999999] h-1 bg-brand-blue/20"
         aria-hidden="true"

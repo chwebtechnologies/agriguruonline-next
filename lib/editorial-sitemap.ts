@@ -3,6 +3,7 @@ import { cmsService } from '@/lib/api/cms.service'
 import { getSiteUrl, SUPPORTED_LANGUAGES, type SupportedLanguage } from '@/lib/seo'
 import { renderSitemapAlternates } from '@/lib/sitemap-generator'
 import { escapeXml } from '@/lib/xml'
+import { getArticleDates, getNewsContent, isLocalizedNews } from '@/lib/news-article'
 import type { NewsArticle } from '@/types/news'
 import type { EventItem } from '@/types/events'
 
@@ -83,24 +84,25 @@ export async function generateEditorialSitemap(section: Section): Promise<string
   }))
   const detailEntries = [...itemsBySlug].flatMap(([slug, variants]) => {
     const path = `${listingPath}/${encodeURIComponent(slug)}`
-    const languages = [...variants.keys()]
-    return [...variants].map(([lang, item]) => {
-      const published = isoDate(item.posting_date) ?? isoDate(item.created_at)
-      const translation = item.translations?.find((entry) => entry.lang_code === lang)
-      const englishTitle = variants.get('en')?.title
-      const title = (translation?.title || item.title || '')
+    const english = variants.get('en') as NewsArticle | undefined
+    const canonicalVariants = [...variants].filter(([lang, item]) =>
+      section !== 'news' || lang === 'en' || !english ||
+      (item.id === english.id && isLocalizedNews(item as NewsArticle, english, lang))
+    )
+    const languages = canonicalVariants.map(([lang]) => lang)
+    return canonicalVariants.map(([lang, item]) => {
+      const { published, modified } = getArticleDates(item)
+      const title = (section === 'news' ? getNewsContent(item as NewsArticle, lang).title : '')
         .replace(/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
         .trim()
       const date = published ? Date.parse(published) : NaN
-      // The CMS also serves English fallback content on non-English URLs.
-      const localized = lang === 'en' || Boolean(translation?.title) || Boolean(englishTitle && title !== englishTitle.trim())
-      const news = section === 'news' && published && title && localized && date <= now && date >= now - NEWS_WINDOW_MS
+      const news = section === 'news' && published && title && date <= now && date >= now - NEWS_WINDOW_MS
         ? { title, published, date }
         : undefined
 
       return {
         path, lang, languages, item, news,
-        lastModified: isoDate(item.updated_at) ?? published,
+        lastModified: section === 'news' ? modified : isoDate(item.updated_at) ?? published,
       }
     })
   })

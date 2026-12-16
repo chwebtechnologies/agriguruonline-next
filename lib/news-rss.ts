@@ -1,5 +1,6 @@
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes } from 'parse5'
 import { cmsService } from '@/lib/api/cms.service'
+import { getArticleDates, getNewsContent, isLocalizedNews } from '@/lib/news-article'
 import { getNewsRssPath, NEWS_RSS_LABELS, NEWS_RSS_TYPE } from '@/lib/news-rss-links'
 import { getSiteUrl, SEO_DICTIONARY, type SupportedLanguage } from '@/lib/seo'
 import { escapeXml } from '@/lib/xml'
@@ -49,14 +50,13 @@ function toPlainText(html: string) {
     .trim()
 }
 
-function parseDate(value?: string) {
-  if (!value) return undefined
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? undefined : date
-}
-
 export async function generateNewsRss(lang: SupportedLanguage) {
-  const articles = await getPublishedNews(lang)
+  const [articles, englishArticles] = await Promise.all([
+    getPublishedNews(lang),
+    lang === 'en' ? [] : getPublishedNews('en'),
+  ])
+  const englishBySlug = new Map(englishArticles.filter((article) => article.is_active !== false)
+    .map((article) => [article.slug, article]))
   const siteUrl = getSiteUrl()
   const newsUrl = `${siteUrl}/${lang}/news`
   const feedUrl = `${siteUrl}${getNewsRssPath(lang)}`
@@ -64,18 +64,20 @@ export async function generateNewsRss(lang: SupportedLanguage) {
   const items = articles
     .filter((article) => {
       if (article.is_active === false || !article.slug || seenSlugs.has(article.slug)) return false
+      const english = englishBySlug.get(article.slug)
+      if (english && (english.id !== article.id || !isLocalizedNews(article, english, lang))) return false
       seenSlugs.add(article.slug)
       return true
     })
     .map((article) => ({
       article,
-      published: parseDate(article.posting_date) ?? parseDate(article.created_at),
+      published: getArticleDates(article).published,
     }))
-    .sort((a, b) => (b.published?.getTime() ?? Number.MIN_SAFE_INTEGER) - (a.published?.getTime() ?? Number.MIN_SAFE_INTEGER))
+    .sort((a, b) => (b.published ?? '').localeCompare(a.published ?? ''))
     .map(({ article, published }) => {
-      const translation = article.translations?.find((entry) => entry.lang_code === lang)
-      const title = toPlainText(translation?.title || article.title || '') || toPlainText(article.slug)
-      const description = Array.from(toPlainText(translation?.description || article.description || ''))
+      const content = getNewsContent(article, lang)
+      const title = toPlainText(content.title) || toPlainText(article.slug)
+      const description = Array.from(toPlainText(content.description))
       const summary = description.length > 500 ? `${description.slice(0, 499).join('').trimEnd()}…` : description.join('')
       const url = escapeXml(`${newsUrl}/${encodeURIComponent(article.slug)}`)
 
@@ -84,7 +86,7 @@ export async function generateNewsRss(lang: SupportedLanguage) {
       <title>${escapeXml(title)}</title>
       <link>${url}</link>
       <guid isPermaLink="true">${url}</guid>${published ? `
-      <pubDate>${published.toUTCString()}</pubDate>` : ''}
+      <pubDate>${new Date(published).toUTCString()}</pubDate>` : ''}
       <description>${escapeXml(escapeXml(summary))}</description>
     </item>`
     })

@@ -1,62 +1,70 @@
 import type { Metadata } from 'next'
 import { getDictionary } from '@/app/[lang]/dictionaries'
-import { Suspense } from 'react'
+import { cache, Suspense } from 'react'
 import RelatedContentSkeleton from '@/components/ui/RelatedContentSkeleton'
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/FastLink'
 import DOMPurify from 'isomorphic-dompurify'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
-import { getAssetsUrl } from '@/lib/api-utils'
+import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import type { NewsArticle, NewsResponse } from '@/types/news'
 import ArticleAudioPlayer from '@/components/news/ArticleAudioPlayer'
-import NewsAuthorCard, { AuthorAvatar, decodeHtmlEntities } from '@/components/news/NewsAuthorCard'
+import NewsAuthorCard, { decodeHtmlEntities } from '@/components/news/NewsAuthorCard'
 
 export const revalidate = 60;
 
-interface NewsDetail {
-  id: string
-  title: string
-  description: string
-  image: string
-  thumbnail: string
-  posting_date: string
-  created_at?: string
-  updated_at?: string
-  source: string
-  source_url: string
-  slug: string
-  meta_keywords?: string
-  meta_description?: string
-  author?: {
-    id: string
-    name: string
-    short_description?: string
-    slug: string
-    image?: string
-    thumbnail?: string
-  }
-  categories?: Array<{
-    id: string
-    name: string
-  }>
-  translations?: import('@/types/news').NewsTranslation[]
+import { cmsService, type NewsDetail } from '@/lib/api/cms.service'
+import { getArticleDates, getNewsContent, isLocalizedNews } from '@/lib/news-article'
+import { getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd, type SupportedLanguage } from '@/lib/seo'
+import { PRODUCTION_APEX_HOSTNAME } from '@/lib/seo-policy'
+import { getNewsRssAlternateTypes } from '@/lib/news-rss-links'
+
+const getArticlePage = cache(async (slug: string, lang: SupportedLanguage) => {
+  const article = await cmsService.getNewsDetail(slug, lang)
+  if (!article || article.is_active === false) notFound()
+
+  const english = lang === 'en' ? article : await cmsService.getNewsDetail(slug, 'en')
+  const language = lang !== 'en' && english && english.is_active !== false && english.id === article.id &&
+    !isLocalizedNews(article, english, lang) ? 'en' : lang
+  const canonical = `${getSiteUrl()}/${language}/news/${encodeURIComponent(slug)}`
+
+  return { article, language, canonical }
+})
+
+function articleAuthor(article: NewsDetail, lang: SupportedLanguage) {
+  const name = decodeHtmlEntities(article.author?.name).trim()
+  if (!name) return undefined
+
+  const slug = article.author?.slug?.trim()
+  const path = slug ? `/${lang}/author/${encodeURIComponent(slug)}` : undefined
+  const url = path ? `${getSiteUrl()}${path}` : undefined
+  return { name, slug, path, url }
 }
 
-import { cmsService } from '@/lib/api/cms.service'
+function getArticleImage(article: NewsDetail) {
+  const image = article.image || article.thumbnail
+  if (!image) return undefined
+  const url = resolveAuthorImage(image, `${getAssetsUrl()}/`)
+  return url ?? undefined
+}
 
-import { getAlternates, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd } from '@/lib/seo'
-import { getNewsRssAlternateTypes } from '@/lib/news-rss-links'
-import { withTimeout } from '@/lib/api-utils'
-
-function toIsoDate(dateStr?: string): string {
-  if (!dateStr) return new Date().toISOString()
+function getSourceUrl(value: string | undefined, canonical: string) {
+  if (!value) return undefined
   try {
-    const d = new Date(dateStr)
-    return !isNaN(d.getTime()) ? d.toISOString() : new Date().toISOString()
+    const source = new URL(value)
+    if (source.protocol !== 'https:' && source.protocol !== 'http:') return undefined
+    const sourceHost = source.hostname.replace(/^www\./, '')
+    const siteHost = new URL(canonical).hostname.replace(/^www\./, '')
+    if (sourceHost === siteHost || sourceHost === PRODUCTION_APEX_HOSTNAME) {
+      const path = source.pathname.replace(/^\/(en|ar|fr|zh)(?=\/|$)/, '').replace(/\/+$/, '')
+      if (!path || path === '/news' || path === '/membership' || path === '/membership-plan' ||
+          path === '/become-member' || path === new URL(canonical).pathname.replace(/^\/(en|ar|fr|zh)/, '')) return undefined
+    }
+    return source.href
   } catch {
-    return new Date().toISOString()
+    return undefined
   }
 }
 
@@ -67,87 +75,41 @@ export async function generateMetadata(
   const lang = getSafeLanguage(params.lang)
   const slug = params.slug
   
-  const article = await cmsService.getNewsDetail(slug, lang)
-  const alternates = getAlternates(`news/${slug}`, lang)
-  
-  if (!article) {
-    const notFoundTitles: Record<string, string> = {
-      en: 'News Not Found',
-      ar: 'الخبر غير موجود',
-      zh: '未找到新闻',
-      fr: 'Actualité Non Trouvée',
-    }
-    const notFoundDescs: Record<string, string> = {
-      en: 'The requested news article could not be found on AgriGuru Online.',
-      ar: 'تعذر العثور على المقال الإخباري المطلوب على AgriGuru Online.',
-      zh: '在 AgriGuru Online 上未找到所请求的新闻报道。',
-      fr: 'L’article d’actualité demandé est introuvable sur AgriGuru Online.',
-    }
-    return {
-      title: notFoundTitles[lang] || notFoundTitles.en,
-      description: notFoundDescs[lang] || notFoundDescs.en,
-      robots: {
-        index: false,
-        follow: false,
-        googleBot: {
-          index: false,
-          follow: false,
-        },
-      },
-      alternates,
-    }
-  }
+  const { article, language, canonical } = await getArticlePage(slug, lang)
+  const { title, description: rawDescription } = getNewsContent(article, lang)
 
-  const translation = article.translations?.find((t: any) => t.lang_code === lang)
-  const title = translation?.title || article.title || 'AgriGuru Online News'
-  
-  const rawDescription = translation?.description || article.description || ''
   const cleanDescription = article.meta_description 
     || rawDescription.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 160)
   
-  const assetsUrl = getAssetsUrl()
-  const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`
-  
-  const siteUrl = getSiteUrl()
-  const sourceImage = article.thumbnail || article.image
-  const imagePath = sourceImage?.startsWith('/') ? sourceImage.slice(1) : sourceImage
-  const imageUrl = sourceImage?.startsWith('http') 
-    ? sourceImage 
-    : (sourceImage ? `${imageBaseUrl}${imagePath}` : `${siteUrl}/social-preview/news.png`)
-  
+  const imageUrl = getArticleImage(article) ?? `${getSiteUrl()}/social-preview/news.png`
   const fullTitle = `${title} | AgriGuru Online`
-  const publishedTime = toIsoDate(article.posting_date || article.created_at)
-  const modifiedTime = toIsoDate(article.updated_at || article.posting_date || article.created_at)
-  const authorName = article.author?.name || article.source || 'AgriGuru Editorial Team'
-  const authorUrl = article.author?.slug
-    ? `${siteUrl}/${lang}/author/${article.author.slug}`
-    : article.source_url || alternates.canonical
+  const { published: publishedTime, modified: modifiedTime } = getArticleDates(article)
+  const author = articleAuthor(article, language)
 
   return {
     title, // Uses root layout template "%s | AgriGuru Online" for clean title
     description: cleanDescription,
     keywords: article.meta_keywords ? article.meta_keywords.split(',').map(k => k.trim()) : [title, 'AgriGuru', 'Agriculture News', 'Commodities'],
-    authors: [{ name: authorName, url: authorUrl }],
+    authors: author ? [{ name: author.name, url: author.url }] : [],
+    robots: { 'max-image-preview': 'large' },
     creator: 'AgriGuru Online',
     publisher: 'AgriGuru Online',
     openGraph: {
       title: fullTitle,
       description: cleanDescription,
-      url: alternates.canonical,
+      url: canonical,
       siteName: 'AgriGuru Online',
       images: [
         {
           url: imageUrl,
-          width: 1200,
-          height: 630,
           alt: title,
         },
       ],
-      locale: lang,
+      locale: language,
       type: 'article',
       publishedTime,
       modifiedTime,
-      authors: [authorName],
+      authors: author ? [author.name] : undefined,
       section: article.categories?.[0]?.name || 'Agriculture News',
     },
     twitter: {
@@ -158,7 +120,8 @@ export async function generateMetadata(
       creator: '@AgriGuruOnline',
       site: '@AgriGuruOnline',
     },
-    alternates: { ...alternates, types: getNewsRssAlternateTypes(lang) },
+    // Article language alternates are emitted by the news sitemap.
+    alternates: { canonical, types: getNewsRssAlternateTypes(lang) },
   }
 }
 
@@ -334,28 +297,18 @@ function resolveAuthorImage(src: string | undefined, imageBaseUrl: string) {
   return src.startsWith('http') ? src : `${imageBaseUrl}${src.replace(/^\/+/, '')}`
 }
 
-async function ArticleAuthor({ author, candidateAuthorSlug, fallbackName, isDeepakPareek, imageBaseUrl, lang }: {
-  author: { short_description?: string; image?: string; thumbnail?: string } | undefined
-  candidateAuthorSlug: string | null
-  fallbackName: string
-  isDeepakPareek: boolean
+async function ArticleAuthor({ author, slug, name, imageBaseUrl, lang }: {
+  author: NewsDetail['author']
+  slug?: string
+  name: string
   imageBaseUrl: string
   lang: string
 }) {
-  const authorDetail = candidateAuthorSlug
-    ? await withTimeout(cmsService.getAuthorDetail(candidateAuthorSlug).catch(() => null), 2000, null)
+  const authorDetail = slug
+    ? await withTimeout(cmsService.getAuthorDetail(slug).catch(() => null), 2000, null)
     : null
-  const authorName = decodeHtmlEntities(authorDetail?.name) || fallbackName
-  if (!authorName) return null
-
   const rawAuthorBio = authorDetail?.short_description || authorDetail?.long_description || author?.short_description || ''
-  const authorBio = decodeHtmlEntities(rawAuthorBio.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() || (
-    isDeepakPareek
-      ? 'Agriculture Economist & Technology Strategist with extensive expertise in global agri-commodities, trade policy, and agricultural market intelligence.'
-      : authorName
-        ? `${authorName} is an agriculture market contributor and commodity analyst writing insights, price trends, and trade intelligence on AgriGuru Online.`
-        : ''
-  )
+  const authorBio = decodeHtmlEntities(rawAuthorBio.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
 
   const authorImage = resolveAuthorImage(
     authorDetail?.image || authorDetail?.thumbnail || author?.image || author?.thumbnail,
@@ -365,9 +318,9 @@ async function ArticleAuthor({ author, candidateAuthorSlug, fallbackName, isDeep
   return (
     <div className="grid-area-author w-full max-w-full min-w-0 mt-6 md:mt-0">
       <NewsAuthorCard
-        name={authorName}
+        name={name}
         bio={authorBio}
-        slug={authorDetail?.slug || candidateAuthorSlug}
+        slug={slug}
         image={authorImage}
         lang={lang}
       />
@@ -375,93 +328,38 @@ async function ArticleAuthor({ author, candidateAuthorSlug, fallbackName, isDeep
   )
 }
 
-async function NewsDetailContent({ lang, slug }: { lang: string, slug: string }) {
-  const [article, dict] = await Promise.all([
-    cmsService.getNewsDetail(slug, lang),
-    getDictionary(lang as any).catch(() => ({} as any))
-  ])
-  
-  if (!article) {
-    notFound()
-  }
-
-  const translation = article.translations?.find((t: any) => t.lang_code === lang)
-  const title = translation?.title || article.title
-  const rawContent = translation?.description || article.description || ''
+async function NewsDetailContent({ lang, slug, page }: {
+  lang: SupportedLanguage
+  slug: string
+  page: Awaited<ReturnType<typeof getArticlePage>>
+}) {
+  const { article, canonical, language } = page
+  const dict = await getDictionary(lang)
+  const { title, description: rawContent, source } = getNewsContent(article, lang)
   const formattedContent = formatEditorialContent(rawContent, dict.common)
-  const sourceName = translation?.source || article.source || "Agriguru Online"
+  const sourceName = source || article.source?.trim()
+  const sourceUrl = getSourceUrl(article.source_url, canonical)
   const categoryName = article.categories?.[0]?.name
+  const imageBaseUrl = `${getAssetsUrl()}/`
+  const articleImage = getArticleImage(article)
+  const imageUrl = articleImage ?? '/logo.webp'
 
-  const assetsUrl = getAssetsUrl()
-  const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`
-  const sourceImage = article.image || article.thumbnail
-  const imageUrl = sourceImage?.startsWith('http') ? sourceImage : sourceImage ? `${imageBaseUrl}${sourceImage.replace(/^\/+/, '')}` : '/logo.webp'
-  
-  const rawDate = article.posting_date || article.created_at
-  const postDateObj = rawDate ? new Date(rawDate) : null
-  const formattedDate = postDateObj && !isNaN(postDateObj.getTime())
-    ? postDateObj.toLocaleDateString(lang === 'ar' ? 'ar-EG' : lang === 'fr' ? 'fr-FR' : 'en-US', {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric'
-      })
-    : ''
-  const formattedTime = postDateObj && !isNaN(postDateObj.getTime())
-    ? postDateObj.toLocaleTimeString(lang === 'ar' ? 'ar-EG' : lang === 'fr' ? 'fr-FR' : 'en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true
-      })
-    : ''
+  const { published: publishedIso, modified: modifiedIso } = getArticleDates(article)
+  const postDate = publishedIso ? new Date(publishedIso) : undefined
+  const dateFormat = new Intl.DateTimeFormat(lang, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const formattedDate = postDate && dateFormat.format(postDate)
+  const formattedTime = postDate?.toLocaleTimeString(lang, {
+    hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'UTC', timeZoneName: 'short',
+  })
+  const formattedUpdatedDate = publishedIso && modifiedIso && modifiedIso !== publishedIso
+    ? dateFormat.format(new Date(modifiedIso))
+    : undefined
 
-  const updatedDateObj = article.updated_at ? new Date(article.updated_at) : null
-  const hasValidUpdate = Boolean(
-    updatedDateObj && 
-    !isNaN(updatedDateObj.getTime()) && 
-    postDateObj &&
-    !isNaN(postDateObj.getTime()) &&
-    updatedDateObj.getTime() > postDateObj.getTime() + 60000
-  )
-  const formattedUpdatedDate = hasValidUpdate && updatedDateObj
-    ? updatedDateObj.toLocaleDateString(lang === 'ar' ? 'ar-EG' : lang === 'fr' ? 'fr-FR' : 'en-US', {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric'
-      })
-    : null
-
-  const publishedIso = toIsoDate(article.posting_date || article.created_at)
-  const modifiedIso = toIsoDate(article.updated_at || article.posting_date || article.created_at)
-
-  // Calculate reading time
-  const plainText = rawContent.replace(/<[^>]+>/g, '')
-  const wordCount = plainText.trim().split(/\s+/).length
+  const plainText = rawContent.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  const wordCount = plainText ? plainText.split(' ').length : 0
   const readingTime = Math.max(1, Math.ceil(wordCount / 200))
-
   const siteUrl = getSiteUrl()
-  const articleUrl = `${siteUrl}/${lang}/news/${slug}`
-
-  // Check self-referential or internal link for Source
-  const isSelfReferential = Boolean(
-    article.source_url && (
-      article.source_url.includes(slug) || 
-      article.source_url === '#' || 
-      article.source_url === siteUrl || 
-      article.source_url === `${siteUrl}/` ||
-      article.source_url.replace(/\/$/, '') === articleUrl ||
-      article.source_url.includes('agriguruonline.com/news') ||
-      article.source_url.includes('agriguruonline.cloud')
-    )
-  )
-  const hasExternalSource = Boolean(article.source_url && !isSelfReferential && article.source_url.startsWith('http'))
-
-  // Check if authored by Deepak Pareek or dedicated author
-  const isDeepakPareek = /deepak\s+pareek/i.test(sourceName) || /deepak\s+pareek/i.test(title) || /deepak\s+pareek/i.test(plainText.substring(0, 500)) || Boolean(article.author?.slug?.includes('deepak'))
-  const candidateAuthorSlug = article.author?.slug || (isDeepakPareek ? 'mr-deepak-pareek' : (article.author?.name ? article.author.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null))
-
-  const authorName = decodeHtmlEntities(article.author?.name || (isDeepakPareek ? 'Mr. Deepak Pareek' : null))
-  const authorSlug = candidateAuthorSlug
-  const authorImage = resolveAuthorImage(article.author?.image || article.author?.thumbnail, imageBaseUrl)
+  const author = articleAuthor(article, language)
 
   return (
     <>
@@ -498,14 +396,14 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
                   {/* Below Image: Publish Date, Time & Share with "Share" Text (Touch-to-touch edge alignment) */}
                   <div className="flex items-center justify-between gap-1 sm:gap-3 px-0.5 sm:px-1 pt-2.5 pb-0.5 w-full max-w-full overflow-hidden">
                     <div className="flex items-center gap-1.5 sm:gap-2.5 text-foreground min-w-0 flex-1 flex-wrap">
-                      <div className="inline-flex items-center gap-1 min-[380px]:gap-1.5 text-[12px] min-[360px]:text-[13px] sm:text-[14px] leading-none shrink-0">
+                      {publishedIso && <div className="inline-flex items-center gap-1 min-[380px]:gap-1.5 text-[12px] min-[360px]:text-[13px] sm:text-[14px] leading-none shrink-0">
                         <i className="fa-regular fa-calendar-days text-[12.5px] min-[360px]:text-[14px] sm:text-[15px] text-foreground/70 shrink-0"></i>
                         <span className="font-bold text-foreground shrink-0">Published:</span>
                         <time dateTime={publishedIso} className="font-medium text-foreground whitespace-nowrap">
                           {formattedDate}
                           {formattedTime && <span className="hidden md:inline">{` at ${formattedTime}`}</span>}
                         </time>
-                      </div>
+                      </div>}
                       {formattedUpdatedDate && (
                         <>
                           <span className="text-border hidden sm:inline">•</span>
@@ -537,21 +435,20 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
               </div>
 
               {/* AUTHOR CARD (Responsive: under content, above other news; Desktop: between image and other news) */}
-              {(authorName || authorSlug) && (
+              {author && (
                 <Suspense fallback={null}>
                   <ArticleAuthor
                     author={article.author}
-                    candidateAuthorSlug={authorSlug}
-                    fallbackName={authorName}
-                    isDeepakPareek={isDeepakPareek}
+                    slug={author.slug}
+                    name={author.name}
                     imageBaseUrl={imageBaseUrl}
-                    lang={lang}
+                    lang={language}
                   />
                 </Suspense>
               )}
 
               {/* ARTICLE CONTENT (Mobile: Middle, Desktop: Right Column, matches layout) */}
-              <article className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
+              <article lang={language} className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
                 
                 {/* Title with minimal bottom margin for flush player placement */}
                 <h1 
@@ -560,11 +457,22 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
                   {title}
                 </h1>
 
+                {author && (
+                  <p className="mb-2 text-sm text-foreground/80">
+                    <span className="font-semibold">Author: </span>
+                    {author.path ? (
+                      <Link href={author.path} className="text-brand-blue hover:underline">
+                        {author.name}
+                      </Link>
+                    ) : author.name}
+                  </p>
+                )}
+
                 {/* AUDIO PLAYER (Text to Speech with lady voice, scrub bar, 10s forward/backward & speed controls) */}
                 <ArticleAudioPlayer
                   title={title}
                   content={rawContent}
-                  lang={lang}
+                  lang={language}
                   contentType="news"
                   label={dict.common?.listen_news || "Listen to this news now"}
                 />
@@ -574,47 +482,16 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
                   dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(formattedContent) }}
                 />
 
-                <style dangerouslySetInnerHTML={{ __html: ``}} />
-
-                {/* Bottom of Content: Source & Author with clean spacing */}
-                <div className="mt-4 pt-3 border-t border-border flex flex-wrap justify-between items-center gap-3 text-sm text-foreground/80">
-                  <div className="flex items-center gap-2 font-medium">
-                    <span className="text-foreground/80 font-semibold">Source:</span>
-                    {hasExternalSource ? (
-                      <a 
-                        href={article.source_url} 
-                        target="_blank" 
-                        rel="noopener noreferrer nofollow" 
-                        className="text-blue-600 dark:text-blue-400 hover:underline font-semibold flex items-center gap-1.5"
-                      >
-                        {sourceName}
-                        <i className="fa-solid fa-arrow-up-right-from-square text-[11px]" aria-hidden="true"></i>
+                {(sourceName || sourceUrl) && (
+                  <div className="mt-4 pt-3 border-t border-border flex flex-wrap gap-2 text-sm text-foreground/80">
+                    <span className="font-semibold">Source:</span>
+                    {sourceUrl ? (
+                      <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="text-brand-blue hover:underline">
+                        {sourceName || new URL(sourceUrl).hostname}
                       </a>
-                    ) : (
-                      <span className="font-semibold text-foreground">{sourceName || "AgriGuru Research"}</span>
-                    )}
+                    ) : sourceName}
                   </div>
-
-                  {authorName && (
-                    <div className="flex items-center gap-1.5 font-medium">
-                      <span className="text-foreground/80 font-semibold">Author:</span>
-                      {authorSlug ? (
-                        <Link
-                          href={`/${lang}/author/${authorSlug}`}
-                          className="text-brand-blue hover:underline font-semibold flex items-center gap-1.5 group/bottomauthor"
-                        >
-                          <AuthorAvatar name={authorName} image={authorImage} size="sm" />
-                          <span>{authorName}</span>
-                        </Link>
-                      ) : (
-                        <div className="font-semibold text-foreground flex items-center gap-1.5">
-                          <AuthorAvatar name={authorName} image={authorImage} size="sm" />
-                          <span>{authorName}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                )}
               </article>
 
               <Suspense fallback={<RelatedContentSkeleton />}>
@@ -649,7 +526,7 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
                       "@type": "ListItem",
                       "position": 3,
                       "name": title,
-                      "item": articleUrl
+                      "item": canonical
                     }
                   ]
                 },
@@ -658,31 +535,14 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
                   "@type": "NewsArticle",
                   "mainEntityOfPage": {
                     "@type": "WebPage",
-                    "@id": articleUrl
+                    "@id": canonical
                   },
                   "headline": title,
-                  "image": [imageUrl],
+                  "image": articleImage ? [articleImage] : undefined,
                   "datePublished": publishedIso,
                   "dateModified": modifiedIso,
-                  "author": [
-                    authorSlug
-                      ? {
-                          "@type": "Person",
-                          "name": authorName || "Deepak Pareek",
-                          "jobTitle": "Agriculture Economist & Technology Strategist",
-                          "worksFor": {
-                            "@type": "Organization",
-                            "name": "AgriGuru Online",
-                            "url": siteUrl
-                          },
-                          "url": `${siteUrl}/${lang}/author/${authorSlug}`
-                        }
-                      : {
-                          "@type": "Organization",
-                          "name": (!isSelfReferential && sourceName && sourceName !== "Agriguru Online") ? sourceName : "AgriGuru Editorial Team",
-                          "url": hasExternalSource ? article.source_url : siteUrl
-                        }
-                  ],
+                  "inLanguage": language,
+                  "author": author ? [{ "@type": "Person", name: author.name, url: author.url }] : undefined,
                   "publisher": {
                     "@type": "Organization",
                     "name": "AgriGuru Online",
@@ -715,7 +575,9 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
 
 export default async function NewsDetailPage(props: { params: Promise<{ lang: string; slug: string }> }) {
   const params = await props.params
-  const { lang, slug } = params
+  const { slug } = params
+  const lang = getSafeLanguage(params.lang)
+  const page = await getArticlePage(slug, lang)
 
   return (
     <div className="bg-background text-foreground">
@@ -884,7 +746,7 @@ export default async function NewsDetailPage(props: { params: Promise<{ lang: st
               color: var(--foreground);
             }
           `}} />
-          <NewsDetailContent lang={lang} slug={slug} />
+          <NewsDetailContent lang={lang} slug={slug} page={page} />
         </div>
       </div>
     </div>

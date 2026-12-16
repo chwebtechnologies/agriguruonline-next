@@ -1,6 +1,5 @@
 import { PageHeader } from '@/components/ui/PageHeader'
 import NewsCard from '@/components/news/NewsCard'
-import NewsRssLink from '@/components/news/NewsRssLink'
 import { Pagination } from '@/components/ui/Pagination'
 import ListingCategoryFilters from '@/components/shared/ListingCategoryFilters'
 import type { Metadata } from 'next'
@@ -9,7 +8,7 @@ import { getCategories } from '@/lib/category'
 import { cache, Suspense } from 'react'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { cmsService } from '@/lib/api/cms.service'
-import { getAssetsUrl } from '@/lib/api-utils'
+import { getNewsContent } from '@/lib/news-article'
 import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 
 export async function generateStaticParams() {
@@ -109,7 +108,6 @@ async function NewsFeed({ lang, currentPage, limit, searchQuery, categorySlug, c
       {/* JSON-LD Schema */}
       {(() => {
         const siteUrl = getSiteUrl();
-        const assetsBase = getAssetsUrl().replace(/\/$/, '');
         const schema = [
           {
             "@context": "https://schema.org",
@@ -138,45 +136,12 @@ async function NewsFeed({ lang, currentPage, limit, searchQuery, categorySlug, c
           {
             "@context": "https://schema.org",
             "@type": "ItemList",
-            "itemListElement": articles.map((article: any, index: number) => {
-              const publishedTime = article.posting_date || article.created_at
-              const modifiedTime = article.updated_at || article.posting_date || article.created_at
-              const pubIso = publishedTime ? new Date(publishedTime).toISOString() : new Date().toISOString()
-              const modIso = modifiedTime ? new Date(modifiedTime).toISOString() : pubIso
-              const authorName = article.translations?.find((t: any) => t.lang_code === lang)?.source || article.source || "AgriGuru Editorial Team"
-
-              return {
-                "@type": "ListItem",
-                "position": index + 1,
-                "item": {
-                  "@type": "NewsArticle",
-                  "headline": article.translations?.find((t: any) => t.lang_code === lang)?.title || article.title || article.slug,
-                  "description": (article.translations?.find((t: any) => t.lang_code === lang)?.description || article.description || '').replace(/<[^>]+>/g, '').trim().slice(0, 160),
-                  "image": [
-                    article.thumbnail?.startsWith('http')
-                      ? article.thumbnail
-                      : article.thumbnail
-                        ? `${assetsBase}/${article.thumbnail.replace(/^\//, '')}`
-                        : `${siteUrl}/logo.png`
-                  ],
-                  "datePublished": pubIso,
-                  "dateModified": modIso,
-                  "author": {
-                    "@type": "Organization",
-                    "name": authorName
-                  },
-                  "publisher": {
-                    "@type": "Organization",
-                    "name": "AgriGuru Online",
-                    "logo": {
-                      "@type": "ImageObject",
-                      "url": `${siteUrl}/logo.png`
-                    }
-                  },
-                  "url": `${siteUrl}/${lang}/news/${article.slug}`
-                }
-              }
-            })
+            "itemListElement": articles.map((article, index) => ({
+              "@type": "ListItem",
+              "position": index + 1,
+              "name": getNewsContent(article, getSafeLanguage(lang)).title,
+              "url": `${siteUrl}/${lang}/news/${encodeURIComponent(article.slug)}`,
+            }))
           }
         ];
 
@@ -215,9 +180,6 @@ export default async function LatestNewsPage(props: {
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <PageHeader title={pageTitle} backText={dict.common?.back || "Back"} backHref={`/${lang}#news-section`} />
-          <div className="flex justify-end py-2">
-            <NewsRssLink lang={lang} />
-          </div>
           <Suspense fallback={<div aria-hidden="true" className="h-12" />}>
             <ListingCategoryFilters categories={categories} />
           </Suspense>

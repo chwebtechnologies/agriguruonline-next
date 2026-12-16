@@ -35,56 +35,13 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const params = await props.params
   const lang = getSafeLanguage(params?.lang)
-  const slug = decodeURIComponent(params?.slug || '')
+  const slug = params.slug
 
-  let author = await withTimeout(
-    cmsService.getAuthorDetail(slug).catch(() => null),
-    3000,
-    null
-  )
-
-  if (!author && slug && slug !== 'undefined' && slug !== 'null') {
-    const formattedName = slug
-      .split('-')
-      .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(' ')
-    if (formattedName) {
-      author = {
-        id: slug,
-        name: formattedName,
-        short_description: `${formattedName} is an agriculture market contributor and commodity analyst writing market insights and trade intelligence on AgriGuru Online.`,
-        long_description: '',
-        image: '',
-        thumbnail: '',
-        slug,
-      }
-    }
-  }
+  const author = await cmsService.getAuthorDetail(slug)
+  if (!author) notFound()
 
   const siteUrl = getSiteUrl()
-  const alternates = getAlternates(`author/${slug}`, lang)
-
-  if (!author) {
-    const notFoundTitles: Record<string, string> = {
-      en: 'Author Not Found | AgriGuru Online',
-      ar: 'المؤلف غير موجود | AgriGuru Online',
-      zh: '未找到作者 | AgriGuru Online',
-      fr: 'Auteur Non Trouvé | AgriGuru Online',
-    }
-    const notFoundDescs: Record<string, string> = {
-      en: 'The requested author profile could not be found on AgriGuru Online.',
-      ar: 'تعذر العثور على ملف تعريف الكاتب المطلوب على AgriGuru Online.',
-      zh: '在 AgriGuru Online 上未找到请求的作者资料。',
-      fr: 'Le profil de l’auteur demandé est introuvable sur AgriGuru Online.',
-    }
-    return {
-      title: notFoundTitles[lang] || notFoundTitles.en,
-      description: notFoundDescs[lang] || notFoundDescs.en,
-      robots: { index: false, follow: true },
-      alternates,
-    }
-  }
+  const alternates = getAlternates(`author/${encodeURIComponent(slug)}`, lang)
 
   const rawBio = author.short_description || author.long_description || ''
   const cleanBio = cleanHtmlText(rawBio)
@@ -162,41 +119,18 @@ export default async function AuthorPage(props: AuthorPageProps) {
   const params = await props.params
   const searchParams = props.searchParams ? await props.searchParams : {}
   const lang = getSafeLanguage(params.lang)
-  const slug = decodeURIComponent(params.slug || '')
+  const slug = params.slug
 
   const currentPage = Math.max(1, parseInt(searchParams.page || '1', 10) || 1)
   // 4 cards per row on desktop, 2 rows before pagination = 8 items per page
   const limit = 8
 
   // Fetch author details and dictionary in parallel
-  const [authorData, dict] = await Promise.all([
-    withTimeout(cmsService.getAuthorDetail(slug).catch(() => null), 3000, null),
-    getDictionary(lang).catch(() => ({})),
+  const [author, dict] = await Promise.all([
+    cmsService.getAuthorDetail(slug),
+    getDictionary(lang),
   ])
-
-  let author = authorData
-  if (!author && slug && slug !== 'undefined' && slug !== 'null') {
-    const formattedName = slug
-      .split('-')
-      .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(' ')
-    if (formattedName) {
-      author = {
-        id: slug,
-        name: formattedName,
-        short_description: `${formattedName} is an agriculture market contributor and commodity analyst writing market insights and trade intelligence on AgriGuru Online.`,
-        long_description: '',
-        image: '',
-        thumbnail: '',
-        slug,
-      }
-    }
-  }
-
-  if (!author) {
-    notFound()
-  }
+  if (!author) notFound()
 
   // Fetch author published news
   const newsData = await withTimeout(
@@ -316,7 +250,7 @@ export default async function AuthorPage(props: AuthorPageProps) {
         url: authorPageUrl,
         image: authorImageUrl,
         jobTitle: 'Author',
-        description: fullPlainBio || `${author.name} writes agricultural commodity news and market analyses on AgriGuru Online.`,
+        description: fullPlainBio || undefined,
         worksFor: {
           '@type': 'Organization',
           name: 'AgriGuru Online',

@@ -281,6 +281,11 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: '/news/rss.xml',
+        destination: '/en/news/rss.xml',
+        permanent: true,
+      },
+      {
         source: '/:lang/about',
         destination: '/:lang/about-us',
         permanent: true,
