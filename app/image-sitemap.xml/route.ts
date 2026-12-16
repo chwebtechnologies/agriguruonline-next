@@ -2,7 +2,7 @@ import { getSiteUrl } from '@/lib/seo'
 import { cmsService } from '@/lib/api/cms.service'
 import { tradingService } from '@/lib/api/trading.service'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
-import { escapeXml, fetchSitemapNews, SITEMAP_REVALIDATE_SECONDS } from '@/lib/sitemap-generator'
+import { escapeXml, SITEMAP_REVALIDATE_SECONDS } from '@/lib/sitemap-generator'
 
 export const revalidate = 86400 // 24 hours
 
@@ -16,10 +16,8 @@ export async function GET() {
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">`
 
   try {
-    const [news, marketUpdates, events, products] = await Promise.all([
-      fetchSitemapNews(),
+    const [marketUpdates, products] = await Promise.all([
       withTimeout(cmsService.getAllMarketUpdatesStaticParams(1000).catch(() => []), 6000, []),
-      withTimeout(cmsService.getAllEventsStaticParams(500).catch(() => []), 6000, []),
       withTimeout(tradingService.getAllProducts('en').catch(() => []), 6000, []),
     ])
 
@@ -33,29 +31,6 @@ export async function GET() {
 
     const seenUrls = new Set<string>()
 
-    // 1. News Images
-    if (Array.isArray(news)) {
-      news.forEach((item: any) => {
-        if (!item.slug || (!item.image && !item.thumbnail)) return
-        const img = getImageUrl(item.image || item.thumbnail)
-        if (!img) return
-        const pageLoc = `${siteUrl}/en/news/${item.slug}`
-        if (seenUrls.has(pageLoc)) return
-        seenUrls.add(pageLoc)
-
-        // Note: <image:title>, <image:caption>, <image:geo_location>, and <image:license>
-        // were deprecated by Google on August 6, 2022. Google Image Sitemaps officially only require <image:loc>.
-        xml += `
-  <url>
-    <loc>${escapeXml(pageLoc)}</loc>
-    <image:image>
-      <image:loc>${img}</image:loc>
-    </image:image>
-  </url>`
-      })
-    }
-
-    // 2. Market Updates Images
     if (Array.isArray(marketUpdates)) {
       marketUpdates.forEach((item: any) => {
         if (!item.slug || (!item.image && !item.thumbnail)) return
@@ -75,27 +50,6 @@ export async function GET() {
       })
     }
 
-    // 3. Events Images
-    if (Array.isArray(events)) {
-      events.forEach((item: any) => {
-        if (!item.slug || (!item.image && !item.thumbnail && !item.banner_image)) return
-        const img = getImageUrl(item.banner_image || item.image || item.thumbnail)
-        if (!img) return
-        const pageLoc = `${siteUrl}/en/events/${item.slug}`
-        if (seenUrls.has(pageLoc)) return
-        seenUrls.add(pageLoc)
-
-        xml += `
-  <url>
-    <loc>${escapeXml(pageLoc)}</loc>
-    <image:image>
-      <image:loc>${img}</image:loc>
-    </image:image>
-  </url>`
-      })
-    }
-
-    // 4. Product Images
     if (Array.isArray(products)) {
       products.forEach((item: any) => {
         const slug = item.slug || item.id

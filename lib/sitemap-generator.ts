@@ -23,8 +23,6 @@ export const STATIC_ROUTES_CONFIG: StaticRouteConfig[] = [
   { path: '/freight-charts', changeFrequency: 'daily', priority: 0.85 },
   { path: '/market-reports', changeFrequency: 'daily', priority: 0.85 },
   { path: '/market-updates', changeFrequency: 'daily', priority: 0.85 },
-  { path: '/news', changeFrequency: 'hourly', priority: 0.85 },
-  { path: '/events', changeFrequency: 'daily', priority: 0.8 },
   { path: '/insights', changeFrequency: 'daily', priority: 0.85 },
   { path: '/video-gallery', changeFrequency: 'weekly', priority: 0.8 },
   { path: '/participation-gallery', changeFrequency: 'weekly', priority: 0.8 },
@@ -70,42 +68,19 @@ export interface SitemapUrlEntry {
   priority: number
 }
 
-export async function fetchSitemapNews() {
-  const limit = 200
-  const fetchPage = (page: number) =>
-    withTimeout(cmsService.getLatestNews({ lang: 'en', page, limit }).catch(() => null), 6000, null)
-
-  const firstPage = await fetchPage(1)
-  const news = [...(firstPage?.data.news ?? [])]
-  const pageCount = Math.ceil((firstPage?.data.total ?? 0) / limit)
-
-  // Keep each response below Next.js's data-cache size limit.
-  for (let page = 2; page <= pageCount; page += 5) {
-    const batch = Array.from({ length: Math.min(5, pageCount - page + 1) }, (_, offset) => fetchPage(page + offset))
-    for (const result of await Promise.all(batch)) {
-      news.push(...(result?.data.news ?? []))
-    }
-  }
-  return news
-}
-
 /**
  * Robustly fetch all dynamic catalog and CMS items with resilient timeouts
  */
 export async function fetchSitemapRawData() {
   const [
-    news,
     marketUpdates,
-    events,
     products,
     categories,
     videoRes,
     participationCats,
     footerData,
   ] = await Promise.all([
-    fetchSitemapNews(),
     withTimeout(cmsService.getAllMarketUpdatesStaticParams(1000).catch(() => []), 6000, []),
-    withTimeout(cmsService.getAllEventsStaticParams(500).catch(() => []), 6000, []),
     withTimeout(tradingService.getAllProducts('en').catch(() => []), 6000, []),
     withTimeout(tradingService.getCategories('en', 200).catch(() => []), 6000, []),
     withTimeout(cmsService.getMediaVideos({ page: 1, limit: 100 }).catch(() => null), 6000, null),
@@ -114,9 +89,7 @@ export async function fetchSitemapRawData() {
   ])
 
   return {
-    news: Array.isArray(news) ? news : [],
     marketUpdates: Array.isArray(marketUpdates) ? marketUpdates : [],
-    events: Array.isArray(events) ? events : [],
     products: Array.isArray(products) ? products : [],
     categories: Array.isArray(categories) ? categories : [],
     mediaVideos: Array.isArray(videoRes?.data?.media_videos) ? videoRes.data.media_videos : [],
@@ -157,7 +130,24 @@ export function generateMasterSitemapIndexXml(): string {
   <sitemap>
     <loc>${escapeXml(`${siteUrl}/video-sitemap.xml`)}</loc>
   </sitemap>
+  <sitemap>
+    <loc>${escapeXml(`${siteUrl}/sitemap-news.xml`)}</loc>
+  </sitemap>
+  <sitemap>
+    <loc>${escapeXml(`${siteUrl}/sitemap-events.xml`)}</loc>
+  </sitemap>
 </sitemapindex>`
+}
+
+export function renderSitemapAlternates(siteUrl: string, path: string, languages: readonly SupportedLanguage[]): string {
+  const alternates: string[] = [...languages]
+  if (languages.includes('en')) alternates.push('x-default')
+
+  return alternates.map((lang) => {
+    const href = escapeXml(`${siteUrl}/${lang === 'x-default' ? 'en' : lang}${path}`)
+    return `
+    <xhtml:link rel="alternate" hreflang="${lang}" href="${href}" />`
+  }).join('')
 }
 
 /**
@@ -192,6 +182,7 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     const excludedSlugs = new Set([
       ...STATIC_ROUTES_CONFIG.map(({ path }) => path.slice(1)),
       ...PRIVATE_SEO_ROUTES,
+      'news', 'events',
       'about', 'contact', 'membership-plan', 'membership-plans', 'pricing', 'pricing-plan',
       'photo-gallery', 'download-app', 'agriguru-user-guide', 'refund-cancellation', 'privacy', 'terms',
     ])
@@ -261,18 +252,7 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     })
   }
 
-  // 5. News Articles
-  for (const item of data.news) {
-    if (!item.slug) continue
-    entries.push({
-      path: `/news/${item.slug}`,
-      lastModified: toIsoSafe(item.updated_at || item.posting_date),
-      changeFrequency: 'daily',
-      priority: 0.8,
-    })
-  }
-
-  // 5.1 News Authors
+  // 5. Author Profiles
   const knownAuthorSlugs = ['mr-deepak-pareek']
   for (const authorSlug of knownAuthorSlugs) {
     entries.push({
@@ -293,18 +273,7 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     })
   }
 
-  // 7. Events
-  for (const item of data.events) {
-    if (!item.slug) continue
-    entries.push({
-      path: `/events/${item.slug}`,
-      lastModified: toIsoSafe(item.updated_at || item.created_at),
-      changeFrequency: 'weekly',
-      priority: 0.75,
-    })
-  }
-
-  // 8. Video Gallery Videos
+  // 7. Video Gallery Videos
   for (const video of (data.mediaVideos || [])) {
     if (!video.slug) continue
     entries.push({
@@ -314,7 +283,7 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     })
   }
 
-  // 9. Participation Gallery Albums
+  // 8. Participation Gallery Albums
   for (const cat of data.participationCats) {
     if (!cat.slug) continue
     entries.push({
@@ -349,15 +318,8 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     <changefreq>${entry.changeFrequency}</changefreq>
     <priority>${entry.priority.toFixed(2)}</priority>`
 
-    // Inject bidirectional hreflang links across all supported languages + x-default
     if (!entry.englishOnly) {
-      const languages = entry.languages ?? SUPPORTED_LANGUAGES
-      for (const lang of languages) {
-        xml += `
-    <xhtml:link rel="alternate" hreflang="${lang}" href="${escapeXml(`${siteUrl}/${lang}${entry.path}`)}" />`
-      }
-      if (languages.includes('en')) xml += `
-    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(`${siteUrl}/en${entry.path}`)}" />`
+      xml += renderSitemapAlternates(siteUrl, entry.path, entry.languages ?? SUPPORTED_LANGUAGES)
     }
     xml += `
   </url>`
