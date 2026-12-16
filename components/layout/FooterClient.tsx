@@ -6,6 +6,8 @@ import { usePathname } from 'next/navigation'
 import type { FooterSections, FooterLinkItem } from '@/types/cms'
 import { whatsappUrl } from './AppDownloadPromo'
 import { AnalyticsPreferences } from '@/components/analytics/Analytics'
+import NewsRssLink from '@/components/news/NewsRssLink'
+import type { SupportedLanguage } from '@/lib/seo'
 
 const scrollButtonClassName = 'flex h-9.5 w-9.5 items-center justify-center rounded-full bg-muted border border-border text-foreground hover:text-brand-blue shadow-lg hover:scale-115 active:scale-95 duration-200 transition-all cursor-pointer'
 
@@ -39,7 +41,7 @@ interface FooterProps {
       [key: string]: unknown
     }
   }
-  activeLang: string
+  activeLang: SupportedLanguage
   footerData?: FooterSections | null
   downloadPromo: ReactNode
 }
@@ -331,6 +333,7 @@ export default function FooterClient({ dict, activeLang, footerData, downloadPro
       <div className="w-full pad-for-badges py-2.5 pb-[72px] min-[390px]:pb-[76px] lg:py-3 lg:pb-3 text-center text-[12px] sm:text-[13px] border-t border-border bg-muted text-muted-foreground font-semibold transition-theme" style={{ paddingLeft: 'var(--ag-container-px)', paddingRight: 'var(--ag-container-px)' }}>
         <div className="mx-auto max-w-7xl w-full flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
           <span>{dict.footer.copyright}</span>
+          <NewsRssLink lang={activeLang} />
           <AnalyticsPreferences lang={activeLang} />
         </div>
       </div>

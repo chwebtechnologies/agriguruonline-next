@@ -3,6 +3,9 @@ import { PRIVATE_SEO_ROUTES } from '@/lib/seo-policy'
 import { cmsService } from '@/lib/api/cms.service'
 import { tradingService } from '@/lib/api/trading.service'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
+import { escapeXml } from '@/lib/xml'
+
+export { escapeXml } from '@/lib/xml'
 
 export const SITEMAP_REVALIDATE_SECONDS = 86400 // 24 hours
 
@@ -41,20 +44,6 @@ export const STATIC_ROUTES_CONFIG: StaticRouteConfig[] = [
   { path: '/user-manual', changeFrequency: 'monthly', priority: 0.6 },
   { path: '/user-guide', changeFrequency: 'monthly', priority: 0.6 },
 ]
-
-export function escapeXml(unsafe: string): string {
-  if (!unsafe) return ''
-  return unsafe.replace(/[<>&'"]/g, (c) => {
-    switch (c) {
-      case '<': return '&lt;'
-      case '>': return '&gt;'
-      case '&': return '&amp;'
-      case '\'': return '&apos;'
-      case '"': return '&quot;'
-      default: return c
-    }
-  })
-}
 
 export function sanitizeCdata(str: string): string {
   return (str || '').replace(/\]\]>/g, ']]]]><![CDATA[>')

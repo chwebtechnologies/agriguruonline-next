@@ -1,5 +1,6 @@
 import { PageHeader } from '@/components/ui/PageHeader'
 import NewsCard from '@/components/news/NewsCard'
+import NewsRssLink from '@/components/news/NewsRssLink'
 import { Pagination } from '@/components/ui/Pagination'
 import ListingCategoryFilters from '@/components/shared/ListingCategoryFilters'
 import type { Metadata } from 'next'
@@ -214,6 +215,9 @@ export default async function LatestNewsPage(props: {
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <PageHeader title={pageTitle} backText={dict.common?.back || "Back"} backHref={`/${lang}#news-section`} />
+          <div className="flex justify-end py-2">
+            <NewsRssLink lang={lang} />
+          </div>
           <Suspense fallback={<div aria-hidden="true" className="h-12" />}>
             <ListingCategoryFilters categories={categories} />
           </Suspense>

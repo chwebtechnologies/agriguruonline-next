@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { resolveImageUrl } from './image-utils'
+import { getNewsRssAlternateTypes } from './news-rss-links'
 import { getSiteUrl, SUPPORTED_LANGUAGES } from './seo-policy'
 
 export { getSiteUrl, SUPPORTED_LANGUAGES } from './seo-policy'
@@ -1120,7 +1121,9 @@ export function getStandardMetadata({
       site: '@AgriGuruOnline',
       creator: '@AgriGuruOnline',
     },
-    alternates,
+    alternates: pageKey === 'home' || pageKey === 'news'
+      ? { ...alternates, types: getNewsRssAlternateTypes(safeLang) }
+      : alternates,
   }
 }
 

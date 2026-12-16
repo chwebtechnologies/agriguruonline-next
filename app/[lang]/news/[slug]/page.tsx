@@ -47,6 +47,7 @@ interface NewsDetail {
 import { cmsService } from '@/lib/api/cms.service'
 
 import { getAlternates, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd } from '@/lib/seo'
+import { getNewsRssAlternateTypes } from '@/lib/news-rss-links'
 import { withTimeout } from '@/lib/api-utils'
 
 function toIsoDate(dateStr?: string): string {
@@ -157,7 +158,7 @@ export async function generateMetadata(
       creator: '@AgriGuruOnline',
       site: '@AgriGuruOnline',
     },
-    alternates,
+    alternates: { ...alternates, types: getNewsRssAlternateTypes(lang) },
   }
 }
 
