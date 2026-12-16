@@ -21,6 +21,21 @@ interface ImageWithSkeletonProps {
   skeletonClassName?: string
   style?: React.CSSProperties
   unoptimized?: boolean
+  optimizeEditorialMedia?: boolean
+}
+
+function canOptimizeEditorialMedia(src: string) {
+  if (src.startsWith('/')) return true
+  try {
+    const { protocol, hostname } = new URL(src)
+    return protocol === 'https:' && (
+      hostname === 'assets.agriguruonline.com' ||
+      hostname === 'i.ytimg.com' ||
+      hostname === 'img.youtube.com'
+    )
+  } catch {
+    return false
+  }
 }
 
 export default function ImageWithSkeleton({
@@ -36,6 +51,7 @@ export default function ImageWithSkeleton({
   skeletonClassName = '',
   style,
   unoptimized,
+  optimizeEditorialMedia = false,
 }: ImageWithSkeletonProps) {
   const resolvedSrc = resolveImageUrl(src)
   const [prevSrc, setPrevSrc] = useState<string>(resolvedSrc)
@@ -103,7 +119,8 @@ export default function ImageWithSkeleton({
     finalSrc.includes('ytimg.com') ||
     finalSrc.startsWith('http')
 
-  const shouldBeUnoptimized = unoptimized ?? isCdn
+  const useEditorialOptimization = optimizeEditorialMedia && canOptimizeEditorialMedia(finalSrc)
+  const shouldBeUnoptimized = unoptimized ?? (isCdn && !useEditorialOptimization)
 
   return (
     <div className={`relative overflow-hidden w-full h-full bg-card/40 ${skeletonClassName}`}>
@@ -121,16 +138,15 @@ export default function ImageWithSkeleton({
         width={fill ? undefined : (width || 400)}
         height={fill ? undefined : (height || 267)}
         sizes={sizes || '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw'}
-        priority={priority}
         fetchPriority={priority ? 'high' : 'auto'}
         loading={priority ? 'eager' : 'lazy'}
-        decoding={priority ? 'sync' : 'async'}
+        decoding="async"
         unoptimized={shouldBeUnoptimized}
-        quality={shouldBeUnoptimized ? undefined : 75}
+        quality={shouldBeUnoptimized ? undefined : useEditorialOptimization ? 65 : 75}
         onLoad={handleLoad}
         onError={handleError}
         style={{ objectFit: 'cover', ...style }}
-        className={`transition-opacity duration-300 ${isLoaded ? 'opacity-100' : 'opacity-0'} ${className}`}
+        className={className}
       />
     </div>
   )

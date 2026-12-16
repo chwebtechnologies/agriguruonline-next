@@ -11,7 +11,7 @@ import { getValidAuthToken } from '@/lib/auth-token';
 import { decryptData } from '@/lib/crypto-utils';
 import { formatHistoryItem } from '@/components/product-charts/MobileCommodityChart';
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo';
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(
   props: { params: Promise<{ lang: string; id: string }> }
@@ -69,7 +69,6 @@ export async function generateMetadata(
       'Commodity Price Tracking',
       'AgriGuru Online'
     ],
-    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description,

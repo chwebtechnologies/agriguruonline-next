@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useState, useEffect } from 'react'
 import { setLastHomeSection } from '@/lib/watchlist-utils'
 import { navigateToReturnPage } from '@/lib/navigation-utils'
+import { shouldReduceBackgroundTraffic } from '@/lib/connection-preference'
 
 export function PageHeader({ 
   title, 
@@ -58,13 +59,11 @@ export function PageHeader({
     }
   }, [])
 
-  useEffect(() => {
-    if (backHref) {
-      try {
-        router.prefetch(backHref.split('#')[0])
-      } catch {}
+  const prefetchBack = () => {
+    if (backHref && !onBackClick && !shouldReduceBackgroundTraffic()) {
+      router.prefetch(backHref.split('#')[0])
     }
-  }, [backHref, router])
+  }
 
   const handleBackClick = () => {
     if (onBackClick) {
@@ -108,6 +107,8 @@ export function PageHeader({
           <button 
             type="button"
             onClick={handleBackClick}
+            onMouseEnter={prefetchBack}
+            onFocus={prefetchBack}
             className="group flex items-center gap-1.5 sm:gap-2 text-foreground hover:text-brand-blue dark:hover:text-brand-blue transition-colors cursor-pointer"
             aria-label="Go back"
           >

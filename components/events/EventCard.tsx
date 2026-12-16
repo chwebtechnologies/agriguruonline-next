@@ -40,9 +40,10 @@ export default function EventCard({ event, lang, dict = {}, priority = false }: 
           alt={title}
           title={title}
           fill
-          sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, 33vw"
+          sizes="(min-width: 1280px) 300px, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
           className="object-cover"
           priority={priority}
+          optimizeEditorialMedia
         />
       </FastLink>
       

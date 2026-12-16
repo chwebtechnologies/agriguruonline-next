@@ -18,7 +18,8 @@ export default async function AnnouncementBar() {
   const dict = {
     header: {
       ...defaultHeader,
-      ...rawDict?.header,
+      download_app: rawDict.header.download_app || defaultHeader.download_app,
+      contact_us: rawDict.header.contact_us || defaultHeader.contact_us,
     }
   }
 
@@ -48,16 +49,12 @@ export default async function AnnouncementBar() {
       [PRODUCTION_APEX_HOSTNAME, `www.${PRODUCTION_APEX_HOSTNAME}`].includes(destination.hostname) &&
       /^\/(?:en\/|ar\/|zh\/|fr\/)?download-app(?:lication)?\/?$/.test(destination.pathname)
 
+    const translation = ann.translations?.find((entry: { lang_code: string }) => entry.lang_code === activeLang)
     return {
       id: ann.id,
-      title: ann.title,
-      label: isAppDownload ? dict.header.download_app : ann.label,
+      title: translation?.title || ann.title,
+      label: isAppDownload ? dict.header.download_app : translation?.label || ann.label,
       link: isAppDownload && destination ? `/${activeLang}/download-application${destination.search}${destination.hash}` : ann.link,
-      translations: ann.translations?.map((t: any) => ({
-        lang_code: t.lang_code,
-        title: t.title,
-        label: isAppDownload ? dict.header.download_app : t.label,
-      })),
     }
   })
 

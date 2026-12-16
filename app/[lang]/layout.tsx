@@ -13,7 +13,7 @@ import { Toaster } from 'sonner'
 import ServiceWorkerRegister from '@/components/ui/ServiceWorkerRegister'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { getAssetsUrl } from '@/lib/api-utils'
-import { getSafeLanguage, getSiteUrl, isValidLanguage, SEO_DICTIONARY, getRobotsMetadata } from '@/lib/seo'
+import { getSafeLanguage, getSiteUrl, isValidLanguage, SEO_DICTIONARY } from '@/lib/seo'
 import { NotificationProvider } from '@/components/providers/NotificationProvider'
 import { NotificationPermissionPopup } from '@/components/modals/NotificationPermissionPopup'
 import GuestAppPromo from '@/components/modals/GuestAppPromo'
@@ -44,7 +44,6 @@ export async function generateMetadata(props: {
     authors: [{ name: 'AgriGuru Online', url: siteUrl }],
     creator: 'AgriGuru Online',
     publisher: 'AgriGuru Online',
-    robots: getRobotsMetadata(),
     openGraph: {
       type: 'website',
       siteName: 'AgriGuru Online',
@@ -118,6 +117,7 @@ export default async function LocalizedRootLayout(props: {
     menu: "Menu"
   }
 
+  const common = rawDict.common
   const dict = {
     navigation: {
       ...defaultNavigation,
@@ -130,7 +130,22 @@ export default async function LocalizedRootLayout(props: {
         ...rawDict?.header?.categories
       }
     },
-    common: rawDict?.common || {}
+    common: {
+      add_product: common.add_product,
+      best_sellers: common.best_sellers,
+      buy: common.buy,
+      frequently_searched: common.frequently_searched,
+      marketed_products: common.marketed_products,
+      no_commodities_found_for: common.no_commodities_found_for,
+      no_search_results_found_for: common.no_search_results_found_for,
+      only_buyer_can_buy: common.only_buyer_can_buy,
+      only_seller_can_sell: common.only_seller_can_sell,
+      search_result_for: common.search_result_for,
+      sell: common.sell,
+      specifications: common.specifications,
+      try_searching_another: common.try_searching_another,
+      view_details: common.view_details,
+    }
   }
 
   return (
@@ -166,7 +181,7 @@ export default async function LocalizedRootLayout(props: {
             </>
           );
         })()}
-        <link id="icon-styles" suppressHydrationWarning rel="stylesheet" href="/fa-7.3.1.min.css" media="print" crossOrigin="anonymous" />
+        <link id="icon-styles" suppressHydrationWarning rel="stylesheet" href="/fa-7.3.1-site-v1.min.css" media="print" crossOrigin="anonymous" />
         <script dangerouslySetInnerHTML={{ __html: `
           (function () {
             var sheet = document.getElementById('icon-styles');
@@ -176,7 +191,7 @@ export default async function LocalizedRootLayout(props: {
           })();
         ` }} />
         <noscript>
-          <link rel="stylesheet" href="/fa-7.3.1.min.css" crossOrigin="anonymous" />
+          <link rel="stylesheet" href="/fa-7.3.1-site-v1.min.css" crossOrigin="anonymous" />
         </noscript>
         <Script
           id="trusted-types-policy"

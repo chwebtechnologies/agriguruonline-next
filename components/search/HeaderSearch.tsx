@@ -7,18 +7,21 @@ import { useRouter, usePathname } from 'next/navigation'
 import Link from '@/components/ui/FastLink'
 import { SearchProduct, SearchApiResponse } from '@/types/search'
 import { getAssetsUrl } from '@/lib/api-utils'
-import { tradingService } from '@/lib/api/trading.service'
-import { searchProductsAction } from '@/app/actions/product'
+import { getHeaderSearchSuggestions, searchProductsAction } from '@/app/actions/product'
 import { AgriGuruLogo } from '@/components/layout/HeaderGuest'
-import { MarketedProductCard } from '@/components/marketed-products/MarketedProductCard'
+import dynamic from 'next/dynamic'
 import { OPEN_HEADER_SEARCH_EVENT } from '@/lib/watchlist-utils'
+
+const MarketedProductCard = dynamic(
+  () => import('@/components/marketed-products/MarketedProductCard').then(module => module.MarketedProductCard),
+  { ssr: false }
+)
 
 interface HeaderSearchProps {
   placeholder?: string
   lang?: string
   categories?: Array<{ name: string; href: string }>
   dict?: any
-  initialSearchProducts?: SearchProduct[]
   userType?: string | null
 }
 
@@ -26,7 +29,6 @@ export function HeaderSearch({
   placeholder = 'Search Product',
   lang = 'en',
   dict = {},
-  initialSearchProducts = [],
   userType,
 }: HeaderSearchProps) {
   const router = useRouter()
@@ -78,6 +80,36 @@ export function HeaderSearch({
   // Data states
   const [searchResults, setSearchResults] = useState<SearchProduct[]>([])
   const [isSearching, setIsSearching] = useState(false)
+  const [suggestions, setSuggestions] = useState<{ lang: string; products: SearchProduct[] }>()
+  const suggestionsRequests = useRef(new Map<string, Promise<SearchProduct[] | null>>())
+
+  const wantsSuggestions = (isOpen || isMobileSearchOpen) && query.trim().length < 2
+  const isLoadingSuggestions = wantsSuggestions && suggestions?.lang !== lang
+
+  useEffect(() => {
+    if (!isLoadingSuggestions) return
+
+    let request = suggestionsRequests.current.get(lang)
+    if (!request) {
+      request = getHeaderSearchSuggestions(lang).catch(() => null)
+      suggestionsRequests.current.set(lang, request)
+    }
+
+    let active = true
+    void request.then((products) => {
+      if (!products) suggestionsRequests.current.delete(lang)
+      if (active) setSuggestions({ lang, products: products ?? [] })
+    })
+    return () => {
+      active = false
+    }
+  }, [isLoadingSuggestions, lang])
+
+  useEffect(() => {
+    if (!wantsSuggestions && suggestions?.lang === lang && !suggestionsRequests.current.has(lang)) {
+      setSuggestions(undefined)
+    }
+  }, [wantsSuggestions, suggestions, lang])
 
   const cacheRef = useRef<Map<string, SearchProduct[]>>(new Map())
 
@@ -208,7 +240,7 @@ export function HeaderSearch({
 
   // Filtered initial sections (ensuring no duplicates and active products only)
   const { frequentlySearchedList, marketedProductsList, bestSellerList } = useMemo(() => {
-    const activeProducts = initialSearchProducts.filter((p) => p.is_active !== false)
+    const activeProducts = suggestions?.lang === lang ? suggestions.products : []
 
     const freq = activeProducts.filter((p) => p.frequently_search).slice(0, 4)
     const freqIds = new Set(freq.map((p) => p.id))
@@ -227,7 +259,7 @@ export function HeaderSearch({
       marketedProductsList: marketed,
       bestSellerList: best,
     }
-  }, [initialSearchProducts])
+  }, [suggestions, lang])
 
   // Debounced Search API (Starts on 2nd character / >= 2 chars)
   useEffect(() => {
@@ -256,6 +288,7 @@ export function HeaderSearch({
           prods = actionRes.products;
         } else {
           // Fallback to client-side tradingService if Server Action fails
+          const { tradingService } = await import('@/lib/api/trading.service');
           const json = await tradingService.searchProducts({ isActive: true, query: trimmed, lang });
           if (json?.data?.products && Array.isArray(json.data.products)) {
             prods = json.data.products
@@ -378,7 +411,7 @@ export function HeaderSearch({
 
   useEffect(() => {
     updateScrollMetrics()
-  }, [isOpen, query, searchResults, initialSearchProducts, isSearching, updateScrollMetrics])
+  }, [isOpen, query, searchResults, suggestions, isSearching, updateScrollMetrics])
 
   // Parse HTML quality specification
   const parseSpecifications = (html?: string) => {
@@ -843,7 +876,7 @@ export function HeaderSearch({
             }}
           >
             <div className="max-w-7xl mx-auto">
-              {isSearching && query.trim().length >= 2 ? (
+              {(isLoadingSuggestions || (isSearching && query.trim().length >= 2)) ? (
                 /* Loading Skeletons for 2-column cards */
                 <div className="grid grid-cols-2 gap-2 sm:gap-3">
                   {[1, 2, 3, 4].map((n) => (

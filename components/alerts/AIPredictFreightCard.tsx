@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { getPriceAnalysisDetailsAction } from '@/app/actions/charts';
-import { AIPredictReport } from './AIPredictReport';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
+
+const AIPredictReport = dynamic(() => import('./AIPredictReport').then(module => module.AIPredictReport));
 
 export function AIPredictFreightCard({ 
   predict, 

@@ -110,7 +110,7 @@ async function VideoGalleryGrid({ lang, currentPage, dict }: { lang: string; cur
             <VideoGalleryCard 
               video={video} 
               index={index} 
-              priority={index < 4} 
+              priority={index === 0}
               lang={lang} 
               dict={dict} 
             />

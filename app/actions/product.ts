@@ -6,6 +6,8 @@ import { getTradingApiUrl, getUserApiUrl } from "@/lib/api-utils";
 import { getUserProfile } from "@/lib/user-data";
 import { refreshTokensAction } from "@/app/actions/auth";
 import { getValidAuthToken } from "@/lib/auth-token";
+import { getSafeLanguage } from "@/lib/seo";
+import type { SearchProduct } from "@/types/search";
 import fs from "fs";
 
 export async function fetchProductDetails(productId: string, langCode: string) {
@@ -467,5 +469,34 @@ export async function searchProductsAction(params: {
     console.error("Error in searchProductsAction:", error);
     return { success: false, products: [], error: error?.message || "Search failed" };
   }
+}
+
+export async function getHeaderSearchSuggestions(language: string): Promise<SearchProduct[] | null> {
+  const lang = getSafeLanguage(language);
+  const result = await searchProductsAction({ isActive: true, lang, limit: 50 });
+  if (!result.success) return null;
+
+  const active: SearchProduct[] = result.products.filter((product) => product.is_active !== false);
+  const frequentlySearched = active.filter((product) => product.frequently_search).slice(0, 4);
+  const selectedIds = new Set(frequentlySearched.map((product) => product.id));
+  const marketed = active.filter((product) => product.is_marketed && !selectedIds.has(product.id)).slice(0, 4);
+  marketed.forEach((product) => selectedIds.add(product.id));
+  const bestSellers = active.filter((product) => product.best_seller && !selectedIds.has(product.id)).slice(0, 4);
+
+  return [...frequentlySearched, ...marketed, ...bestSellers].map((product) => ({
+    id: product.id,
+    name: product.name,
+    slug: product.slug,
+    product_code: product.product_code,
+    image: product.image,
+    thumbnail: product.thumbnail,
+    frequently_search: product.frequently_search,
+    is_marketed: product.is_marketed,
+    best_seller: product.best_seller,
+    country: product.country?.name ? {
+      id: product.country.id, name: product.country.name, flag: product.country.flag, iso2: product.country.iso2,
+    } : undefined,
+    category: product.category?.name ? { id: product.category.id, name: product.category.name } : undefined,
+  }));
 }
 

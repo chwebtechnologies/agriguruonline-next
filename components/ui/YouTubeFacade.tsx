@@ -12,6 +12,7 @@ interface YouTubeFacadeProps {
   title: string;
   className?: string;
   poster?: string;
+  inline?: boolean;
 }
 
 // Built-in static HD posters for platform tutorial videos (adblocker-proof, 0 latency)
@@ -20,7 +21,7 @@ const DEFAULT_POSTERS: Record<string, string> = {
   'neEQrat8yuU': '/media/seller-tutorial-thumbnail.v1.webp',
 };
 
-export default function YouTubeFacade({ videoId, title, className = '', poster }: YouTubeFacadeProps) {
+export default function YouTubeFacade({ videoId, title, className = '', poster, inline = false }: YouTubeFacadeProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -28,6 +29,7 @@ export default function YouTubeFacade({ videoId, title, className = '', poster }
   // Toggle .video-lightbox-active on <html> and <body> to disable CSS zoom while modal is active.
   // This guarantees 100% full-width and eliminates WebKit iframe scaling/cut-off bugs on mobile.
   useEffect(() => {
+    if (inline) return;
     if (isOpen) {
       document.documentElement.classList.add('video-lightbox-active');
       document.body.classList.add('video-lightbox-active');
@@ -39,7 +41,7 @@ export default function YouTubeFacade({ videoId, title, className = '', poster }
       document.documentElement.classList.remove('video-lightbox-active');
       document.body.classList.remove('video-lightbox-active');
     };
-  }, [isOpen]);
+  }, [inline, isOpen]);
 
   const localPoster = poster || DEFAULT_POSTERS[videoId];
 
@@ -60,6 +62,14 @@ export default function YouTubeFacade({ videoId, title, className = '', poster }
       setHasError(true);
     }
   };
+
+  if (inline && isOpen) {
+    return (
+      <div className={`relative aspect-video overflow-hidden ${className}`}>
+        <YouTubeEmbedPlayer videoId={videoId} title={title} />
+      </div>
+    );
+  }
 
   return (
     <>

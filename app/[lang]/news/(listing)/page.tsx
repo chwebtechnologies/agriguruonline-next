@@ -1,7 +1,7 @@
 import { PageHeader } from '@/components/ui/PageHeader'
 import NewsCard from '@/components/news/NewsCard'
 import { Pagination } from '@/components/ui/Pagination'
-import ListingFilters from '@/components/shared/ListingFilters'
+import ListingCategoryFilters from '@/components/shared/ListingCategoryFilters'
 import type { Metadata } from 'next'
 import type { NewsResponse } from '@/types/news'
 import { getCategories } from '@/lib/category'
@@ -9,7 +9,7 @@ import { cache, Suspense } from 'react'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { cmsService } from '@/lib/api/cms.service'
 import { getAssetsUrl } from '@/lib/api-utils'
-import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 
 export async function generateStaticParams() {
   return [{ lang: 'en' }, { lang: 'ar' }, { lang: 'zh' }, { lang: 'fr' }]
@@ -18,14 +18,14 @@ export async function generateStaticParams() {
 export const revalidate = 60;
 
 export async function generateMetadata(
-  props: { params: Promise<{ lang: string }> }
+  props: { params: Promise<{ lang: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }
 ): Promise<Metadata> {
-  const params = await props.params;
+  const [params, searchParams] = await Promise.all([props.params, props.searchParams]);
   const lang = getSafeLanguage(params?.lang);
 
   return getStandardMetadata({
     pageKey: 'news',
-    pathname: 'news',
+    pathname: getListingCanonicalPath('news', searchParams),
     lang,
   });
 }
@@ -50,7 +50,17 @@ import { withTimeout } from '@/lib/api-utils'
 import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry'
 
 /* ---------- News Feed Component ---------- */
-async function NewsFeed({ lang, currentPage, limit, searchQuery, categoryId, matchedCategory, dict }: any) {
+async function NewsFeed({ lang, currentPage, limit, searchQuery, categorySlug, categories, dict }: {
+  lang: string
+  currentPage: number
+  limit: number
+  searchQuery?: string
+  categorySlug?: string
+  categories: ReturnType<typeof getCategories>
+  dict: Awaited<ReturnType<typeof getDictionary>>
+}) {
+  const matchedCategory = categorySlug ? (await categories).find(cat => cat.slug === categorySlug) : undefined
+  const categoryId = matchedCategory?.id
   const newsData = await withTimeout(
     cmsService.getLatestNews({ lang, page: currentPage, limit, search: searchQuery, categoryId }).catch(() => null),
     2500,
@@ -89,7 +99,7 @@ async function NewsFeed({ lang, currentPage, limit, searchQuery, categoryId, mat
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5 mt-2">
         {articles.map((article: any, index: number) => (
           <div key={article.id} className="h-full flex flex-col">
-            <NewsCard priority={index < 6} article={article} lang={lang} />
+            <NewsCard priority={index === 0} article={article} lang={lang} />
           </div>
         ))}
       </div>
@@ -189,25 +199,13 @@ export default async function LatestNewsPage(props: {
   const searchParams = await props.searchParams;
   const lang = getSafeLanguage(params.lang)
 
-  const page = typeof searchParams.page === 'string' ? parseInt(searchParams.page, 10) : 1
-  const currentPage = !isNaN(page) && page > 0 ? page : 1
+  const currentPage = getListingPageNumber(searchParams.page)
   const limit = 12
   const searchQuery = typeof searchParams.search === 'string' ? searchParams.search : undefined
   const categorySlug = typeof searchParams.category === 'string' ? searchParams.category : undefined
   
-  const [dict, apiCategories] = await Promise.all([
-    getDictionary(lang).catch(() => ({} as any)),
-    getCategories(lang).catch(() => [])
-  ]);
-
-  const matchedCategory = categorySlug
-    ? apiCategories.find(cat => cat.slug === categorySlug)
-    : undefined
-  const categoryId = matchedCategory?.id
-
-  const categoryOptions = apiCategories
-    .filter(cat => cat.is_active !== false)
-    .map(cat => ({ slug: cat.slug, name: cat.name }))
+  const categories = getCategories(lang).catch(() => [])
+  const dict = await getDictionary(lang)
 
   const pageTitle = dict.header?.latest_news || "Latest News"
 
@@ -216,7 +214,9 @@ export default async function LatestNewsPage(props: {
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <PageHeader title={pageTitle} backText={dict.common?.back || "Back"} backHref={`/${lang}#news-section`} />
-          <ListingFilters categories={categoryOptions} />
+          <Suspense fallback={<div aria-hidden="true" className="h-12" />}>
+            <ListingCategoryFilters categories={categories} />
+          </Suspense>
           <Suspense
             key={`${lang}-${currentPage}-${categorySlug || ''}-${searchQuery || ''}`}
             fallback={<NewsFeedGridSkeleton />}
@@ -226,8 +226,8 @@ export default async function LatestNewsPage(props: {
               currentPage={currentPage}
               limit={limit}
               searchQuery={searchQuery}
-              categoryId={categoryId}
-              matchedCategory={matchedCategory}
+              categorySlug={categorySlug}
+              categories={categories}
               dict={dict}
             />
           </Suspense>

@@ -1,7 +1,7 @@
 import { PageHeader } from '@/components/ui/PageHeader'
 import EventCard from '@/components/events/EventCard'
 import { Pagination } from '@/components/ui/Pagination'
-import ListingFilters from '@/components/shared/ListingFilters'
+import ListingCategoryFilters from '@/components/shared/ListingCategoryFilters'
 import type { Metadata } from 'next'
 import type { EventsResponse } from '@/types/events'
 import { getCategories } from '@/lib/category'
@@ -16,17 +16,17 @@ export async function generateStaticParams() {
 
 export const revalidate = 60;
 
-import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
+import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(
-  props: { params: Promise<{ lang: string }> }
+  props: { params: Promise<{ lang: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }
 ): Promise<Metadata> {
-  const params = await props.params;
+  const [params, searchParams] = await Promise.all([props.params, props.searchParams]);
   const lang = getSafeLanguage(params?.lang);
 
   return getStandardMetadata({
     pageKey: 'events',
-    pathname: 'events',
+    pathname: getListingCanonicalPath('events', searchParams),
     lang,
   });
 }
@@ -51,7 +51,17 @@ import { withTimeout } from '@/lib/api-utils'
 import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry'
 
 /* ---------- Events Feed Component ---------- */
-async function EventsFeed({ lang, currentPage, limit, searchQuery, categoryId, matchedCategory, dict }: any) {
+async function EventsFeed({ lang, currentPage, limit, searchQuery, categorySlug, categories, dict }: {
+  lang: string
+  currentPage: number
+  limit: number
+  searchQuery?: string
+  categorySlug?: string
+  categories: ReturnType<typeof getCategories>
+  dict: Awaited<ReturnType<typeof getDictionary>>
+}) {
+  const matchedCategory = categorySlug ? (await categories).find(cat => cat.slug === categorySlug) : undefined
+  const categoryId = matchedCategory?.id
   const eventsData = await withTimeout(
     cmsService.getLatestEvents({ lang, page: currentPage, limit, search: searchQuery, categoryId }).catch(() => null),
     2500,
@@ -90,7 +100,7 @@ async function EventsFeed({ lang, currentPage, limit, searchQuery, categoryId, m
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5 mt-2">
         {eventsList.map((eventItem: any, index: number) => (
           <div key={eventItem.id} className="h-full flex flex-col">
-            <EventCard priority={index < 4} event={eventItem} lang={lang} />
+            <EventCard priority={index === 0} event={eventItem} lang={lang} />
           </div>
         ))}
       </div>
@@ -184,29 +194,13 @@ export default async function LatestEventsPage(props: {
   const searchParams = await props.searchParams;
   const lang = getSafeLanguage(params.lang)
 
-  const page = typeof searchParams.page === 'string' ? parseInt(searchParams.page, 10) : 1
-  const currentPage = !isNaN(page) && page > 0 ? page : 1
+  const currentPage = getListingPageNumber(searchParams.page)
   const limit = 12
   const searchQuery = typeof searchParams.search === 'string' ? searchParams.search : undefined
   const categorySlug = typeof searchParams.category === 'string' ? searchParams.category : undefined
   
-  const [dict, apiCategories] = await Promise.all([
-    getDictionary(lang).catch(() => ({} as any)),
-    getCategories(lang).catch(() => [])
-  ]);
-
-  // Resolve slug to ID server-side so ID never leaks to the client
-  const matchedCategory = categorySlug
-    ? apiCategories.find(cat => cat.slug === categorySlug)
-    : undefined
-  const categoryId = matchedCategory?.id
-
-  const categoryOptions = apiCategories
-    .filter(cat => cat.is_active !== false)
-    .map(cat => {
-      const translation = cat.translations?.find(t => t.lang_code === lang)
-      return { slug: cat.slug, name: translation ? translation.name : cat.name }
-    })
+  const categories = getCategories(lang).catch(() => [])
+  const dict = await getDictionary(lang)
 
   const pageTitle = dict.header?.latest_events || "Latest Events"
 
@@ -215,7 +209,9 @@ export default async function LatestEventsPage(props: {
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <PageHeader title={pageTitle} backText={dict.common?.back || "Back"} backHref={`/${lang}#events-section`} />
-          <ListingFilters categories={categoryOptions} />
+          <Suspense fallback={<div aria-hidden="true" className="h-12" />}>
+            <ListingCategoryFilters categories={categories} lang={lang} />
+          </Suspense>
           <Suspense
             key={`${lang}-${currentPage}-${categorySlug || ''}-${searchQuery || ''}`}
             fallback={<EventsFeedGridSkeleton />}
@@ -225,8 +221,8 @@ export default async function LatestEventsPage(props: {
               currentPage={currentPage}
               limit={limit}
               searchQuery={searchQuery}
-              categoryId={categoryId}
-              matchedCategory={matchedCategory}
+              categorySlug={categorySlug}
+              categories={categories}
               dict={dict}
             />
           </Suspense>

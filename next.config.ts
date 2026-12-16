@@ -76,11 +76,6 @@ const nextConfig: NextConfig = {
     '172.*.*.*:*',
   ],
   async headers() {
-    const indexableHostname = getIndexableHostname();
-    const indexableHostPattern = indexableHostname?.replace(/\./g, '\\.');
-    const knownHostPattern = indexableHostname === `www.${PRODUCTION_APEX_HOSTNAME}`
-      ? `(?:${indexableHostPattern}|${apexHostnamePattern})`
-      : indexableHostPattern;
     const noIndexHeaders = [{ key: 'X-Robots-Tag', value: NO_INDEX_HEADER }];
     const cspHeader = [
       "default-src 'self'",
@@ -195,13 +190,6 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: '/:path*',
-        ...(knownHostPattern && {
-          missing: [{ type: 'host' as const, value: knownHostPattern }],
-        }),
-        headers: noIndexHeaders,
-      },
-      {
         source: '/api/:path*',
         headers: noIndexHeaders,
       },
@@ -247,7 +235,7 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
       },
       {
-        source: '/fa-7.3.1.min.css',
+        source: '/:file(fa-7\\.3\\.1(?:-site-v1)?\\.min\\.css)',
         headers: [
           { key: 'Access-Control-Allow-Origin', value: '*' },
           { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
@@ -388,8 +376,8 @@ const nextConfig: NextConfig = {
     minimumCacheTTL: 31536000,
     formats: ['image/avif', 'image/webp'],
     qualities: [60, 65, 70, 75, 80, 85, 90, 95, 100],
-    deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 2560, 3840],
-    imageSizes: [32, 64, 96, 128, 256, 384],
+    deviceSizes: [384, 480, 640, 750, 828, 1080, 1200, 1920, 2048, 2560, 3840],
+    imageSizes: [32, 64, 96, 128, 256],
     remotePatterns: [
       {
         protocol: 'https',

@@ -35,7 +35,7 @@ interface ProductData {
   }
 }
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 
 export async function generateMetadata(
   props: { params: Promise<{ lang: string; slug: string; subSlug: string }> }
@@ -90,7 +90,6 @@ export async function generateMetadata(
       'AgriGuru Online',
       'B2B Agriculture'
     ],
-    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description,

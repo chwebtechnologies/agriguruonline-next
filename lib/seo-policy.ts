@@ -40,7 +40,7 @@ export function getSiteUrl(): string {
 }
 
 export function getIndexableHostname(): string | null {
-  const setting = process.env.NEXT_PUBLIC_ALLOW_INDEXING
+  const setting = process.env.NEXT_PUBLIC_ALLOW_INDEXING?.trim().toLowerCase() || undefined
   if (
     process.env.NODE_ENV !== 'production' ||
     (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production') ||

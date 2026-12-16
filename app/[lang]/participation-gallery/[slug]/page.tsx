@@ -15,7 +15,7 @@ import { getDictionary } from '@/app/[lang]/dictionaries'
 
 export const revalidate = 60;
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 
 export async function generateMetadata(
   props: {
@@ -95,7 +95,6 @@ export async function generateMetadata(
       'Agriculture Conferences',
       'Global Trade Summit',
     ],
-    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description,

@@ -9,8 +9,6 @@ import { AppMenu } from '@/components/layout/AppMenu'
 import { useCompactHeader } from './useCompactHeader'
 import { HeaderSearch } from '@/components/search/HeaderSearch'
 
-import { SearchProduct } from '@/types/search'
-
 interface HeaderGuestProps {
   dict?: {
     navigation: {
@@ -57,7 +55,6 @@ interface HeaderGuestProps {
   activeLang?: string
   categories?: Array<{ name: string; href: string }>
   loading?: boolean
-  initialSearchProducts?: SearchProduct[]
 }
 
 export function AgriGuruLogo({ size = 48, className }: { size?: number, className?: string }) {
@@ -86,7 +83,6 @@ export function HeaderGuestBase({
   categories: apiCategories = [],
   loading = false,
   pathname,
-  initialSearchProducts = [],
 }: HeaderGuestBaseProps) {
   const currentPath = usePathname() || pathname || ''
   const showHeader = !currentPath.includes('/smart-docs')
@@ -282,7 +278,6 @@ export function HeaderGuestBase({
                   lang={activeLang}
                   categories={categoriesList}
                   dict={dict.common}
-                  initialSearchProducts={initialSearchProducts}
                 />
               )}
             </div>

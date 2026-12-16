@@ -3,6 +3,7 @@
 import { useState, useEffect, useTransition } from 'react'
 import Link from '@/components/ui/FastLink'
 import { usePathname, useRouter } from 'next/navigation'
+import { shouldReduceBackgroundTraffic } from '@/lib/connection-preference'
 import { useTheme } from '@/components/providers/ThemeProvider'
 
 interface Announcement {
@@ -10,11 +11,6 @@ interface Announcement {
   title: string
   label?: string
   link?: string
-  translations?: Array<{
-    lang_code: string
-    title: string
-    label?: string
-  }>
 }
 
 interface AnnouncementBarClientProps {
@@ -165,10 +161,7 @@ export default function AnnouncementBarClient({ announcements, dict, activeLang 
             }}
           >
             {displayList.map((ann, idx) => {
-              // Extract localized translation if present
-              const trans = ann.translations?.find((t) => t.lang_code === activeLang)
-              const title = trans?.title || ann.title
-              const label = trans?.label || ann.label
+              const { title, label } = ann
               const isExternal = Boolean(ann.link && (ann.link.startsWith('http://') || ann.link.startsWith('https://')))
 
               return (
@@ -211,13 +204,7 @@ export default function AnnouncementBarClient({ announcements, dict, activeLang 
               onClick={() => setIsLangOpen(!isLangOpen)}
               className="flex items-center gap-2 text-white hover:text-emerald-300 transition-colors focus:outline-none cursor-pointer select-none py-1"
               aria-label="Select Language"
-              onMouseEnter={() => {
-                languages.forEach((l) => {
-                  if (l.code !== activeLang) {
-                    router.prefetch(getLangUrl(l.code))
-                  }
-                })
-              }}
+
             >
               <span className="text-[15.5px] leading-none">{activeLanguage.flag}</span>
               <span>{activeLanguage.name}</span>
@@ -241,7 +228,9 @@ export default function AnnouncementBarClient({ announcements, dict, activeLang 
                       key={l.code}
                       href={getLangUrl(l.code)}
                       scroll={false}
-                      onMouseEnter={() => router.prefetch(getLangUrl(l.code))}
+                      onMouseEnter={() => {
+                        if (l.code !== activeLang && !shouldReduceBackgroundTraffic()) router.prefetch(getLangUrl(l.code))
+                      }}
                       onClick={(e) => {
                         setIsLangOpen(false);
                         handleLanguageSelect(e, l.code);

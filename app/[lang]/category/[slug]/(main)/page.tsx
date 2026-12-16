@@ -37,7 +37,7 @@ interface CategoryData {
   }
 }
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 
 export async function generateMetadata(
   props: { params: Promise<{ lang: string; slug: string }> }
@@ -87,7 +87,6 @@ export async function generateMetadata(
       'AgriGuru Online',
       'B2B Agriculture'
     ],
-    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description,
@@ -221,7 +220,7 @@ async function CategoryContent({ lang, slug }: { lang: string; slug: string }) {
                     title={subCatName}
                     fill
                     sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                    priority={index < 6}
+                    priority={index === 0}
                     className="object-cover"
                   />
                 </Link>

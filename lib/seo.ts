@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { resolveImageUrl } from './image-utils'
-import { getIndexableHostname, getSiteUrl, SUPPORTED_LANGUAGES } from './seo-policy'
+import { getSiteUrl, SUPPORTED_LANGUAGES } from './seo-policy'
 
 export { getSiteUrl, SUPPORTED_LANGUAGES } from './seo-policy'
 
@@ -22,29 +22,6 @@ export function getSafeLanguage(lang?: string): SupportedLanguage {
     return lang
   }
   return DEFAULT_LANGUAGE
-}
-
-export function getRobotsMetadata(noIndex = false): NonNullable<Metadata['robots']> {
-  if (noIndex || !getIndexableHostname()) {
-    return {
-      index: false,
-      follow: false,
-      nocache: true,
-      googleBot: { index: false, follow: false, noimageindex: true },
-    }
-  }
-
-  return {
-    index: true,
-    follow: true,
-    googleBot: {
-      index: true,
-      follow: true,
-      'max-video-preview': -1,
-      'max-image-preview': 'large',
-      'max-snippet': -1,
-    },
-  }
 }
 
 /**
@@ -80,6 +57,16 @@ export function getAlternates(pathname: string = '', currentLang: string = DEFAU
       'x-default': `${siteUrl}/en${suffix}`,
     },
   }
+}
+
+export function getListingPageNumber(value: string | string[] | undefined): number {
+  const page = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : 1
+  return Number.isSafeInteger(page) && page > 0 ? page : 1
+}
+
+export function getListingCanonicalPath(pathname: string, params: Record<string, string | string[] | undefined>): string {
+  const page = getListingPageNumber(params.page)
+  return page > 1 && !params.search && !params.category ? `${pathname}?page=${page}` : pathname
 }
 
 export interface LocalizedSeoContent {
@@ -1101,7 +1088,12 @@ export function getStandardMetadata({
     title,
     description,
     keywords,
-    robots: getRobotsMetadata(noIndex),
+    robots: noIndex ? {
+      index: false,
+      follow: false,
+      nocache: true,
+      googleBot: { index: false, follow: false, noimageindex: true },
+    } : undefined,
     openGraph: {
       title: fullTitle,
       description,

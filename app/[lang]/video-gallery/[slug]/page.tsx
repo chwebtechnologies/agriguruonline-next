@@ -7,7 +7,7 @@ import { cmsService } from '@/lib/api/cms.service'
 import { Suspense } from 'react'
 import { getDictionary } from '../../dictionaries'
 import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
-import YouTubeEmbedPlayer from '@/components/ui/YouTubeEmbedPlayer'
+import YouTubeFacade from '@/components/ui/YouTubeFacade'
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard'
 import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient'
 import Link from '@/components/ui/FastLink'
@@ -91,9 +91,9 @@ export async function generateMetadata(
 }
 
 async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }) {
-  const [video, moreVideosRes, dict] = await Promise.all([
+  const moreVideos = withTimeout(cmsService.getMediaVideos({ lang, page: 1, limit: 5 }).catch(() => null), 2500, null)
+  const [video, dict] = await Promise.all([
     withTimeout(cmsService.getMediaVideoDetail(slug).catch(() => null), 3000, null),
-    withTimeout(cmsService.getMediaVideos({ lang, page: 1, limit: 5 }).catch(() => null), 2500, null),
     getDictionary(lang).catch(() => ({} as any))
   ]);
 
@@ -108,28 +108,6 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
   const isYoutube = !!ytId;
   const isShort = isYoutube && checkIsShort(`${rawVideoUrl} ${video.video_type || ''}`, video.video_type);
   const shareUrl = `/${lang}/video-gallery/${video.slug}`;
-  const otherVideos = (moreVideosRes?.data?.media_videos || []).filter((v) => v.slug !== slug).slice(0, 4);
-
-  const slides = otherVideos.map((item) => {
-    const rawThumb = item.image || item.video_thumbnail || item.thumbnail;
-    const vUrl = item.url || item.video_url || '';
-    const itemYtId = getYoutubeId(vUrl);
-    const itemImg = rawThumb
-      ? (rawThumb.startsWith('http') ? rawThumb : `${defaultBaseUrl}${rawThumb.replace(/^\/+/, '')}`)
-      : (itemYtId ? `https://img.youtube.com/vi/${itemYtId}/hqdefault.jpg` : '/logo.webp');
-
-    return {
-      type: 'custom-video',
-      video: item,
-      slug: item.slug,
-      ytId: itemYtId,
-      videoId: itemYtId,
-      videoUrl: vUrl,
-      title: item.title,
-      src: itemImg,
-    };
-  });
-
   const uploadIso = video.created_at
     ? (!isNaN(new Date(video.created_at).getTime()) ? new Date(video.created_at).toISOString() : new Date().toISOString())
     : new Date().toISOString();
@@ -150,14 +128,14 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
         {/* Video Player Display */}
         <div className={`w-full overflow-hidden rounded-2xl bg-black border border-border shadow-lg ${isShort ? 'max-w-sm aspect-[9/16]' : 'max-w-4xl aspect-video'}`}>
           {isYoutube ? (
-            <YouTubeEmbedPlayer ytId={ytId} title={video.title} isShort={isShort} />
+            <YouTubeFacade videoId={ytId} title={video.title} poster={thumbUrl} inline className="h-full w-full !aspect-auto !rounded-none !border-0" />
           ) : (
             <video
               className="w-full h-full object-contain"
               src={rawVideoUrl}
               controls
-              autoPlay
-              muted
+              preload="none"
+              poster={video.image ? thumbUrl : undefined}
               playsInline
             />
           )}
@@ -181,37 +159,9 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
           )}
         </div>
 
-        {/* More Videos Section */}
-        {otherVideos.length > 0 && (
-          <div className="w-full max-w-7xl mt-10">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg sm:text-xl font-bold text-foreground">
-                {dict?.common?.more_videos || "More Videos"}
-              </h2>
-              <Link
-                href={`/${lang}/video-gallery`}
-                className="text-xs sm:text-sm font-semibold text-primary hover:underline"
-              >
-                {dict?.common?.view_all || "View All"}
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-              {otherVideos.map((item, idx) => (
-                <div key={item.slug || idx} className="h-full flex flex-col">
-                  <VideoGalleryCard 
-                    video={item} 
-                    index={idx} 
-                    lang={lang} 
-                    dict={dict} 
-                  />
-                </div>
-              ))}
-            </div>
-
-            <VideoLightboxClient slides={slides} />
-          </div>
-        )}
+        <Suspense fallback={null}>
+          <MoreVideos moreVideos={moreVideos} slug={slug} lang={lang} dict={dict} imageBaseUrl={defaultBaseUrl} />
+        </Suspense>
       </div>
 
       <script
@@ -256,6 +206,70 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
       />
     </>
   );
+}
+
+async function MoreVideos({ moreVideos, slug, lang, dict, imageBaseUrl }: {
+  moreVideos: ReturnType<typeof cmsService.getMediaVideos>
+  slug: string
+  lang: string
+  dict: Partial<Awaited<ReturnType<typeof getDictionary>>>
+  imageBaseUrl: string
+}) {
+  const moreVideosRes = await moreVideos
+  const otherVideos = (moreVideosRes?.data?.media_videos || []).filter((v) => v.slug !== slug).slice(0, 4);
+
+  const slides = otherVideos.map((item) => {
+    const rawThumb = item.image || item.video_thumbnail || item.thumbnail;
+    const vUrl = item.url || item.video_url || '';
+    const itemYtId = getYoutubeId(vUrl);
+    const itemImg = rawThumb
+      ? (rawThumb.startsWith('http') ? rawThumb : `${imageBaseUrl}${rawThumb.replace(/^\/+/, '')}`)
+      : (itemYtId ? `https://img.youtube.com/vi/${itemYtId}/hqdefault.jpg` : '/logo.webp');
+
+    return {
+      type: 'custom-video',
+      video: item,
+      slug: item.slug,
+      ytId: itemYtId,
+      videoId: itemYtId,
+      videoUrl: vUrl,
+      title: item.title,
+      src: itemImg,
+    };
+  });
+
+  if (otherVideos.length === 0) return null
+
+  return (
+    <div className="w-full max-w-7xl mt-10">
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-lg sm:text-xl font-bold text-foreground">
+          More Videos
+        </h2>
+        <Link
+          href={`/${lang}/video-gallery`}
+          className="text-xs sm:text-sm font-semibold text-primary hover:underline"
+        >
+          {dict.home?.view_all_videos || "View All"}
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+        {otherVideos.map((item, idx) => (
+          <div key={item.slug || idx} className="h-full flex flex-col">
+            <VideoGalleryCard
+              video={item}
+              index={idx}
+              lang={lang}
+              dict={dict}
+            />
+          </div>
+        ))}
+      </div>
+
+      <VideoLightboxClient slides={slides} />
+    </div>
+  )
 }
 
 function VideoDetailSkeleton() {

@@ -25,8 +25,6 @@ import { ChartBottomSheetContainer, ChartBottomSheetItem } from '@/components/ui
 import BecomeMemberModal from '@/components/membership/BecomeMemberModal'
 import { isJwtExpired } from '@/lib/jwt-utils'
 
-import { SearchProduct } from '@/types/search'
-
 interface HeaderAuthProps {
   token: string
   dict: {
@@ -88,10 +86,9 @@ interface HeaderAuthProps {
   alerts?: any[]
   notifications?: any[]
   aiPredicts?: any[]
-  initialSearchProducts?: SearchProduct[]
 }
 
-export function HeaderAuth({ token, dict, activeLang, categories: apiCategories, profile: initialProfile, alerts: initialAlerts = [], notifications: initialNotifications = [], aiPredicts: initialAiPredicts = [], initialSearchProducts = [] }: HeaderAuthProps) {
+export function HeaderAuth({ token, dict, activeLang, categories: apiCategories, profile: initialProfile, alerts: initialAlerts = [], notifications: initialNotifications = [], aiPredicts: initialAiPredicts = [] }: HeaderAuthProps) {
   const currentPath = usePathname()
   const isGuestPage = currentPath ? (currentPath.includes('/login') || currentPath.includes('/register')) : false
 
@@ -625,7 +622,7 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
   }
 
   if (isGuestPage) {
-    return <HeaderGuest dict={dict} activeLang={activeLang} categories={apiCategories} initialSearchProducts={initialSearchProducts} />
+    return <HeaderGuest dict={dict} activeLang={activeLang} categories={apiCategories} />
   }
 
   return (
@@ -677,7 +674,6 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                 lang={activeLang}
                 categories={categoriesList}
                 dict={dict.common}
-                initialSearchProducts={initialSearchProducts}
                 userType={getNormalizedUserType(profile?.user_type)}
               />
             </div>

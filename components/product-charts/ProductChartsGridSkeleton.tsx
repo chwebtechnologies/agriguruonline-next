@@ -104,11 +104,11 @@ export function ProductChartsRowsSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
-export function ProductChartsGridSkeleton() {
+export function ProductChartsGridSkeleton({ home = false }: { home?: boolean } = {}) {
   return (
     <div className="w-full overflow-visible">
       {/* Top Marketed Products Ticker Skeleton */}
-      <div className="w-full bg-card rounded-md border border-border mb-4 h-10 flex items-center shadow-xs px-4 animate-pulse">
+      <div className={`w-full bg-card rounded-md border border-border h-10 flex items-center shadow-xs px-4 animate-pulse ${home ? 'mb-1.5 sm:mb-4' : 'mb-4'}`}>
         <div className="h-4 w-64 bg-muted rounded" />
       </div>
 
@@ -129,7 +129,9 @@ export function ProductChartsGridSkeleton() {
       </div>
 
       {/* Rows Skeleton */}
-      <ProductChartsRowsSkeleton count={5} />
+      <div className={home ? 'lg:min-h-[220px]' : undefined}>
+        <ProductChartsRowsSkeleton count={home ? 1 : 5} />
+      </div>
     </div>
   );
 }

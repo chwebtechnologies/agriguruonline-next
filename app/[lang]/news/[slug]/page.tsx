@@ -8,7 +8,6 @@ import DOMPurify from 'isomorphic-dompurify'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
 import { getAssetsUrl } from '@/lib/api-utils'
-import Image from 'next/image'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import type { NewsArticle, NewsResponse } from '@/types/news'
 import ArticleAudioPlayer from '@/components/news/ArticleAudioPlayer'
@@ -47,7 +46,7 @@ interface NewsDetail {
 
 import { cmsService } from '@/lib/api/cms.service'
 
-import { getAlternates, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd } from '@/lib/seo'
 import { withTimeout } from '@/lib/api-utils'
 
 function toIsoDate(dateStr?: string): string {
@@ -130,7 +129,6 @@ export async function generateMetadata(
     authors: [{ name: authorName, url: authorUrl }],
     creator: 'AgriGuru Online',
     publisher: 'AgriGuru Online',
-    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description: cleanDescription,
@@ -330,6 +328,52 @@ async function RelatedNews({ lang, slug, categoryId, imageBaseUrl }: {
   )
 }
 
+function resolveAuthorImage(src: string | undefined, imageBaseUrl: string) {
+  if (!src) return null
+  return src.startsWith('http') ? src : `${imageBaseUrl}${src.replace(/^\/+/, '')}`
+}
+
+async function ArticleAuthor({ author, candidateAuthorSlug, fallbackName, isDeepakPareek, imageBaseUrl, lang }: {
+  author: { short_description?: string; image?: string; thumbnail?: string } | undefined
+  candidateAuthorSlug: string | null
+  fallbackName: string
+  isDeepakPareek: boolean
+  imageBaseUrl: string
+  lang: string
+}) {
+  const authorDetail = candidateAuthorSlug
+    ? await withTimeout(cmsService.getAuthorDetail(candidateAuthorSlug).catch(() => null), 2000, null)
+    : null
+  const authorName = decodeHtmlEntities(authorDetail?.name) || fallbackName
+  if (!authorName) return null
+
+  const rawAuthorBio = authorDetail?.short_description || authorDetail?.long_description || author?.short_description || ''
+  const authorBio = decodeHtmlEntities(rawAuthorBio.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() || (
+    isDeepakPareek
+      ? 'Agriculture Economist & Technology Strategist with extensive expertise in global agri-commodities, trade policy, and agricultural market intelligence.'
+      : authorName
+        ? `${authorName} is an agriculture market contributor and commodity analyst writing insights, price trends, and trade intelligence on AgriGuru Online.`
+        : ''
+  )
+
+  const authorImage = resolveAuthorImage(
+    authorDetail?.image || authorDetail?.thumbnail || author?.image || author?.thumbnail,
+    imageBaseUrl
+  )
+
+  return (
+    <div className="grid-area-author w-full max-w-full min-w-0 mt-6 md:mt-0">
+      <NewsAuthorCard
+        name={authorName}
+        bio={authorBio}
+        slug={authorDetail?.slug || candidateAuthorSlug}
+        image={authorImage}
+        lang={lang}
+      />
+    </div>
+  )
+}
+
 async function NewsDetailContent({ lang, slug }: { lang: string, slug: string }) {
   const [article, dict] = await Promise.all([
     cmsService.getNewsDetail(slug, lang),
@@ -349,7 +393,8 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
 
   const assetsUrl = getAssetsUrl()
   const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`
-  const imageUrl = article.image.startsWith('http') ? article.image : `${imageBaseUrl}${article.image}`
+  const sourceImage = article.image || article.thumbnail
+  const imageUrl = sourceImage?.startsWith('http') ? sourceImage : sourceImage ? `${imageBaseUrl}${sourceImage.replace(/^\/+/, '')}` : '/logo.webp'
   
   const rawDate = article.posting_date || article.created_at
   const postDateObj = rawDate ? new Date(rawDate) : null
@@ -413,29 +458,9 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
   const isDeepakPareek = /deepak\s+pareek/i.test(sourceName) || /deepak\s+pareek/i.test(title) || /deepak\s+pareek/i.test(plainText.substring(0, 500)) || Boolean(article.author?.slug?.includes('deepak'))
   const candidateAuthorSlug = article.author?.slug || (isDeepakPareek ? 'mr-deepak-pareek' : (article.author?.name ? article.author.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : null))
 
-  const authorDetail = candidateAuthorSlug
-    ? await withTimeout(cmsService.getAuthorDetail(candidateAuthorSlug).catch(() => null), 2000, null)
-    : null
-
-  const rawAuthorName = authorDetail?.name || article.author?.name || (isDeepakPareek ? 'Mr. Deepak Pareek' : null)
-  const authorName = decodeHtmlEntities(rawAuthorName)
-  const authorSlug = authorDetail?.slug || candidateAuthorSlug
-
-  const rawAuthorBio = authorDetail?.short_description || authorDetail?.long_description || article.author?.short_description || ''
-  const authorBio = decodeHtmlEntities(rawAuthorBio.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() || (
-    isDeepakPareek
-      ? 'Agriculture Economist & Technology Strategist with extensive expertise in global agri-commodities, trade policy, and agricultural market intelligence.'
-      : authorName
-        ? `${authorName} is an agriculture market contributor and commodity analyst writing insights, price trends, and trade intelligence on AgriGuru Online.`
-        : ''
-  )
-
-  const rawAuthorImage = authorDetail?.image || authorDetail?.thumbnail || article.author?.image || article.author?.thumbnail || ''
-  const authorImage = rawAuthorImage
-    ? rawAuthorImage.startsWith('http')
-      ? rawAuthorImage
-      : `${imageBaseUrl}${rawAuthorImage}`
-    : null
+  const authorName = decodeHtmlEntities(article.author?.name || (isDeepakPareek ? 'Mr. Deepak Pareek' : null))
+  const authorSlug = candidateAuthorSlug
+  const authorImage = resolveAuthorImage(article.author?.image || article.author?.thumbnail, imageBaseUrl)
 
   return (
     <>
@@ -456,9 +481,9 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
                       alt={title}
                       title={title}
                       fill
-                      priority={true}
-                      unoptimized={true}
-                      sizes="(max-width: 768px) 100vw, 50vw"
+                      priority
+                      optimizeEditorialMedia
+                      sizes="(min-width: 1280px) 600px, (min-width: 768px) 50vw, 100vw"
                       className="object-cover"
                     />
                     {categoryName && (
@@ -511,16 +536,17 @@ async function NewsDetailContent({ lang, slug }: { lang: string, slug: string })
               </div>
 
               {/* AUTHOR CARD (Responsive: under content, above other news; Desktop: between image and other news) */}
-              {authorName && (
-                <div className="grid-area-author w-full max-w-full min-w-0 mt-6 md:mt-0">
-                  <NewsAuthorCard
-                    name={authorName}
-                    bio={authorBio}
-                    slug={authorSlug}
-                    image={authorImage}
+              {(authorName || authorSlug) && (
+                <Suspense fallback={null}>
+                  <ArticleAuthor
+                    author={article.author}
+                    candidateAuthorSlug={authorSlug}
+                    fallbackName={authorName}
+                    isDeepakPareek={isDeepakPareek}
+                    imageBaseUrl={imageBaseUrl}
                     lang={lang}
                   />
-                </div>
+                </Suspense>
               )}
 
               {/* ARTICLE CONTENT (Mobile: Middle, Desktop: Right Column, matches layout) */}

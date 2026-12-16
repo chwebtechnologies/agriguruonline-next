@@ -38,9 +38,10 @@ export default function MarketUpdateCard({ update, lang, dict = {}, priority = f
           title={title}
           fill
           priority={priority}
+          optimizeEditorialMedia
           className="object-contain"
           style={{ objectFit: 'contain' }}
-          sizes="(max-width: 640px) 92vw, (max-width: 1024px) 33vw, 25vw"
+          sizes="(min-width: 1280px) 300px, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 92vw"
         />
       </div>
       

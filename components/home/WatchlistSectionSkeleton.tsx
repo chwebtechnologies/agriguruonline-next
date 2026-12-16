@@ -26,7 +26,7 @@ export default function WatchlistSectionSkeleton({ dict }: WatchlistSectionSkele
 
       {/* Tab Content Skeleton */}
       <div className="w-full flex flex-col">
-        <ProductChartsGridSkeleton />
+        <ProductChartsGridSkeleton home />
       </div>
     </div>
   );

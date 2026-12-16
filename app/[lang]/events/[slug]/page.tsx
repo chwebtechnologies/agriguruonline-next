@@ -6,7 +6,6 @@ import DOMPurify from 'isomorphic-dompurify'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
 import { getAssetsUrl } from '@/lib/api-utils'
-import Image from 'next/image'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import ArticleAudioPlayer from '@/components/news/ArticleAudioPlayer'
 import { Suspense } from 'react'
@@ -16,7 +15,7 @@ import { cmsService } from '@/lib/api/cms.service'
 
 export const revalidate = 60;
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, getRobotsMetadata } from '@/lib/seo'
+import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 import { withTimeout } from '@/lib/api-utils'
 
 export async function generateMetadata(
@@ -91,7 +90,6 @@ export async function generateMetadata(
     authors: [{ name: event.source || 'AgriGuru Online', url: event.source_url || alternates.canonical }],
     creator: 'AgriGuru Online',
     publisher: 'AgriGuru Online',
-    robots: getRobotsMetadata(),
     openGraph: {
       title: fullTitle,
       description: cleanDescription,
@@ -351,15 +349,14 @@ async function EventDetailContent({ lang, slug }: { lang: string, slug: string }
               <div className="grid-area-image w-full max-w-full min-w-0 space-y-4">
                 <div className="bg-card rounded-t-2xl rounded-b-none md:rounded-2xl border border-border border-b-0 md:border-b p-2 sm:p-2.5 shadow-xs overflow-hidden">
                   <div className="relative w-full aspect-[3/2] rounded-t-xl rounded-b-none overflow-hidden bg-muted/40">
-                    <Image
+                    <ImageWithSkeleton
                       src={imageUrl}
                       alt={title}
                       title={title}
                       fill
-                      priority={true}
-                      loading="eager"
-                      fetchPriority="high"
-                      sizes="(max-width: 768px) 100vw, 50vw"
+                      priority
+                      optimizeEditorialMedia
+                      sizes="(min-width: 1280px) 600px, (min-width: 768px) 50vw, 100vw"
                       className="object-cover"
                     />
 

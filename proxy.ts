@@ -231,7 +231,6 @@ export async function proxy(request: NextRequest) {
   if (pathnameHasLocale) return applyNewCookies(NextResponse.next({ request: { headers: request.headers } }));
 
   if (pathname === '/') {
-    // Let the configured relative rewrite retain the original host for robots headers.
     request.headers.set('x-homepage-locale', locale);
     const localizedResponse = NextResponse.next({ request: { headers: request.headers } });
     localizedResponse.headers.append('Vary', 'Accept-Language');

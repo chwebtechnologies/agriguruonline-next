@@ -127,11 +127,13 @@ async function AboutPageContent({ lang }: { lang: string }) {
           <div className="w-full flex items-center justify-center">
             <div className="relative w-full overflow-hidden rounded-2xl border border-border/40 bg-muted/20 shadow-sm transition-all duration-300 hover:shadow-md">
               <Image
-                src="/media/aboutUs1.svg"
+                src="/media/aboutUs1-v1.webp"
                 alt={aboutDict.hero_title || 'About AgriGuru Online'}
                 width={667}
                 height={388}
-                priority
+                sizes="(min-width: 1280px) 600px, (min-width: 1024px) 50vw, 100vw"
+                quality={65}
+                preload
                 className="w-full h-auto object-cover object-center"
               />
             </div>
@@ -180,7 +182,8 @@ async function AboutPageContent({ lang }: { lang: string }) {
             {/* Image */}
             <div className="relative mb-5 flex h-48 w-full items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-muted/30 p-4 transition-colors group-hover:bg-muted/50">
               <Image
-                src="/media/product-prices.svg"
+                src="/media/product-prices-v1.webp"
+                unoptimized
                 alt={
                   aboutDict.problem1_title ||
                   '1. Unclear, Origin-Specific Product Prices (FOB/CNF/CIF)'
@@ -214,7 +217,8 @@ async function AboutPageContent({ lang }: { lang: string }) {
             {/* Image */}
             <div className="relative mb-5 flex h-48 w-full items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-muted/30 p-4 transition-colors group-hover:bg-muted/50">
               <Image
-                src="/media/freight-rates.svg"
+                src="/media/freight-rates-v1.webp"
+                unoptimized
                 alt={
                   aboutDict.problem2_title ||
                   '2. Disconnected Ocean Freight Discovery'
@@ -248,7 +252,8 @@ async function AboutPageContent({ lang }: { lang: string }) {
             {/* Image */}
             <div className="relative mb-5 flex h-48 w-full items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-muted/30 p-4 transition-colors group-hover:bg-muted/50">
               <Image
-                src="/media/smart-docs.svg"
+                src="/media/smart-docs-v1.webp"
+                unoptimized
                 alt={
                   aboutDict.problem3_title ||
                   '3. Costly, Paper-Heavy Documentation'
@@ -316,10 +321,11 @@ async function AboutPageContent({ lang }: { lang: string }) {
           <div className="w-full flex items-center justify-center">
             <div className="relative w-full overflow-hidden rounded-2xl border border-border/80 bg-card dark:bg-card/90 shadow-sm transition-all duration-300 hover:shadow-md flex items-center justify-center p-4 sm:p-8">
               <Image
-                src="/media/product-prices.svg"
+                src="/media/product-prices-v1.webp"
+                unoptimized
                 alt={aboutDict.solution1_title || 'Live, Origin-specific Product Prices'}
-                width={626}
-                height={395}
+                width={660}
+                height={302}
                 className="w-full max-h-[380px] h-auto object-contain"
               />
             </div>
@@ -332,10 +338,11 @@ async function AboutPageContent({ lang }: { lang: string }) {
           <div className="w-full flex items-center justify-center order-2 lg:order-1">
             <div className="relative w-full overflow-hidden rounded-2xl border border-border/80 bg-card dark:bg-card/90 shadow-sm transition-all duration-300 hover:shadow-md flex items-center justify-center p-4 sm:p-8">
               <Image
-                src="/media/freight-rates.svg"
+                src="/media/freight-rates-v1.webp"
+                unoptimized
                 alt={aboutDict.solution2_title || 'Real-Time Ocean Freight Rate Integration'}
-                width={626}
-                height={395}
+                width={542}
+                height={364}
                 className="w-full max-h-[380px] h-auto object-contain"
               />
             </div>
@@ -495,10 +502,11 @@ async function AboutPageContent({ lang }: { lang: string }) {
           <div className="w-full flex items-center justify-center">
             <div className="relative w-full overflow-hidden rounded-2xl border border-border/80 bg-card dark:bg-card/90 shadow-sm transition-all duration-300 hover:shadow-md flex items-center justify-center p-4 sm:p-8">
               <Image
-                src="/media/smart-docs.svg"
+                src="/media/smart-docs-v1.webp"
+                unoptimized
                 alt={aboutDict.solution3_title || 'Smart Pre-to-Post Trade Documentation'}
-                width={626}
-                height={395}
+                width={404}
+                height={322}
                 className="w-full max-h-[380px] h-auto object-contain"
               />
             </div>
