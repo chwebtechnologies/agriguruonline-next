@@ -8,11 +8,20 @@ import { Suspense } from 'react'
 import { getDictionary } from '../../dictionaries'
 import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 import YouTubeFacade from '@/components/ui/YouTubeFacade'
+import YouTubeEmbedPlayer from '@/components/ui/YouTubeEmbedPlayer'
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard'
 import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient'
 import Link from '@/components/ui/FastLink'
 
 export const revalidate = 60;
+
+const AUTOPLAY_VIDEO_SLUG = 'can-india-sell-more-spices-rice-and-seafood-to-americawhile-keeping-american-milk-and-grains-out';
+
+function getAutoplayThumbnail(slug: string, videoId: string | null) {
+  return slug === AUTOPLAY_VIDEO_SLUG && videoId
+    ? `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`
+    : null;
+}
 
 function getYoutubeId(url: string): string | null {
   if (!url) return null;
@@ -50,10 +59,13 @@ export async function generateMetadata(
 
   const rawVideoUrl = video?.url || video?.video_url || ''
   const ytId = getYoutubeId(rawVideoUrl)
-  const rawThumb = video?.video_thumbnail || video?.image || (video as any)?.thumbnail
+  const autoplayThumbnail = getAutoplayThumbnail(slug, ytId)
+  const rawThumb = video?.video_thumbnail || video?.image || video?.thumbnail
 
   let imageUrl = `${siteUrl}/social-preview/video-gallery.png`
-  if (rawThumb) {
+  if (autoplayThumbnail) {
+    imageUrl = autoplayThumbnail
+  } else if (rawThumb) {
     imageUrl = rawThumb.startsWith('http') ? rawThumb : `${defaultBaseUrl}${rawThumb.replace(/^\/+/, '')}`
   } else if (ytId) {
     imageUrl = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`
@@ -70,8 +82,8 @@ export async function generateMetadata(
       images: [
         {
           url: imageUrl,
-          width: 1200,
-          height: 630,
+          width: autoplayThumbnail ? 1280 : 1200,
+          height: autoplayThumbnail ? 720 : 630,
           alt: title,
         },
       ],
@@ -112,9 +124,10 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
     ? (!isNaN(new Date(video.created_at).getTime()) ? new Date(video.created_at).toISOString() : new Date().toISOString())
     : new Date().toISOString();
 
-  const thumbUrl = video.image
+  const autoplayThumbnail = getAutoplayThumbnail(slug, ytId);
+  const thumbUrl = autoplayThumbnail || (video.image
     ? (video.image.startsWith('http') ? video.image : `${defaultBaseUrl}${video.image.replace(/^\/+/, '')}`)
-    : (ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : `${siteUrl}/logo.png`);
+    : (ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : `${siteUrl}/logo.png`));
 
   return (
     <>
@@ -127,7 +140,9 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
       <div className="mt-4 flex flex-col items-center">
         {/* Video Player Display */}
         <div className={`w-full overflow-hidden rounded-2xl bg-black border border-border shadow-lg ${isShort ? 'max-w-sm aspect-[9/16]' : 'max-w-4xl aspect-video'}`}>
-          {isYoutube ? (
+          {ytId && autoplayThumbnail ? (
+            <YouTubeEmbedPlayer videoId={ytId} title={video.title} mutedAutoplay />
+          ) : isYoutube ? (
             <YouTubeFacade videoId={ytId} title={video.title} poster={thumbUrl} inline className="h-full w-full !aspect-auto !rounded-none !border-0" />
           ) : (
             <video

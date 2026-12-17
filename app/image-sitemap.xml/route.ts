@@ -1,3 +1,4 @@
+import { getMarketReportCatalog, getMarketReportPath, getReportPresentation } from '@/lib/market-reports'
 import { getSiteUrl } from '@/lib/seo'
 import { cmsService } from '@/lib/api/cms.service'
 import { tradingService } from '@/lib/api/trading.service'
@@ -16,9 +17,10 @@ export async function GET() {
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">`
 
   try {
-    const [marketUpdates, products] = await Promise.all([
+    const [marketUpdates, products, reports] = await Promise.all([
       withTimeout(cmsService.getAllMarketUpdatesStaticParams(1000).catch(() => []), 6000, []),
       withTimeout(tradingService.getAllProducts('en').catch(() => []), 6000, []),
+      withTimeout(getMarketReportCatalog('en'), 6000, null),
     ])
 
     const getImageUrl = (imagePath?: string) => {
@@ -68,6 +70,17 @@ export async function GET() {
     </image:image>
   </url>`
       })
+    }
+    for (const { report, slug } of reports?.byId.values() ?? []) {
+      const { cover } = getReportPresentation(report, 'en')
+      if (!cover.startsWith('https://') && !cover.startsWith('http://')) continue
+      xml += `
+  <url>
+    <loc>${escapeXml(siteUrl + getMarketReportPath('en', slug))}</loc>
+    <image:image>
+      <image:loc>${escapeXml(cover)}</image:loc>
+    </image:image>
+  </url>`
     }
   } catch (error) {
     console.error('Error generating image sitemap:', error)

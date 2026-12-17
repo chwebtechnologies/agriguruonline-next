@@ -12,6 +12,7 @@ interface PdfPagesProps {
   onReady: () => void;
   onError: () => void;
   scrollContainerRef?: RefObject<HTMLDivElement | null>;
+  lazy?: boolean;
 }
 
 interface PdfPageProps {
@@ -21,25 +22,26 @@ interface PdfPageProps {
   onReady?: () => void;
   onError: () => void;
   scrollContainerRef?: RefObject<HTMLDivElement | null>;
+  lazy?: boolean;
 }
 
-function PdfPage({ pdf, pageNumber, width, onReady, onError, scrollContainerRef }: PdfPageProps) {
+function PdfPage({ pdf, pageNumber, width, onReady, onError, scrollContainerRef, lazy }: PdfPageProps) {
   const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [nearViewport, setNearViewport] = useState(false);
   const [aspectRatio, setAspectRatio] = useState('210 / 297');
-  const shouldRender = !scrollContainerRef || nearViewport;
+  const shouldRender = (!scrollContainerRef && !lazy) || nearViewport;
 
   useEffect(() => {
     const page = pageRef.current;
-    if (!scrollContainerRef || !page) return;
+    if ((!scrollContainerRef && !lazy) || !page) return;
 
     const observer = new IntersectionObserver(([entry]) => {
       setNearViewport(entry.isIntersecting);
-    }, { root: scrollContainerRef.current, rootMargin: '500px 0px' });
+    }, { root: scrollContainerRef?.current, rootMargin: '500px 0px' });
     observer.observe(page);
     return () => observer.disconnect();
-  }, [scrollContainerRef]);
+  }, [lazy, scrollContainerRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -92,7 +94,7 @@ function PdfPage({ pdf, pageNumber, width, onReady, onError, scrollContainerRef 
   );
 }
 
-export default function PdfPages({ file, onReady, onError, scrollContainerRef }: PdfPagesProps) {
+export default function PdfPages({ file, onReady, onError, scrollContainerRef, lazy }: PdfPagesProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -145,6 +147,7 @@ export default function PdfPages({ file, onReady, onError, scrollContainerRef }:
           onReady={index === 0 ? onReady : undefined}
           onError={onError}
           scrollContainerRef={index === 0 ? undefined : scrollContainerRef}
+          lazy={index > 0 && lazy}
         />
       ))}
     </div>

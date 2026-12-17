@@ -4,13 +4,10 @@ import MarketReportCard from '@/components/marketReports/MarketReportCard'
 import { Pagination } from '@/components/ui/Pagination'
 import ListingFilters from '@/components/shared/ListingFilters'
 import type { Metadata } from 'next'
-import type { MarketReportItem } from '@/types/marketReports'
-import { cache, Suspense } from 'react'
-import { cookies } from 'next/headers'
-import { redirect } from 'next/navigation'
+import { getMarketReportCard, getMarketReportCatalog, parseMarketReports } from '@/lib/market-reports'
+import { Suspense } from 'react'
 import { getCategories } from '@/lib/category'
-import { ForceLogout } from '@/components/auth/ForceLogout'
-import { getDictionary } from '../dictionaries'
+import { getDictionary } from '../../dictionaries'
 
 export async function generateStaticParams() {
   return [{ lang: 'en' }, { lang: 'ar' }, { lang: 'zh' }, { lang: 'fr' }]
@@ -34,7 +31,6 @@ export async function generateMetadata(
 
 
 import { cmsService } from '@/lib/api/cms.service'
-import { getValidAuthToken } from '@/lib/auth-token'
 
 /* ---------- Skeleton shown during Suspense ---------- */
 function MarketReportsGridSkeleton() {
@@ -69,42 +65,26 @@ import { withTimeout } from '@/lib/api-utils'
 import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry'
 
 /* ---------- Async component that fetches and renders market reports grid ---------- */
-async function MarketReportsGrid({ lang, page, apiLimit, displayLimit, search, token, categoryId, dict }: {
+async function MarketReportsGrid({ lang, page, limit, search, categoryId, readLabel }: {
   lang: string
   page: number
-  apiLimit: number
-  displayLimit: number
+  limit: number
   search?: string
-  token?: string
   categoryId?: string
-  dict: any
+  readLabel: string
 }) {
-  const reportsData = await withTimeout(
-    cmsService.getMarketReports({ lang, page, limit: apiLimit, search, token, categoryId }).catch(() => null),
-    2500,
-    null
-  )
+  const [response, catalog] = await Promise.all([
+    withTimeout(cmsService.getMarketReports({ lang, page, limit, search, categoryId }), 2500, null),
+    withTimeout(getMarketReportCatalog(lang), 2500, null),
+  ])
+  const result = parseMarketReports(response)
+  if (!result || !catalog) return <ServerTimeoutRetry lang={lang} className="my-4" />
 
-  if (!reportsData) {
-    return (
-      <ServerTimeoutRetry
-        lang={lang}
-        className="my-4"
-      />
-    )
-  }
-  
-  // Try to safely extract array of reports and total
-  let reports = (reportsData?.data as any)?.market_reports || (reportsData?.data as any) || []
-  if (!Array.isArray(reports)) {
-    reports = []
-  }
-  
-  const totalItems = (reportsData?.data as any)?.total || reports.length || 0
-  const totalPages = Math.ceil(totalItems / displayLimit)
-
-  // Slice the array to display exactly 20 (displayLimit) records
-  reports = reports.slice(0, displayLimit)
+  const reports = result.reports.flatMap((report) => {
+    const card = report && getMarketReportCard(report, lang, catalog)
+    return card ? [card] : []
+  })
+  const totalPages = Math.ceil((result.total ?? reports.length) / limit)
 
   if (reports.length === 0) {
     return (
@@ -120,41 +100,12 @@ async function MarketReportsGrid({ lang, page, apiLimit, displayLimit, search, t
     )
   }
 
-  const sanitizeReport = (report: any) => {
-    if (!report) return null;
-    return {
-      ...report,
-      id: report.id || report._id,
-      _id: report.id || report._id,
-      title: report.title || report.subject_title,
-      subject_title: report.subject_title || report.title,
-      description: report.description || report.page_description,
-      page_description: report.page_description || report.description,
-      category: report.category || report.categories?.[0] || report.category_name,
-      category_name: report.category_name || (typeof report.category === 'string' ? report.category : report.category?.name),
-      publish_date: report.publish_date || report.created_at || report.report_date || report.date,
-      created_at: report.created_at || report.publish_date || report.date,
-      date: report.date || report.publish_date || report.created_at,
-      id_no: report.id_no || report.report_no,
-      thumbnail: report.thumbnail || report.image,
-      image: report.image || report.thumbnail,
-      file: report.file || report.file_url || report.pdf_file,
-      file_url: report.file_url || report.file || report.pdf_file,
-      translations: Array.isArray(report.translations) ? report.translations.map((t: any) => ({
-        lang_code: t.lang_code,
-        title: t.title || t.subject_title,
-        subject_title: t.subject_title || t.title,
-        description: t.description
-      })) : []
-    };
-  };
-
   return (
     <>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 lg:gap-5 mt-2">
-        {reports.map(sanitizeReport).filter(Boolean).map((report: any, index: number) => (
-          <div key={report.id || report._id || `report-${index}`} className="h-full flex flex-col">
-            <MarketReportCard priority={index === 0} report={report} lang={lang} dict={dict} isLoggedIn={!!token} />
+        {reports.map((report, index) => (
+          <div key={report.id} className="h-full flex flex-col">
+            <MarketReportCard priority={index === 0} report={report} lang={lang} readLabel={readLabel} />
           </div>
         ))}
       </div>
@@ -183,22 +134,15 @@ async function MarketReportsGrid({ lang, page, apiLimit, displayLimit, search, t
           {
             "@context": "https://schema.org",
             "@type": "ItemList",
-            "itemListElement": reports.map((report: MarketReportItem, index: number) => {
-              const translation = Array.isArray(report.translations)
-                ? report.translations.find((entry) => entry.lang_code === lang)
-                : undefined
-              const title = translation?.title || translation?.subject_title || report.subject_title || report.title || "Report"
-              const description = [translation?.description, report.description, report.page_description]
-                .map((value) => typeof value === 'string' ? getTextExcerpt(value, 160) : '')
-                .find(Boolean)
+            "itemListElement": reports.map((report, index) => {
               return {
                 "@type": "ListItem",
                 "position": index + 1,
                 "item": {
                   "@type": "Article",
-                  "headline": title,
-                  "description": description,
-                  "url": `${siteUrl}/${lang}/market-reports`
+                  "headline": report.title,
+                  "description": getTextExcerpt(report.description, 160),
+                  "url": `${siteUrl}${report.href}`
                 }
               }
             })
@@ -221,8 +165,6 @@ export default async function MarketReportsPage(props: {
   params: Promise<{ lang: string }>,
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const token = (await getValidAuthToken()) || undefined;
-  
   const params = await props.params;
   const lang = params.lang || 'en'
 
@@ -230,8 +172,7 @@ export default async function MarketReportsPage(props: {
   
   const page = typeof searchParams.page === 'string' ? parseInt(searchParams.page, 10) : 1
   const currentPage = !isNaN(page) && page > 0 ? page : 1
-  const apiLimit = 25 // Limit as per API requirement
-  const displayLimit = 20
+  const limit = 20
   const searchQuery = typeof searchParams.search === 'string' ? searchParams.search : undefined
   const categoryQuery = typeof searchParams.category === 'string' ? searchParams.category : undefined
   
@@ -239,7 +180,7 @@ export default async function MarketReportsPage(props: {
   // Fetch categories & dictionary in parallel
   const [apiCategories, dict] = await Promise.all([
     getCategories(lang).catch(() => []),
-    getDictionary(lang).catch(() => ({} as any))
+    getDictionary(lang)
   ]);
   
   let categoryId = undefined;
@@ -261,8 +202,8 @@ export default async function MarketReportsPage(props: {
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <PageHeader title={dict.header?.market_reports || "Market Reports"} backText={dict.common?.back || "Back"} backHref={`/${lang}`} />
           <ListingFilters categories={filterCategories} />
-          <Suspense key={`${lang}-${currentPage}-${categoryId || ''}`} fallback={<MarketReportsGridSkeleton />}>
-            <MarketReportsGrid lang={lang} page={currentPage} apiLimit={apiLimit} displayLimit={displayLimit} search={searchQuery} token={token} categoryId={categoryId} dict={dict.common} />
+          <Suspense key={`${lang}-${currentPage}-${searchQuery || ''}-${categoryId || ''}`} fallback={<MarketReportsGridSkeleton />}>
+            <MarketReportsGrid lang={lang} page={currentPage} limit={limit} search={searchQuery} categoryId={categoryId} readLabel={dict.common.read_report} />
           </Suspense>
         </div>
       </div>

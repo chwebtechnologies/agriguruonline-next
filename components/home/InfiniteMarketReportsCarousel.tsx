@@ -4,25 +4,23 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from '@/components/ui/FastLink';
 import MarketReportCard from '@/components/marketReports/MarketReportCard';
 import { setLastHomeSection } from '@/lib/watchlist-utils';
-import type { MarketReportItem } from '@/types/marketReports';
+import type { MarketReportCardData } from '@/lib/market-reports';
 
 type AnimationState = 'idle' | 'forward' | 'prep-backward' | 'backward';
 
 export default function InfiniteMarketReportsCarousel({ 
   reports, 
   lang,
-  dict = {},
-  isLoggedIn = false
+  dict = {}
 }: { 
-  reports: MarketReportItem[], 
+  reports: MarketReportCardData[],
   lang: string,
   dict?: any,
-  isLoggedIn?: boolean
 }) {
   const [items, setItems] = useState(() => {
     return reports.map((report, i) => ({
       ...report,
-      _uniqueId: `${report.id || report._id || 'report'}-${i}`
+      _uniqueId: `${report.id}-${i}`
     }));
   });
   const [animState, setAnimState] = useState<AnimationState>('idle');
@@ -182,7 +180,7 @@ export default function InfiniteMarketReportsCarousel({
               key={report._uniqueId} 
               className="shrink-0 w-full sm:w-[calc(50%-10px)] md:w-[calc(33.333%-13.33px)] lg:w-[calc(25%-15px)] xl:w-[calc(20%-16px)] flex flex-col"
             >
-              <MarketReportCard report={report} lang={lang} priority={false} dict={dict} isLoggedIn={isLoggedIn} />
+              <MarketReportCard report={report} lang={lang} priority={false} readLabel={dict?.common?.read_report} />
             </div>
           ))}
         </div>

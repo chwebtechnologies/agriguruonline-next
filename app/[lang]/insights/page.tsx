@@ -8,8 +8,7 @@ import InfiniteEventsCarousel from '@/components/home/InfiniteEventsCarousel'
 import { PageHeader } from '@/components/ui/PageHeader'
 import type { Metadata } from 'next'
 import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
-import { cookies } from 'next/headers'
-import { getValidAuthToken } from '@/lib/auth-token'
+import { getMarketReportCard, getMarketReportCatalog } from '@/lib/market-reports'
 import { Suspense } from 'react'
 
 export const revalidate = 60;
@@ -79,60 +78,29 @@ function InsightsSchema({ lang, title }: { lang: string; title: string }) {
   );
 }
 
-function sanitizeReport(report: any) {
-  if (!report) return null;
-  return {
-    ...report,
-    id: report.id || report._id,
-    _id: report.id || report._id,
-    title: report.title || report.subject_title,
-    subject_title: report.subject_title || report.title,
-    description: report.description || report.page_description,
-    page_description: report.page_description || report.description,
-    category: report.category || report.categories?.[0] || report.category_name,
-    category_name: report.category_name || (typeof report.category === 'string' ? report.category : report.category?.name),
-    publish_date: report.publish_date || report.created_at || report.report_date || report.date,
-    created_at: report.created_at || report.publish_date || report.date,
-    date: report.date || report.publish_date || report.created_at,
-    id_no: report.id_no || report.report_no,
-    thumbnail: report.thumbnail || report.image,
-    image: report.image || report.thumbnail,
-    file: report.file || report.file_url || report.pdf_file,
-    file_url: report.file_url || report.file || report.pdf_file,
-    translations: Array.isArray(report.translations) ? report.translations.map((t: any) => ({
-      lang_code: t.lang_code,
-      title: t.title || t.subject_title,
-      subject_title: t.subject_title || t.title,
-      description: t.description
-    })) : []
-  };
-}
-
 async function InsightsFeed({ activeLang, dict }: { activeLang: string; dict: any }) {
   const API_TIMEOUT = 2500;
-
-  // Read auth token for reports modal/access if required
-  let token: string | undefined;
-  try {
-    token = (await getValidAuthToken()) || undefined;
-  } catch {}
 
   const [
     marketUpdatesData,
     newsData,
-    marketReportsData,
+    marketReportCatalog,
     eventsData
   ] = await Promise.all([
     withTimeout(cmsService.getMarketUpdates(activeLang, 1, 12).catch(() => null), API_TIMEOUT, null),
     withTimeout(cmsService.getLatestNews({ lang: activeLang, page: 1, limit: 12 }).catch(() => null), API_TIMEOUT, null),
-    withTimeout(cmsService.getMarketReports({ lang: activeLang, page: 1, limit: 12, token }).catch(() => null), API_TIMEOUT, null),
+    withTimeout(getMarketReportCatalog(activeLang), API_TIMEOUT, null),
     withTimeout(cmsService.getLatestEvents({ lang: activeLang, page: 1, limit: 12 }).catch(() => null), API_TIMEOUT, null),
   ]);
 
   const marketUpdates = marketUpdatesData?.data?.flyers || [];
   const articles = newsData?.data?.news || [];
-  const rawReports = (marketReportsData?.data as any)?.market_reports || (marketReportsData?.data as any) || [];
-  const reports = (Array.isArray(rawReports) ? rawReports : []).slice(0, 12).map(sanitizeReport).filter(Boolean);
+  const reports = marketReportCatalog
+    ? [...marketReportCatalog.byId.values()].slice(0, 12).flatMap(({ report }) => {
+        const card = getMarketReportCard(report, activeLang, marketReportCatalog)
+        return card ? [card] : []
+      })
+    : [];
   const events = eventsData?.data?.events || [];
 
   return (
@@ -187,7 +155,7 @@ async function InsightsFeed({ activeLang, dict }: { activeLang: string; dict: an
               {dict?.home?.reports_desc || 'Access exclusive commodity research reports, supply-demand forecasts, and in-depth harvest analysis.'}
             </p>
           </div>
-          <InfiniteMarketReportsCarousel reports={reports} lang={activeLang} dict={dict} isLoggedIn={!!token} />
+          <InfiniteMarketReportsCarousel reports={reports} lang={activeLang} dict={dict} />
         </section>
       )}
 

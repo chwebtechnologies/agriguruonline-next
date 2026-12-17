@@ -15,6 +15,7 @@ export function PageHeader({
   headingTag: Heading = 'h1',
   className = '',
   size = 'default',
+  wrapTitle = false,
 }: { 
   title: string, 
   backText?: string, 
@@ -24,6 +25,7 @@ export function PageHeader({
   headingTag?: 'h1' | 'h2' | 'p' | 'div',
   className?: string,
   size?: 'default' | 'sm',
+  wrapTitle?: boolean,
 }) {
   const router = useRouter()
   // Only track dynamic header height on desktop when the categories subheader bar collapses
@@ -96,20 +98,20 @@ export function PageHeader({
       style={!hasCustomTop && dynamicDesktopTop ? { top: `${dynamicDesktopTop}px` } : undefined}
       className={`sticky top-[57px] sm:top-[63px] lg:top-[97px] z-40 ${
         isCompact ? 'py-0.5 sm:py-0.5 mb-0.5 sm:mb-1' : 'py-1 sm:py-1.5 mb-1 sm:mb-1.5'
-      } flex items-center justify-between w-full bg-background ${className}`}
+      } ${wrapTitle ? 'grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] sm:grid-cols-[9rem_minmax(0,1fr)_9rem]' : 'flex justify-between'} items-center w-full bg-background ${className}`}
     >
       {/* Full-width background bleed to hide scrolling content behind PageHeader */}
       <div className="absolute inset-y-0 -top-px -left-4 -right-4 sm:-left-8 sm:-right-8 lg:-left-14 lg:-right-14 xl:-left-20 xl:-right-20 bg-background z-0 pointer-events-none border-b border-border/40 shadow-xs" />
       
       {/* Left Column: Back Button */}
-      <div className="flex-none flex items-center justify-start relative z-20">
+      <div className="flex-none flex min-w-0 items-center justify-start relative z-20">
         {!hideBack && (
           <button 
             type="button"
             onClick={handleBackClick}
             onMouseEnter={prefetchBack}
             onFocus={prefetchBack}
-            className="group flex items-center gap-1.5 sm:gap-2 text-foreground hover:text-brand-blue dark:hover:text-brand-blue transition-colors cursor-pointer"
+            className="group flex min-w-0 items-center gap-1.5 sm:gap-2 text-foreground hover:text-brand-blue dark:hover:text-brand-blue transition-colors cursor-pointer"
             aria-label="Go back"
           >
             <div className={`flex shrink-0 items-center justify-center ${
@@ -131,15 +133,15 @@ export function PageHeader({
       </div>
 
       {/* Middle Column: Centered Title */}
-      <div className={`absolute inset-0 pointer-events-none flex items-center justify-center ${
-        isCompact ? 'px-10 sm:px-20 lg:px-24' : 'px-[45px] sm:px-[120px]'
+      <div className={`pointer-events-none flex items-center justify-center ${
+        wrapTitle ? 'relative min-w-0 py-0.5' : `absolute inset-0 ${isCompact ? 'px-10 sm:px-20 lg:px-24' : 'px-[45px] sm:px-[120px]'}`
       } z-10`}>
         <Heading 
           className={`pointer-events-auto ${
             isCompact
               ? 'text-xl min-[375px]:text-[22px] min-[410px]:text-2xl sm:text-[26px] lg:text-[28px]'
               : 'text-xl min-[375px]:text-[22px] min-[410px]:text-2xl sm:text-3xl md:text-3xl lg:text-4xl'
-          } font-extrabold text-center truncate tracking-tight leading-tight w-full`}
+          } font-extrabold text-center ${wrapTitle ? '[overflow-wrap:anywhere]' : 'truncate'} tracking-tight leading-tight w-full`}
         >
           {(title || '').split(' ').map((word, index, arr) => (
             <span key={index}>

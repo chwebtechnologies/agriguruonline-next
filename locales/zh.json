@@ -830,5 +830,16 @@
       "submit_contract_success": "合同提交成功！",
       "submit_to_invoice": "提交生成商业发票"
     }
+  },
+  "market_report_detail": {
+    "locked_title": "当前套餐不包含此报告",
+    "locked_description": "升级套餐即可解锁完整报告。",
+    "guest_title": "解锁此报告",
+    "guest_description": "请选择包含市场报告的套餐，或登录查看您的访问权限。",
+    "view_plans": "查看套餐",
+    "open_pdf": "打开 PDF",
+    "loading": "正在加载报告…",
+    "load_error": "无法加载 PDF 预览。",
+    "retry": "重试"
   }
 }

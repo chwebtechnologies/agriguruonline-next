@@ -830,5 +830,16 @@
       "submit_contract_success": "Contrat soumis avec succès !",
       "submit_to_invoice": "Soumettre à la facture commerciale"
     }
+  },
+  "market_report_detail": {
+    "locked_title": "Non disponible avec votre abonnement",
+    "locked_description": "Changez d’abonnement pour accéder au rapport complet.",
+    "guest_title": "Accédez à ce rapport",
+    "guest_description": "Choisissez un abonnement incluant les rapports de marché ou connectez-vous pour vérifier votre accès.",
+    "view_plans": "Voir les abonnements",
+    "open_pdf": "Ouvrir le PDF",
+    "loading": "Chargement du rapport…",
+    "load_error": "Impossible de charger l’aperçu du PDF.",
+    "retry": "Réessayer"
   }
 }

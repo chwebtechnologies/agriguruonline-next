@@ -1,3 +1,4 @@
+import { getMarketReportAlternatePaths, getMarketReportCatalogs, getMarketReportPath, getReportDate } from '@/lib/market-reports'
 import { getSiteUrl, SUPPORTED_LANGUAGES, SupportedLanguage } from '@/lib/seo'
 import { PRIVATE_SEO_ROUTES } from '@/lib/seo-policy'
 import { cmsService } from '@/lib/api/cms.service'
@@ -64,6 +65,7 @@ export interface SitemapUrlEntry {
   lastModified?: string
   englishOnly?: boolean
   languages?: readonly SupportedLanguage[]
+  alternatePaths?: Partial<Record<SupportedLanguage, string>>
   changeFrequency: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
   priority: number
 }
@@ -155,7 +157,10 @@ export function renderSitemapAlternates(siteUrl: string, path: string, languages
  */
 export async function generateLanguageSitemapXml(targetLang: SupportedLanguage): Promise<string> {
   const siteUrl = getSiteUrl()
-  const data = await fetchSitemapRawData()
+  const [data, reportCatalogs] = await Promise.all([
+    fetchSitemapRawData(),
+    getMarketReportCatalogs(),
+  ])
 
   const entries: SitemapUrlEntry[] = []
 
@@ -273,6 +278,17 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     })
   }
 
+  const reportCatalog = reportCatalogs.find(({ lang }) => lang === targetLang)?.catalog
+  for (const [id, { report, slug }] of reportCatalog?.byId ?? []) {
+    entries.push({
+      path: getMarketReportPath(targetLang, slug).slice(targetLang.length + 1),
+      lastModified: toIsoSafe(report.updated_at || getReportDate(report)),
+      alternatePaths: getMarketReportAlternatePaths(id, reportCatalogs),
+      changeFrequency: 'monthly',
+      priority: 0.75,
+    })
+  }
+
   // 7. Video Gallery Videos
   for (const video of (data.mediaVideos || [])) {
     if (!video.slug) continue
@@ -318,7 +334,13 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     <changefreq>${entry.changeFrequency}</changefreq>
     <priority>${entry.priority.toFixed(2)}</priority>`
 
-    if (!entry.englishOnly) {
+    if (entry.alternatePaths) {
+      const paths = { ...entry.alternatePaths, 'x-default': entry.alternatePaths.en }
+      for (const [lang, path] of Object.entries(paths)) {
+        if (path) xml += `
+    <xhtml:link rel="alternate" hreflang="${lang}" href="${escapeXml(siteUrl + path)}" />`
+      }
+    } else if (!entry.englishOnly) {
       xml += renderSitemapAlternates(siteUrl, entry.path, entry.languages ?? SUPPORTED_LANGUAGES)
     }
     xml += `

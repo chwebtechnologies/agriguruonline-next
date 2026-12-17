@@ -22,6 +22,7 @@ export interface MarketReportItem {
   categories?: any[]
   publish_date?: string
   created_at?: string
+  updated_at?: string
   report_date?: string
   posting_date?: string
   date?: string

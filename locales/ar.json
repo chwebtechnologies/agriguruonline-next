@@ -831,5 +831,16 @@
       "submit_contract_success": "تم إرسال العقد بنجاح!",
       "submit_to_invoice": "إرسال إلى الفاتورة التجارية"
     }
+  },
+  "market_report_detail": {
+    "locked_title": "غير متاح في خطتك",
+    "locked_description": "قم بترقية خطتك لفتح التقرير الكامل.",
+    "guest_title": "افتح هذا التقرير",
+    "guest_description": "اختر خطة تتضمن تقارير السوق أو سجّل الدخول للتحقق من إمكانية الوصول.",
+    "view_plans": "عرض الخطط",
+    "open_pdf": "فتح ملف PDF",
+    "loading": "جارٍ تحميل التقرير…",
+    "load_error": "تعذّر تحميل معاينة ملف PDF.",
+    "retry": "إعادة المحاولة"
   }
 }

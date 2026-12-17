@@ -869,5 +869,16 @@
       "enter_title": "Enter Title",
       "enter_comment": "Enter Comment"
     }
+  },
+  "market_report_detail": {
+    "locked_title": "Not available in your plan",
+    "locked_description": "Upgrade your plan to unlock the full report.",
+    "guest_title": "Unlock this report",
+    "guest_description": "Choose a plan with Market Reports or sign in to check your access.",
+    "view_plans": "View plans",
+    "open_pdf": "Open PDF",
+    "loading": "Loading report…",
+    "load_error": "Unable to load the PDF preview.",
+    "retry": "Retry"
   }
 }
