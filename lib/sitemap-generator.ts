@@ -136,6 +136,9 @@ export function generateMasterSitemapIndexXml(): string {
     <loc>${escapeXml(`${siteUrl}/sitemap-news.xml`)}</loc>
   </sitemap>
   <sitemap>
+    <loc>${escapeXml(`${siteUrl}/sitemap-news-archive.xml`)}</loc>
+  </sitemap>
+  <sitemap>
     <loc>${escapeXml(`${siteUrl}/sitemap-events.xml`)}</loc>
   </sitemap>
 </sitemapindex>`

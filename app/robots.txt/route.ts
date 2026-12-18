@@ -22,7 +22,12 @@ export function GET(request: Request) {
     && (process.env.NODE_ENV === 'development' || loopbackHost.test(configuredHost))
   const siteUrl = isLocalRequest || isIndexableRequestHost(host) ? getSiteUrl() : null
   const lines = siteUrl
-    ? ['User-agent: *', 'Allow: /', ...privateRules, '', `Sitemap: ${siteUrl}/sitemap.xml`]
+    ? [
+        'User-agent: *', 'Allow: /', ...privateRules, '',
+        `Sitemap: ${siteUrl}/sitemap.xml`,
+        `Sitemap: ${siteUrl}/sitemap-news.xml`,
+        `Sitemap: ${siteUrl}/sitemap-news-index.xml`,
+      ]
     : ['User-agent: *', 'Disallow: /']
 
   return new Response(`${lines.join('\n')}\n`, {

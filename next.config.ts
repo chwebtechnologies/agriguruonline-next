@@ -359,6 +359,10 @@ const nextConfig: NextConfig = {
         destination: '/fa-7.3.1.min.css',
       },
       {
+        source: '/sitemap-news-:part([1-9][0-9]*).xml',
+        destination: '/sitemap-news.xml/:part',
+      },
+      {
         source: '/api/proxy-trading/:path*',
         destination: `${tradingUrl.replace(/\/api\/?$/, '').replace(/\/$/, '')}/:path*`,
       },

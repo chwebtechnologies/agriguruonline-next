@@ -13,6 +13,10 @@ type LocalizedUrl = { path: string; lang: SupportedLanguage; languages: readonly
 
 const NEWS_WINDOW_MS = 2 * 24 * 60 * 60 * 1000
 const NEWS_TAG_LIMIT = 1000
+const NEWS_LANGUAGE = 'en'
+const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>'
+const SITEMAP_NAMESPACE = 'http://www.sitemaps.org/schemas/sitemap/0.9'
+const NEWS_NAMESPACE = 'http://www.google.com/schemas/sitemap-news/0.9'
 
 async function loadItems(section: Section, lang: SupportedLanguage): Promise<EditorialItem[]> {
   const limit = 200
@@ -63,13 +67,11 @@ function renderImage(item: EditorialItem): string {
   }
 }
 
-export async function generateEditorialSitemap(section: Section): Promise<string> {
-  const siteUrl = getSiteUrl()
-  const now = Date.now()
+async function getEditorialEntries(section: Section, languages: readonly SupportedLanguage[] = SUPPORTED_LANGUAGES) {
   const itemsBySlug = new Map<string, Map<SupportedLanguage, EditorialItem>>()
-  const localizedItems = await Promise.all(SUPPORTED_LANGUAGES.map((lang) => loadItems(section, lang)))
+  const localizedItems = await Promise.all(languages.map((lang) => loadItems(section, lang)))
 
-  for (const [index, lang] of SUPPORTED_LANGUAGES.entries()) {
+  for (const [index, lang] of languages.entries()) {
     for (const item of localizedItems[index]) {
       if (item.is_active === false || !item.slug || /[/?#]/.test(item.slug) || item.slug === '.' || item.slug === '..') continue
       const variants = itemsBySlug.get(item.slug) ?? new Map<SupportedLanguage, EditorialItem>()
@@ -78,81 +80,125 @@ export async function generateEditorialSitemap(section: Section): Promise<string
     }
   }
 
-  const listingPath = `/${section}`
-  const entries = SUPPORTED_LANGUAGES.map((lang) => ({
-    path: listingPath, lang, languages: SUPPORTED_LANGUAGES,
-  }))
-  const detailEntries = [...itemsBySlug].flatMap(([slug, variants]) => {
-    const path = `${listingPath}/${encodeURIComponent(slug)}`
+  return [...itemsBySlug].flatMap(([slug, variants]) => {
+    const path = `/${section}/${encodeURIComponent(slug)}`
     const english = variants.get('en') as NewsArticle | undefined
     const canonicalVariants = [...variants].filter(([lang, item]) =>
       section !== 'news' || lang === 'en' || !english ||
-      (item.id === english.id && isLocalizedNews(item as NewsArticle, english, lang))
+      item.id !== english.id || isLocalizedNews(item as NewsArticle, english, lang)
     )
-    const languages = canonicalVariants.map(([lang]) => lang)
     return canonicalVariants.map(([lang, item]) => {
       const { published, modified } = getArticleDates(item)
-      const title = (section === 'news' ? getNewsContent(item as NewsArticle, lang).title : '')
-        .replace(/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
-        .trim()
-      const date = published ? Date.parse(published) : NaN
-      const news = section === 'news' && published && title && date <= now && date >= now - NEWS_WINDOW_MS
-        ? { title, published, date }
-        : undefined
-
       return {
-        path, lang, languages, item, news,
+        path, lang, item,
+        languages: canonicalVariants
+          .filter(([, variant]) => section !== 'news' || variant.id === item.id)
+          .map(([language]) => language),
         lastModified: section === 'news' ? modified : isoDate(item.updated_at) ?? published,
       }
     })
   })
+}
 
-  const newsEntries = new Set(detailEntries
-    .filter((entry) => entry.news)
-    .sort((a, b) => (b.news?.date ?? 0) - (a.news?.date ?? 0))
-    .slice(0, NEWS_TAG_LIMIT))
-
-  const newsNamespace = section === 'news' ? '\n        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"' : ''
-  let xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+async function generateEditorialSitemap(section: Section): Promise<string> {
+  const siteUrl = getSiteUrl()
+  const detailEntries = await getEditorialEntries(section)
+  let xml = `${XML_DECLARATION}
+<urlset xmlns="${SITEMAP_NAMESPACE}"
         xmlns:xhtml="http://www.w3.org/1999/xhtml"
-        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"${newsNamespace}>`
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">`
 
   const renderUrl = ({ path, lang, languages }: LocalizedUrl, lastModified?: string) => `\n  <url>
     <loc>${escapeXml(`${siteUrl}/${lang}${path}`)}</loc>${lastModified ? `\n    <lastmod>${lastModified}</lastmod>` : ''}${renderSitemapAlternates(siteUrl, path, languages)}`
-  for (const entry of entries) xml += `${renderUrl(entry)}\n  </url>`
+  for (const lang of SUPPORTED_LANGUAGES) {
+    xml += `${renderUrl({ path: `/${section}`, lang, languages: SUPPORTED_LANGUAGES })}\n  </url>`
+  }
   for (const entry of detailEntries) {
-    const { lang, item, news, lastModified } = entry
-    xml += renderUrl(entry, lastModified)
-    if (news && newsEntries.has(entry)) {
-      xml += `
-    <news:news>
-      <news:publication>
-        <news:name>AgriGuru Online</news:name>
-        <news:language>${lang === 'zh' ? 'zh-cn' : lang}</news:language>
-      </news:publication>
-      <news:publication_date>${news.published}</news:publication_date>
-      <news:title>${escapeXml(news.title)}</news:title>
-    </news:news>`
-    }
-    xml += `${renderImage(item)}\n  </url>`
+    xml += `${renderUrl(entry, entry.lastModified)}${renderImage(entry.item)}\n  </url>`
   }
   return `${xml}\n</urlset>\n`
 }
 
-export async function editorialSitemapResponse(section: Section): Promise<Response> {
+async function getNewsEntries() {
+  const articles = await getEditorialEntries('news', [NEWS_LANGUAGE])
+  const now = Date.now()
+  return articles.flatMap(({ path, item }) => {
+    const published = isoDate(item.posting_date)
+    if (!published) return []
+    const timestamp = Date.parse(published)
+    if (timestamp > now || timestamp < now - NEWS_WINDOW_MS) return []
+
+    const title = getNewsContent(item as NewsArticle, NEWS_LANGUAGE).title
+      .replace(/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
+      .trim()
+    return title ? [{ path, published, timestamp, title }] : []
+  })
+}
+
+async function generateNewsSitemapIndex(): Promise<string> {
+  const siteUrl = getSiteUrl()
+  const entries = await getNewsEntries()
+  const partCount = Math.max(1, Math.ceil(entries.length / NEWS_TAG_LIMIT))
+  const sitemaps = Array.from({ length: partCount }, (_, index) => {
+    const path = index === 0 ? '/sitemap-news.xml' : `/sitemap-news-${index + 1}.xml`
+    return `
+  <sitemap>
+    <loc>${escapeXml(siteUrl + path)}</loc>
+  </sitemap>`
+  }).join('')
+  return `${XML_DECLARATION}
+<sitemapindex xmlns="${SITEMAP_NAMESPACE}">${sitemaps}
+</sitemapindex>\n`
+}
+
+async function generateNewsSitemap(part: number): Promise<string> {
+  const siteUrl = getSiteUrl()
+  const entries = await getNewsEntries()
+  entries.sort((a, b) => b.timestamp - a.timestamp || a.path.localeCompare(b.path, NEWS_LANGUAGE))
+  const start = (part - 1) * NEWS_TAG_LIMIT
+  const urls = entries.slice(start, start + NEWS_TAG_LIMIT).map(({ path, published, title }) => `
+  <url>
+    <loc>${escapeXml(`${siteUrl}/${NEWS_LANGUAGE}${path}`)}</loc>
+    <news:news>
+      <news:publication>
+        <news:name>AgriGuru Online</news:name>
+        <news:language>${NEWS_LANGUAGE}</news:language>
+      </news:publication>
+      <news:publication_date>${published}</news:publication_date>
+      <news:title>${escapeXml(title)}</news:title>
+    </news:news>
+  </url>`).join('')
+  return `${XML_DECLARATION}
+<urlset xmlns="${SITEMAP_NAMESPACE}"
+        xmlns:news="${NEWS_NAMESPACE}">${urls}
+</urlset>\n`
+}
+
+async function sitemapResponse(name: string, generate: () => Promise<string>, cacheControl: string): Promise<Response> {
   try {
-    return new Response(await generateEditorialSitemap(section), {
+    return new Response(await generate(), {
       headers: {
-        'Content-Type': 'application/xml; charset=utf-8',
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=60',
+        'Content-Type': 'application/xml; charset=UTF-8',
+        'Cache-Control': cacheControl,
       },
     })
   } catch (error) {
-    console.error(`[${section} sitemap]`, error)
+    console.error(`[${name} sitemap]`, error)
     return new Response('Sitemap temporarily unavailable', {
       status: 503,
       headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' },
     })
   }
+}
+
+export function editorialSitemapResponse(section: Section): Promise<Response> {
+  return sitemapResponse(section, () => generateEditorialSitemap(section), 'public, s-maxage=300, stale-while-revalidate=60')
+}
+
+export function newsSitemapResponse(part = 1): Promise<Response> {
+  return sitemapResponse('Google News', () => generateNewsSitemap(part), 'no-store')
+}
+
+export function newsSitemapIndexResponse(): Promise<Response> {
+  return sitemapResponse('Google News index', generateNewsSitemapIndex, 'no-store')
 }

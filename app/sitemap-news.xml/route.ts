@@ -1,5 +1,5 @@
-import { editorialSitemapResponse } from '@/lib/editorial-sitemap'
+import { newsSitemapResponse } from '@/lib/editorial-sitemap'
 
 export function GET() {
-  return editorialSitemapResponse('news')
+  return newsSitemapResponse()
 }

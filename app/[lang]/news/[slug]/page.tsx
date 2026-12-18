@@ -120,7 +120,7 @@ export async function generateMetadata(
       creator: '@AgriGuruOnline',
       site: '@AgriGuruOnline',
     },
-    // Article language alternates are emitted by the news sitemap.
+    // Article language alternates are emitted by the news archive sitemap.
     alternates: { canonical, types: getNewsRssAlternateTypes(lang) },
   }
 }
