@@ -448,7 +448,7 @@ async function NewsDetailContent({ lang, slug, page }: {
               )}
 
               {/* ARTICLE CONTENT (Mobile: Middle, Desktop: Right Column, matches layout) */}
-              <article lang={language} className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
+              <article data-analytics-article lang={language} className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
                 
                 {/* Title with minimal bottom margin for flush player placement */}
                 <h1 

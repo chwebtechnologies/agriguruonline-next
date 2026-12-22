@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useInquiryAnalytics } from '@/components/analytics/useInquiryAnalytics';
 import { InquiryDialog } from '@/components/inquiries/InquiryDialog';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { DateRangePicker } from '@/components/ui/DateRangePicker';
@@ -109,6 +110,8 @@ export function FreightInquiryModal({
   initialMinPrice = undefined,
   initialMaxPrice = undefined
 }: FreightInquiryModalProps) {
+  const submittingRef = useRef(false);
+  const beginSubmit = useInquiryAnalytics(isOpen, 'freight_charts', 'freight');
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [kycErrorMsg, setKycErrorMsg] = useState<string>('');
@@ -610,11 +613,13 @@ export function FreightInquiryModal({
   })();
 
   const handleSubmit = async () => {
-    if (!isFormValid || isSubmitting) return;
+    if (!isFormValid || submittingRef.current) return;
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     setKycErrorMsg('');
 
+    const finish = beginSubmit();
     try {
       const qtyNum = Number(formData.quantity);
       const capacity = Number(loadCapacity) > 0 ? Number(loadCapacity) : 26;
@@ -662,6 +667,7 @@ export function FreightInquiryModal({
       };
 
       const res = await submitFreightInquiryAction(payload, lang);
+      finish(res?.success ? 'success' : 'failure');
 
       if (res && res.success) {
         toast.success(res.message || 'Freight inquiry created successfully!');
@@ -672,9 +678,11 @@ export function FreightInquiryModal({
         toast.error(res?.error || res?.message || 'Failed to submit freight inquiry.');
       }
     } catch (err: any) {
+      finish('failure', true);
       console.error('Error submitting freight inquiry:', err);
       toast.error(err?.message || 'Failed to submit freight inquiry. Please try again.');
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

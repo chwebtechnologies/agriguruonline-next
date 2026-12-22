@@ -10,7 +10,7 @@ const publicRoutes = new Set([
   'category', 'product', 'product-charts',
 ])
 const detailRoutes = new Set([
-  'category', 'events', 'market-updates', 'news', 'participation-gallery', 'product',
+  'category', 'events', 'market-reports', 'market-updates', 'news', 'participation-gallery', 'product',
   'product-charts', 'video-gallery',
 ])
 const accountRoutes = new Set([

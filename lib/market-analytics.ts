@@ -127,6 +127,7 @@ export function trackMarketAction(
     outcome?: 'success' | 'failure' | 'blocked'
     field_name?: string
     option_id?: string
+    attempt_id?: string
   } = {},
 ) {
   trackFeatureEvent('market_action', {

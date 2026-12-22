@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { trackAuthStart } from "@/lib/site-analytics";
 import Link from "@/components/ui/FastLink";
 import { toast } from "sonner";
 import { authService } from "@/lib/api/auth.service";
@@ -117,6 +118,7 @@ export default function EmailStep({
       try {
         appleTxnId = isAppleActive ? localStorage.getItem("apple_txn_id") : null;
       } catch (e) {}
+      if (!appleTxnId) trackAuthStart("email");
       let result: { ok: boolean; error?: string; status?: number; data?: any };
 
       if (appleTxnId) {

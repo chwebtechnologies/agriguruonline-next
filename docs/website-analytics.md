@@ -11,11 +11,11 @@ The site uses analytics cookies by default for visitors whose country is identif
 | How many unique browsers did we measure? | BigQuery → Client audience | **Unique cookie-enabled browsers** counts each measured browser with analytics storage enabled once in the selected production reporting period. Report **Page views** alongside it for activity. |
 | How many came back? | GA4 → Website Audience | **Returning users** includes visitors who started a previous session. |
 | How many visitors browsed as guests? | GA4 → Visitor Counts by Login Status | Read **Total users** for `guest`. A person who later signs in can also appear under `signed_in`. The tab includes production page views with an explicit auth state. Use the SQL auth coverage result to reconcile older views under **Unknown auth state**. |
-| How many registered users came back? | GA4 → Visitor Counts by Login Status | Read **Returning users** for `signed_in` for signed-in visitors with a previous measured visit in GA4. For distinct accounts with a previous **signed-in session**, use the account return report in the [BigQuery script](website-analytics.sql). |
+| How many registered accounts came back? | First-party account and activity facts | Use the mature account cohorts in [Business analytics SQL](business-analytics.sql). GA4's signed-in Returning users slice describes measured web behavior. |
 | How long did guests and accounts spend? | GA4 → Guest and Signed-in Activity | Compare **Site Active Seconds** under `guest` and `signed_in` by **Page Group** and **Site Section**. To see a single total per state, remove Page Group and Site Section from Rows in a copy. Add **Page path and screen class** when you need individual URLs. |
 | How much time did visitors spend per page? | GA4 → Page Views and Engagement | Read page title, path, hostname, **Views**, and **Average engagement time per session**. Titles on older hits reflect what was originally received. The BigQuery page report supplies a readable label and full sanitized URL, and page performance shows time per eligible page view. |
 | Which homepage sections got the most attention? | GA4 → Homepage Section Engagement or BigQuery | Read the `home` Page Group by Site Section and Auth State. BigQuery adds distinct measured browsers with section time, share of homepage views with recorded time, average seconds when a section was seen and average seconds across views, split by language, device and auth state at entry. |
-| Which products were added? | BigQuery → Confirmed watchlist adds by catalog product | Read week, catalog name and ID, entry surface, destination, visitor country/device, successful add journeys, accounts and measured browsers. Earlier adds can have only an ID. These are watchlist saves. |
+| Which products were added? | BigQuery → Confirmed watchlist adds by catalog product | Read week, catalog name and ID, entry surface, destination, visitor country/device, successful add journeys and measured cookie-enabled browsers. Earlier adds can have only an ID. |
 | Which guests logged in or registered? | GA4 → Guest to Login or Registration | The funnel follows guest page view → auth screen → completed login or sign-up. Duplicate the funnel and change the final regex to `^login$` or `^sign_up$` when you need separate conversion counts. To see intermediate drop-offs, insert conditions on `auth_step_view` using **Auth Flow Step**. |
 | What did registered users access or click? | GA4 → Buttons and Feature Outcomes | Read the `signed_in` rows for **Page Group**, **Site Section**, **UI Action**, **UI Kind**, and **Action Result**. The tab includes control interactions (`ui_interaction`) and verified outcomes (`feature_result`). For page access alone, use Guest and Signed-in Activity, or explore `page_view` with **Page path and screen class**. |
 | How do visitors interact with a specific page? | Clarity → Heatmaps | Select an exact production URL and device, then choose Click, Scroll, Attention, or Area. Turn on **URL parameters** for paginated pages. Use **Custom tags → listing_view** to find named listing views and **auth_state** to inspect guest or signed-in sessions. |
@@ -59,9 +59,9 @@ New definitions take time to populate and apply to newly collected data. Clarity
 
 ## BigQuery reports for fundraising
 
-Open [website-analytics.sql](website-analytics.sql) in BigQuery project `agriguru-online-acd8d`, set the dates, and run it in `asia-south2`. Check the first export date and both missing-day lists before using any counts. The default covers 28 days for traction and 90 days for signup cohorts. Daily data can receive late events for up to three days. Calendar weeks at the report boundaries may be partial. The script filters to the production web stream and public website hostnames. [BigQuery export schema](https://support.google.com/analytics/answer/7029846)
+Open [website-analytics.sql](website-analytics.sql) in BigQuery project `agriguru-online-acd8d`, set the dates, and run it in `asia-south2`. Check the first export date and missing-day list before using any counts. The default 28-day window ends four days before the current date in UTC, matching the GA4 property's verified GMT reporting time zone. First-party SQL defaults to Asia/Kolkata. Use matching time boundaries for reconciliation. Exports can receive late events for up to three days. Calendar weeks at the boundaries may be partial. The script filters to the production web stream and public website hostnames. [BigQuery export schema](https://support.google.com/analytics/answer/7029846)
 
-Use the weekly report for measured browsers, sessions, signed-in accounts, signups with an account ID, lead submissions, watchlist adds, trials and confirmed paid activation events. Use the signup cohorts for signed-in return visits during days 7–13 and 30–36. Divide returns by eligible accounts for the same window. Account history starts with the available export and the script's lookback. Page timing requires the per-view ID, and lead and paid-activation columns require their new events. Use the deployment date and export coverage when comparing periods.
+Use the daily and weekly reports for measured browser, session and outcome activity. Event counts include allowed cookieless hits. Browser and session analyses require analytics storage and a pseudo ID. For first-value activation and day 7–13 or 30–36 returns, use the [first-party model](business-analytics.sql) after the service owners populate its facts. GA4's web tracker sends the coarse auth state. Use deployment dates for newly introduced events and exports for source-completeness checks.
 
 ### Investor metrics and sources
 
@@ -69,7 +69,7 @@ Use the weekly report for measured browsers, sessions, signed-in accounts, signu
 | --- | --- |
 | Website audience, acquisition and funnel drop-off | Use the BigQuery client audience result for distinct cookie-enabled browsers and page views. Use the GA4 web stream for acquisition and funnel drop-off over matching dates. The first measured landing passes `utm_source`, `utm_medium` and `utm_campaign` as GA4 campaign fields when each has a single valid label. Use short, non-personal campaign labels. Verify source, medium and campaign with a tagged test landing before using campaign conversion rates. |
 | Website conversion events | `sign_up` for completed registration, `generate_lead` for API-confirmed contact or inquiry with `lead_source`, and successful `feature_result` rows for `trial_activation` and `paid_membership_activation`. The paid event requires explicit capture API success. Reconcile activations recovered from a profile refresh or already-processed responses in billing. |
-| Activation and retention | Use measured watchlist adds, Smart Docs confirmation and contract submissions, and signup cohorts for web behavior. Smart Docs events carry a fixed action and result. Use backend account and product records for all-platform account totals, buyer/seller breakdown, active-account cohorts and operational activation rates. |
+| Activation and retention | Use measured watchlist adds and Smart Docs outcomes for web behavior. Use backend account and product records for activation and retention cohorts, account totals and buyer/seller breakdown. |
 | Qualified leads, pipeline and trade volume | Use CRM and trading records for unique qualified leads, confirmed deals and GMV. GA4 counts measured submissions. |
 | Paid memberships, renewal, churn and revenue | Use settled billing transactions and the subscription ledger for unique paying accounts, MRR, renewals, refunds and churn. Reconcile payment IDs and currency there. |
 | UX evidence | Use exact production URLs and device filters in Clarity. Capture dated aggregate examples for key pages. Recordings and heatmaps have vendor retention limits. |
@@ -90,7 +90,7 @@ In GA4, `lead_source` is registered as an event-scoped custom dimension. The app
 
 | Check | Expected result |
 | --- | --- |
-| Automatic tracking and opt-out | Open the website in a clean browser. Both scripts should load with storage denied before any interaction, and analytics cookies should be absent. Select **Stop analytics** in the footer and verify both tags stay off across reloads. Existing opt-outs should stay in effect. |
+| Automatic tracking and opt-out | In a clean QA browser use the expected regional default. A recognized non-restricted country can start in cookies mode. A restricted or unknown country starts cookieless. Test a saved choice and **Stop analytics** across reload, a second tab and back navigation. Consent settings keep ad storage denied. |
 | Tagged landing and payment return | Land on a URL with `utm_source=qa_newsletter&utm_medium=email&utm_campaign=qa_release`. Verify campaign fields and the clean `page_location` in Tag Assistant. Confirm in reporting that payment return traffic does not replace the original acquisition source. Add an unwanted referral rule only for a payment or auth hostname observed to disrupt acquisition. |
 | Website journeys | Exercise signup, returning login and logout, then a successful and a failed form submission and watchlist add. Inspect the GA4 event commands for one success event per completed action, auth state on each side of login. Use synthetic staging forms and sandbox payments. |
 | Paid and document milestones | Check an API-confirmed trial, a paid capture, a failed payment, and an already-processed payment. Only the explicit new capture path emits the paid activation outcome. Submit and fail both a Smart Docs confirmation and a contract. Check for fixed action and result values and verify document details never appear in analytics payloads. |
@@ -98,3 +98,63 @@ In GA4, `lead_source` is registered as an event-scoped custom dimension. The app
 | BigQuery delivery and consistency | Inspect the first daily table and validate its web stream ID, production hostnames and expected event names. Run coverage checks before using a date range. Compare raw event counts over the same dates and filters with GA4, then reconcile accounts and paid totals separately against backend and billing. |
 
 [GA4 inactive referral handling](https://support.google.com/analytics/answer/10327750) · [GA4 DebugView](https://support.google.com/analytics/answer/7201382)
+
+## Operating dashboard and release follow-up
+
+On 22 December 2026, Clarity masking was set to **Strict** and the domain's Search Console property was linked to **AgriGuru Online Web**. Clarity masking changes apply to new recordings. Recheck with a synthetic test replay after the setting takes effect. The BigQuery web-stream and production-host check returned 3,528 page views across 15–20 December, including 2,635 with analytics storage and a pseudo ID. There were zero exported rows with GA4 `user_id`, four measured signup events, two measured lead events and 105 `watchlist_product_added` events in that scope. These are observed browser events. [Clarity masking](https://learn.microsoft.com/en-us/clarity/clarity-masking) · [Search Console integration](https://support.google.com/analytics/answer/10737381)
+
+GA4 Enhanced Measurement is off on this stream. The event dimensions registered for reporting are **Feature Surface**, **Funnel Outcome**, **Payment Gateway**, **Membership Plan Tier**, **Membership Billing Term**, **Attempt Failure Class**, **Inquiry Kind**, and **Smart Docs Type**. New definitions populate after the property processes matching events.
+
+- **Daily.** Use GA4 Sessions and the warehouse daily scorecard alongside new web accounts, accepted inquiries, trials and paid activations from service records. Compare to the same weekday one week earlier. Confirm source dates first. Keep provisional totals separate from reviewed D−4 reporting.
+- **Weekly.** Use complete Monday–Sunday periods. Review signup, inquiry, watchlist and checkout stages with denominators. Pair weak steps with matching Clarity device and URL segments. Review Search Console's clicks and impressions by canonical page. Check browser Web Vitals p75 by metric, device and route group with sample counts.
+- **Monthly.** Use mature cohorts and finance-approved rules for trial conversion, renewal, churn, MRR and confirmed trade value. Keep currencies distinct until the FX policy is set. Combine rates from their underlying eligible populations.
+
+### Event contracts in this checkout
+
+| Flow | Events and interpretation |
+| --- | --- |
+| Auth | `auth_start` begins a valid email send or a provider credential exchange. Google and Apple activity before a credential response is outside that stage. `otp_verify_start/result` and `otp_resend_start/result` use temporary attempt IDs. Keep OTP values and email out of events. |
+| Inquiries, offers and forms | `inquiry_form_open` carries the surface and product or freight kind. `inquiry_submit_start/result` ties a valid attempt to its final outcome. `generate_lead` uses `inquiry_submit`, `offer_submit` or `contact_submit` for new events. Earlier home-watchlist offers may be grouped with inquiries. Reconcile against trade records. |
+| Watchlist and charts | Product add journeys retain their existing stages. Fractions should count distinct journeys. Freight `market_action` with `action_name=add_submit` carries the attempt ID on start and result. `market_view` supplies exposure for the chart-selection report. |
+| Membership | `membership_plan_select`, `trial_activation_start/result` and `checkout_start/result` carry bounded plan, term and gateway values. A gateway error during a retry has its own event. Capture-confirmed successful activations keep their existing key event. Billing and entitlement remain authoritative for new paid accounts. |
+| Market reports and editorial | A public report reader has a safe report path separate from the paginated list. `report_access_result` describes the visible access state. `market_report_open` fires for a usable PDF reader. File links capture click intent. `content_engaged` requires 30 foreground seconds and 50% article progress. `editorial_market_cta` records named public destinations. |
+| Search and alerts | `catalog_search_result` records committed debounced results using count buckets, including an explicit request failure outcome. `alert_create_result` records a user-created price alert. Delivery rates need notification service records. |
+| Smart Docs and Web Vitals | `smart_docs_workspace_ready` describes a displayed signed-in workspace. `smart_docs_submit_start/result` carries a fixed confirmation or contract type. `web_vital` carries name, value, metric ID, navigation type and optional public release label. LCP and INP use milliseconds. CLS is unitless. Browser vitals in this implementation use analytics-cookies mode. |
+
+Use `attempt_id`, `journey_id`, `metric_id` and `ag_page_view_id` for BigQuery joins. Use bounded dimensions such as `surface`, `method`, `outcome`, `gateway`, `plan_tier` and `document_type` for GA4 reporting when needed. Use linked Search Console aggregates for SEO and retain GA4 session-based traffic independently.
+
+### First-party sources and reporting contract
+
+[Business analytics SQL](business-analytics.sql) reads permissioned facts from the chosen BigQuery reporting dataset. The frontend has per-user service calls. Product-wide exports, billing settlements and CRM status history require the corresponding source owners. Each table below has one row per stated key. Use opaque internal identifiers inside the reporting project and publish aggregate results.
+
+| Table | Grain and expected fields |
+| --- | --- |
+| `source_status` | A completed ingestion checkpoint with `source STRING` and exclusive `complete_through TIMESTAMP`. Publish the checkpoint only after its load and reconciliation succeed. |
+| `accounts` | Account with `account_key STRING`, `created_at TIMESTAMP`, `origin STRING` including `web` and `unknown`. Preserve account creation provenance. |
+| `core_actions` | Persisted action with stable `action_key STRING`, `account_key STRING`, `occurred_at TIMESTAMP`, `action STRING`. Allowed milestones are commodity/freight saved, alert created, inquiry accepted, confirmation submitted and contract submitted. |
+| `trade_inquiries` | Accepted trade inquiry with `inquiry_key STRING`, `accepted_at TIMESTAMP`, first substantive `first_reply_at TIMESTAMP`, and `origin STRING`. |
+| `billing_accounts` | Account with `account_key STRING`, canonical `trial_started_at TIMESTAMP`, `trial_expires_at TIMESTAMP`, `first_paid_at TIMESTAMP`. Resolve gateway retries, refunds and entitlement status upstream. |
+| `crm_leads` and `confirmed_deals` | CRM lead key with `accepted_at`, `qualified_at` timestamps and `source STRING`. Confirmed deal key with `confirmed_at TIMESTAMP`, `amount NUMERIC`, `currency STRING`. Use `crm` watermark only after both feeds complete. |
+| `paid_month_end` and `first_renewals` | Account-month-currency snapshot with `month_start DATE`, `currency STRING`, `opening_paid BOOL`, `closing_paid BOOL`, `closing_mrr NUMERIC`. First-renewal row per eligible subscription with `first_renewal_due_at` and `renewed_at` timestamps. |
+
+Set the inquiry SLA, lead qualification window, and trial/renewal grace periods once the business owners approve them. Null configuration yields an unavailable KPI. Review source coverage before interpreting zeros, and compare paid and trade outcomes to their source totals. The managed project currently runs in BigQuery sandbox. Scheduled queries need a billing-enabled project and permissions for BigQuery Data Transfer Service. Until configured, use the read-only reporting queries and workbook inputs for signed-off aggregate updates. [BigQuery sandbox](https://docs.cloud.google.com/bigquery/docs/sandbox) · [Scheduled query permissions](https://docs.cloud.google.com/bigquery/docs/scheduling-queries)
+
+### Manual release and refresh
+
+1. Build and release the frontend with the existing VPS procedure. Use the existing production measurement IDs and keep test mode off in production. Use dedicated test IDs in staging. Set `NEXT_PUBLIC_ANALYTICS_RELEASE` to the short release revision so Web Vitals can be compared across releases.
+2. Follow the verification table for the public smoke check and controlled signup, inquiry, watchlist, trial, payment and Smart Docs paths. Capture only redacted or synthetic evidence. Verify each event in GA4 and run the Clarity replay masking checks before saving funnel definitions.
+3. Use the GA4 web-stream report for traffic and Search Console for organic clicks and impressions. For confirmed warehouse figures, run [the website query](website-analytics.sql) from [BigQuery Studio](https://console.cloud.google.com/bigquery?project=agriguru-online-acd8d), check the missing dates, and open the daily scorecard result. Enter confirmed counts and matching previous-week dates in the workbook. Keep unknown account, billing, or inquiry figures unavailable until the corresponding source owner supplies the totals.
+4. Start with manual refresh on the existing sandbox. Connect scheduled jobs and Looker Studio to approved aggregate tables when a billing-enabled project is available. Keep raw tables and sensitive replays restricted. [Looker Studio BigQuery connector](https://docs.cloud.google.com/data-studio/connect-to-google-bigquery)
+
+### Clarity funnel release checks
+
+Verify each journey in a separate QA Clarity project using synthetic accounts and cookie-enabled sessions. Use exact production page URLs for heatmaps and review the device selection and sample before interpreting UX.
+
+| Funnel | Ordered steps |
+| --- | --- |
+| Signup | Login page → `auth_start` → `auth_step_register` → `sign_up`. Use a separate returning-login funnel. |
+| Watchlist | `add_product_form_open` → `watchlist_product_added`. Compare Home and Product Charts through the page group or route filters. |
+| Trial | Membership page → `trial_activation_start` → `trial_activation_success`. |
+| Paid | Membership page → `checkout_start` → `paid_membership_activation_success`. Use billing to reconcile recovered or already-processed transactions. |
+
+Save production funnels after observing all relevant steps in fresh controlled recordings and verifying Strict masking on login, KYC, inquiry, checkout and Smart Docs. Keep account, document, payment, and inquiry details out of any shared QA evidence. [Clarity funnels](https://learn.microsoft.com/en-us/clarity/setup-and-installation/funnels)

@@ -12,6 +12,12 @@ const controls = [
 const actionEvents = ['click', 'auxclick', 'submit', 'change'] as const
 const idleAfter = 60_000
 const flushEvery = 15_000
+const marketDestinations = new Set(['category', 'product', 'product-charts', 'freight-charts', 'membership'])
+
+function isEditorialDetail(page: AnalyticsPage) {
+  return (page.group === 'news' || page.group === 'market-updates') && page.listingPage === undefined
+    && page.path.split('/').filter(Boolean).length === 3
+}
 
 function authoredName(value: string | null | undefined) {
   return value && /^[a-z][a-z0-9_-]{1,39}$/.test(value) ? value : undefined
@@ -82,6 +88,14 @@ function trackInteraction(event: Event) {
       : undefined,
     site_section: section,
   })
+  if ((event.type === 'click' || event.type === 'auxclick') && destination &&
+      marketDestinations.has(destination)) {
+    const url = new URL(window.location.href)
+    const page = describeAnalyticsPage(url.pathname, url.searchParams)
+    if (isEditorialDetail(page)) {
+      trackFeatureEvent('editorial_market_cta', { content_type: page.group, destination_group: destination })
+    }
+  }
 }
 
 export function trackAuthStep(step: 'email' | 'otp' | 'register') {
@@ -89,16 +103,49 @@ export function trackAuthStep(step: 'email' | 'otp' | 'register') {
   trackClarityEvent(`auth_step_${step}`)
 }
 
-export function trackSiteOutcome(action: string, success: boolean) {
-  trackFeatureEvent('feature_result', { ui_action: action, result: success ? 'success' : 'failure' })
+export function trackAuthStart(method: 'email' | 'google' | 'apple') {
+  trackFeatureEvent('auth_start', { method })
+  trackClarityEvent('auth_start')
+}
+
+export function trackSiteOutcome(action: string, success: boolean, details: Record<string, string | number | undefined> = {}) {
+  trackFeatureEvent('feature_result', { ...details, ui_action: action, result: success ? 'success' : 'failure' })
   trackClarityEvent(`${action}_${success ? 'success' : 'failure'}`)
 
-  if (success && (action === 'contact_submit' || action === 'inquiry_submit')) {
-    trackFeatureEvent('generate_lead', { lead_source: action })
+  if (success && (action === 'contact_submit' || action === 'inquiry_submit' || action === 'offer_submit')) {
+    trackFeatureEvent('generate_lead', { ...details, lead_source: action })
   }
   if (success && (action === 'trial_activation' || action === 'paid_membership_activation')) {
-    trackFeatureEvent(`${action}_success`, {})
+    trackFeatureEvent(`${action}_success`, details)
   }
+}
+
+type AttemptKind = 'otp_verify' | 'otp_resend' | 'inquiry_submit' | 'trial_activation' | 'checkout' | 'smart_docs_submit'
+type AttemptOutcome = 'success' | 'failure' | 'blocked' | 'cancelled' | 'recovered'
+type FailureClass = 'rejected' | 'expired' | 'rate_limited' | 'session_required' | 'request_error' | 'gateway' | 'capture'
+
+export function beginSiteAttempt(kind: AttemptKind, details: Record<string, string | number | undefined> = {}) {
+  if (kind === 'trial_activation' || kind === 'checkout') trackClarityEvent(`${kind}_start`)
+  const identity = getAnalyticsContext()
+  if (!identity) return () => undefined
+
+  const url = new URL(window.location.href)
+  const page = describeAnalyticsPage(url.pathname, url.searchParams)
+  const attemptId = typeof window.crypto?.randomUUID === 'function' ? window.crypto.randomUUID() :
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  const params = { ...details, attempt_id: attemptId }
+  const started = trackFeatureEvent(`${kind}_start`, params, { page, identity })
+  let finished = false
+  return (outcome: AttemptOutcome, failureClass?: FailureClass) => {
+    if (!started || finished) return
+    finished = true
+    trackFeatureEvent(`${kind}_result`, { ...params, outcome, failure_class: failureClass }, { page, identity })
+  }
+}
+
+export function membershipAnalyticsFields(planName: string, annual: boolean) {
+  const tier = /\b(silver|gold|platinum)\b/i.exec(planName)?.[1]?.toLowerCase() ?? 'other'
+  return { plan_tier: tier, billing_term: annual ? 'annual' : 'monthly' }
 }
 
 export function monitorSitePage(page: AnalyticsPage, viewId: string) {
@@ -109,10 +156,30 @@ export function monitorSitePage(page: AnalyticsPage, viewId: string) {
   let lastFlush = sampledAt
   let section = visibleSection()
   const elapsedBySection = new Map<string, number>()
+  const editorial = isEditorialDetail(page)
+  let article: Element | null = null
+  let articleSeconds = 0
+  let articleProgress = 0
+  let engaged = false
+  let workspaceRecorded = false
+
+  function sampleArticle(elapsed: number) {
+    if (!editorial || engaged) return
+    if (!article?.isConnected) article = document.querySelector('[data-analytics-article]')
+    if (!article?.isConnected) return
+    const { top, bottom, height } = article.getBoundingClientRect()
+    if (top >= window.innerHeight || bottom <= 0 || height <= 0) return
+    articleSeconds += elapsed / 1000
+    articleProgress = Math.max(articleProgress, Math.min(1, (window.innerHeight - top) / height))
+    if (articleSeconds >= 30 && articleProgress >= 0.5 && identity) {
+      engaged = trackFeatureEvent('content_engaged', { content_type: page.group }, { page, viewId, identity })
+    }
+  }
 
   function sample(now: number) {
     const elapsed = Math.min(now, lastActivity + idleAfter) - sampledAt
     if (visible && identity && elapsed > 0) {
+      sampleArticle(elapsed)
       elapsedBySection.set(section, (elapsedBySection.get(section) ?? 0) + elapsed)
     }
     sampledAt = now
@@ -145,6 +212,10 @@ export function monitorSitePage(page: AnalyticsPage, viewId: string) {
     if (!visible && isVisible) lastActivity = now
     visible = isVisible
     if (visible && now < lastActivity + idleAfter) section = visibleSection()
+    if (!workspaceRecorded && page.group === 'smart-docs' && isVisible &&
+        document.querySelector('[data-analytics-section="smart_docs_workspace"]')) {
+      workspaceRecorded = trackFeatureEvent('smart_docs_workspace_ready', {}, { page, viewId, identity: identity ?? undefined })
+    }
     if (now - lastFlush >= flushEvery) flush(now)
   }
 

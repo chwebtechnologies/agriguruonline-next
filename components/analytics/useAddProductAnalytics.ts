@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useSyncExternalStore } from 'react'
 import { gaMeasurementId, isAnalyticsActive, subscribeToAnalyticsPreference } from '@/lib/analytics-consent'
 import { getAnalyticsContext, trackFeatureEvent } from '@/lib/google-analytics'
+import { trackClarityEvent } from '@/lib/microsoft-clarity'
 import { catalogId, createMarketId, sameMarketIdentity, startWatchlistFollowup, type MarketSurface } from '@/lib/market-analytics'
 
 const fields = ['category', 'country', 'product', 'ship_by', 'incoterm', 'loading_port', 'destination_port'] as const
@@ -95,6 +96,7 @@ export function useAddProductAnalytics(
     journey.formMode = mode
     journey.opened = true
     emit(journey, 'add_product_form_open')
+    trackClarityEvent('add_product_form_open')
     return journey
   }
 

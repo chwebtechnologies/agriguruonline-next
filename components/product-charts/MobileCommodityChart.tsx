@@ -1,6 +1,7 @@
 'use client';
 
 import { useMarketExposure } from '@/components/analytics/useMarketExposure';
+import { trackFeatureEvent } from '@/lib/google-analytics';
 import { catalogId, trackMarketAction, type MarketContext } from '@/lib/market-analytics';
 import React, { useState, useEffect, useLayoutEffect, useMemo, memo, useRef, useCallback } from 'react';
 import Image from 'next/image';
@@ -1724,6 +1725,9 @@ export default function MobileCommodityChart({
       }
     }
     setAlertError('');
+    const recordCreation = (outcome: 'success' | 'failure') => {
+      if (!editingAlertId) trackFeatureEvent('alert_create_result', { alert_type: isFreight ? 'freight' : 'product', outcome });
+    };
 
     try {
       const editingAlert = chartAlerts.find(a => String(a.id) === String(editingAlertId));
@@ -1768,6 +1772,7 @@ export default function MobileCommodityChart({
         /forbidden/i.test(resMsg);
 
       if (!isErrorMsg && res?.success) {
+        recordCreation('success');
         chartAction('alert_submit', alertAction, 'success');
         setShowAlertInput(false);
         setAlertInputValue('');
@@ -1782,6 +1787,7 @@ export default function MobileCommodityChart({
         }
         setRefreshAlerts(prev => prev + 1);
       } else {
+        recordCreation('failure');
         chartAction('alert_submit', alertAction, 'failure');
         const errorText = res?.error || res?.message || 'Failed to save alert.';
         setAlertSuccess('');
@@ -1827,6 +1833,7 @@ export default function MobileCommodityChart({
       }
     } catch (e: any) {
       toast.error('Network error. Please try again.');
+      recordCreation('failure');
       chartAction('alert_submit', alertAction, 'failure');
       setAlertError('Network error. Please try again.');
     }

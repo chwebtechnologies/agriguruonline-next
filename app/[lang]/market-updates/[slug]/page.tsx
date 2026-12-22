@@ -353,7 +353,7 @@ export default async function MarketUpdateDetailPage(props: { params: Promise<{ 
               </div>
 
               {/* ARTICLE CONTENT */}
-              <article className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
+              <article data-analytics-article className="grid-area-content w-full max-w-full min-w-0 bg-card rounded-b-2xl rounded-t-none md:rounded-2xl border border-border p-4 sm:p-7 md:p-8 shadow-xs flex flex-col overflow-hidden self-start md:h-auto">
                 
                 {/* Title with minimal bottom margin for flush player placement */}
                 <h1 

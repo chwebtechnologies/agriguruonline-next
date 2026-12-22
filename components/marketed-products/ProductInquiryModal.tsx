@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useInquiryAnalytics } from '@/components/analytics/useInquiryAnalytics';
 import { InquiryDialog } from '@/components/inquiries/InquiryDialog';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { DateRangePicker } from '@/components/ui/DateRangePicker';
@@ -23,6 +24,7 @@ export interface ProductInquiryModalProps {
   containers?: any[];
   paymentTerms?: any[];
   actionType?: 'buy' | 'sell';
+  analyticsSurface?: 'product_detail' | 'product_charts';
   initialValues?: {
     shipBy?: string;
     shippingTerm?: string;
@@ -56,9 +58,12 @@ export function ProductInquiryModal({
   containers = [],
   paymentTerms = [],
   actionType = 'buy',
+  analyticsSurface = 'product_detail',
   initialValues,
   readOnlyFields
 }: ProductInquiryModalProps) {
+  const submittingRef = useRef(false);
+  const beginSubmit = useInquiryAnalytics(isOpen, analyticsSurface, 'product', actionType === 'sell');
   const [formData, setFormData] = useState({
     shipBy: initialValues?.shipBy || '',
     shippingTerm: initialValues?.shippingTerm || '',
@@ -416,6 +421,8 @@ export function ProductInquiryModal({
   );
 
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
     
     const formatDate = (date: Date) => {
@@ -475,8 +482,10 @@ export function ProductInquiryModal({
       lang_code: lang
     };
     
+    const finish = beginSubmit();
     try {
       const res = await submitTradingInquiry(payload);
+      finish(res?.success ? 'success' : 'failure');
       if (res?.success) {
         toast.success(actionType === 'sell' ? "Offer submitted successfully!" : "Inquiry submitted successfully!");
         onClose();
@@ -492,8 +501,10 @@ export function ProductInquiryModal({
         }
       }
     } catch (error) {
+      finish('failure', true);
       toast.error("An error occurred. Please try again.");
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

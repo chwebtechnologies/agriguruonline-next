@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import Link from '@/components/ui/FastLink'
 import ReportReader from '@/components/marketReports/ReportReader'
+import ReportAccessAnalytics from '@/components/marketReports/ReportAccessAnalytics'
 import { getValidAuthToken } from '@/lib/auth-token'
 import { getMarketReportFile } from '@/lib/market-report-access'
 import {
@@ -48,15 +49,16 @@ export default async function MarketReportPage({ params }: ReportPageProps) {
   return (
     <>
       {file?.isPdf ? (
-        <ReportReader fileHref={fileHref} title={title} downloadLabel={dict.common.download_report} labels={labels} />
+        <ReportReader key={slug} fileHref={fileHref} title={title} downloadLabel={dict.common.download_report} labels={labels} />
       ) : (
         <div className="mx-auto w-full max-w-lg">
+          <ReportAccessAnalytics key={slug} status={file ? 'download_available' : token ? 'membership_required' : 'login_required'} />
           <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-border bg-card">
             <ImageWithSkeleton src={cover} alt={title} fill priority className="object-contain" sizes="(max-width: 560px) 100vw, 32rem" />
           </div>
 
           {file ? (
-            <a href={fileHref} download className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+            <a href={fileHref} download data-analytics-action="download_report_file" className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
               <i aria-hidden="true" className="fa-solid fa-download" />
               {dict.common.download_report}
             </a>

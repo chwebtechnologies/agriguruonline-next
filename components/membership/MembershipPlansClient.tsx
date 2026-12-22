@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useRef, useTransition } from 'react';
+import { trackFeatureEvent } from '@/lib/google-analytics';
+import { membershipAnalyticsFields } from '@/lib/site-analytics';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { MembershipPlan, InitiateUpgradeResponse } from '@/lib/api/user.service';
@@ -128,6 +130,7 @@ export default function MembershipPlansClient({
   const handleSelectPlan = (plan: MembershipPlan) => {
     if (loadingPlanId) return;
     const duration = billingInterval.toUpperCase() as 'MONTHLY' | 'YEARLY';
+    trackFeatureEvent('membership_plan_select', membershipAnalyticsFields(plan.plan_name, duration === 'YEARLY'));
 
     // Case 1: Guest User (not logged in) -> Persist and redirect to login
     if (!profile) {

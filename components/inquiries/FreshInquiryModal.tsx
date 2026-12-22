@@ -1,6 +1,6 @@
 'use client';
 
-import { trackSiteOutcome } from '@/lib/site-analytics';
+import { useInquiryAnalytics } from '@/components/analytics/useInquiryAnalytics';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
@@ -62,6 +62,7 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
   const title = isProduct ? (isOffer ? 'Product Offer' : 'Product Inquiry') : 'Freight Inquiry';
   const action = isOffer ? 'offer' : 'inquiry';
   const ready = options?.status === 'ready';
+  const beginSubmit = useInquiryAnalytics(ready, 'home_watchlist', kind, isOffer);
   const catalogPorts = ready ? options.ports : [];
   const matchingPorts = isProduct
     ? catalogPorts.filter(port => fields.countryId && port.countryId === fields.countryId)
@@ -163,6 +164,7 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
     const price = read('price');
 
     submittingRef.current = true;
+    const finish = beginSubmit();
     setSubmitting(true);
     setError('');
     try {
@@ -179,7 +181,7 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
         endDate: format(dates.end, 'yyyy-MM-dd'),
         comment: read('comment'),
       }, lang);
-      trackSiteOutcome("inquiry_submit", Boolean(result.success));
+      finish(result.success ? 'success' : result.status === 'login' ? 'blocked' : 'failure');
       if (result.success) {
         onSubmitResult?.('success');
         toast.success(result.message);
@@ -192,7 +194,7 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
         if (result.status === 'login') router.push(`/${lang}/login`);
       }
     } catch {
-      trackSiteOutcome('inquiry_submit', false);
+      finish('failure', true);
       onSubmitResult?.('failure');
       setError(`Could not submit your ${action}. Please try again.`);
     } finally {

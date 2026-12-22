@@ -1,6 +1,7 @@
 "use client";
 
 import { trackSuccessfulAuth } from "@/lib/google-analytics";
+import { beginSiteAttempt } from "@/lib/site-analytics";
 import { useState, useRef, useEffect, useTransition } from "react";
 import { toast } from "sonner";
 import { createSession, serverVerifyOtp, serverVerifyAppleOtp, serverSendOtp, serverSendOtpApple } from "@/app/actions/auth";
@@ -18,6 +19,7 @@ export default function OtpStep({ email, onBack, onVerify, lang, dict }: OtpStep
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isPending, startTransition] = useTransition();
+  const verifying = useRef(false);
   const [countdown, setCountdown] = useState(120);
   const [error, setError] = useState("");
 
@@ -61,12 +63,14 @@ export default function OtpStep({ email, onBack, onVerify, lang, dict }: OtpStep
           appleTxnId = localStorage.getItem("apple_txn_id");
         } catch (e) {}
 
-        let result;
-        if (appleTxnId) {
-          result = await serverSendOtpApple(email, appleTxnId, lang);
-        } else {
-          result = await serverSendOtp(email, lang);
-        }
+        const finish = beginSiteAttempt("otp_resend", { method: appleTxnId ? "apple" : "email" });
+        const result = await (appleTxnId
+          ? serverSendOtpApple(email, appleTxnId, lang)
+          : serverSendOtp(email, lang)).catch(error => {
+          finish("failure", "request_error");
+          throw error;
+        });
+        finish(result.ok ? "success" : "failure", result.ok ? undefined : "rejected");
 
         if (!result.ok) {
           const errorMessage = result.error || "Failed to resend OTP. Please try again.";
@@ -92,6 +96,8 @@ export default function OtpStep({ email, onBack, onVerify, lang, dict }: OtpStep
   const isExpired = error.toLowerCase().includes("expired");
 
   const handleVerify = (otpString: string) => {
+    if (verifying.current) return;
+    verifying.current = true;
     setError("");
     startTransition(async () => {
       try {
@@ -100,12 +106,15 @@ export default function OtpStep({ email, onBack, onVerify, lang, dict }: OtpStep
           appleTxnId = localStorage.getItem("apple_txn_id");
         } catch (e) {}
 
-        let result;
-        if (appleTxnId) {
-          result = await serverVerifyAppleOtp(email, otpString, appleTxnId, lang);
-        } else {
-          result = await serverVerifyOtp(email, otpString, lang);
-        }
+        const finish = beginSiteAttempt("otp_verify", { method: appleTxnId ? "apple" : "email" });
+        const result = await (appleTxnId
+          ? serverVerifyAppleOtp(email, otpString, appleTxnId, lang)
+          : serverVerifyOtp(email, otpString, lang)).catch(error => {
+          finish("failure", "request_error");
+          throw error;
+        });
+        finish(result.ok ? "success" : "failure", result.ok ? undefined :
+          result.status === 429 ? "rate_limited" : /expired/i.test(result.error ?? "") ? "expired" : "rejected");
         
         if (!result.ok) {
           const errMsg = result.error || "Invalid OTP. Please try again.";
@@ -148,6 +157,8 @@ export default function OtpStep({ email, onBack, onVerify, lang, dict }: OtpStep
         const errMsg = err?.message || "Something went wrong verifying the OTP.";
         setError(errMsg);
         toast.error(errMsg);
+      } finally {
+        verifying.current = false;
       }
     });
   };

@@ -41,6 +41,8 @@ export function InquiryDialog({ title, description, icon, onClose, children, foo
     <div
       ref={dialogRef}
       data-inquiry-dialog
+      data-clarity-mask="true"
+      data-analytics-section="inquiry_form"
       className={`${styles.dialog} fixed inset-0 z-[1000001] isolate flex items-center justify-center px-4 py-6 outline-none`}
       role="dialog"
       aria-modal="true"

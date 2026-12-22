@@ -19,6 +19,7 @@ import GuestAppPromo from '@/components/modals/GuestAppPromo'
 import { ThemeProvider } from '@/components/providers/ThemeProvider'
 import OfflineNotification from '@/components/layout/OfflineNotification'
 import Analytics from '@/components/analytics/Analytics'
+import AnalyticsWebVitals from '@/components/analytics/WebVitals'
 import { analyticsEnabled } from '@/lib/analytics-consent'
 
 import '../globals.css'
@@ -204,6 +205,7 @@ export default async function LocalizedRootLayout(props: {
         {analyticsEnabled && (
           <Suspense fallback={null}>
             <Analytics />
+            <AnalyticsWebVitals />
           </Suspense>
         )}
         <ThemeProvider>

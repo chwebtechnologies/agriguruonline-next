@@ -1,7 +1,7 @@
 'use client';
 
 import { useMarketExposure, useMarketOverlay } from '@/components/analytics/useMarketExposure';
-import { catalogId, trackMarketAction, type MarketContext } from '@/lib/market-analytics';
+import { catalogId, createMarketId, trackMarketAction, type MarketContext } from '@/lib/market-analytics';
 
 import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
 
@@ -188,6 +188,7 @@ export default function FreightChartClient({
   const [polLoading, setPolLoading] = useState(false);
   const [podLoading, setPodLoading] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
+  const addingRef = useRef(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Dropdown selection states
@@ -387,9 +388,11 @@ export default function FreightChartClient({
 
   // 4. Handle Add Freight
   const handleAddFreight = async () => {
-    if (!isAddFreightEnabled || isAdding) return;
+    if (!isAddFreightEnabled || addingRef.current) return;
 
-    trackMarketAction(market, 'add_submit');
+    addingRef.current = true;
+    const attempt_id = createMarketId();
+    trackMarketAction(market, 'add_submit', { attempt_id });
     setIsAdding(true);
     try {
       const payload = {
@@ -399,7 +402,7 @@ export default function FreightChartClient({
       };
 
       const result = await addFavoritePortAction(payload, lang);
-      trackMarketAction(market, 'add_submit', { outcome: result.success ? 'success' : 'failure' });
+      trackMarketAction(market, 'add_submit', { attempt_id, outcome: result.success ? 'success' : 'failure' });
 
       if (result.success) {
         toast.success('Freight added to chart successfully!');
@@ -424,10 +427,11 @@ export default function FreightChartClient({
         }
       }
     } catch (err: any) {
-      trackMarketAction(market, 'add_submit', { outcome: 'failure' });
+      trackMarketAction(market, 'add_submit', { attempt_id, outcome: 'failure' });
       console.error('Error adding freight:', err);
       toast.error('An error occurred while adding freight');
     } finally {
+      addingRef.current = false;
       setIsAdding(false);
     }
   };

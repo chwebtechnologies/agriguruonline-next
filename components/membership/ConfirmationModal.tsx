@@ -1,6 +1,7 @@
 'use client';
 
-import { trackSiteOutcome } from '@/lib/site-analytics';
+import { beginSiteAttempt, membershipAnalyticsFields, trackSiteOutcome } from '@/lib/site-analytics';
+import { trackFeatureEvent } from '@/lib/google-analytics';
 import React, { useEffect, useState, useTransition, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -226,6 +227,8 @@ export default function ConfirmationModal({
   const [paypalSubscriptionId, setPaypalSubscriptionId] = useState<string | null>(null);
   const [paypalError, setPaypalError] = useState<string | null>(null);
   const paypalRequestRef = useRef(0);
+  const paypalAttempt = useRef<ReturnType<typeof beginSiteAttempt> | null>(null);
+  const trialInFlight = useRef(false);
 
   const paypalEnvironment = process.env.NEXT_PUBLIC_PAYPAL_ENV === 'sandbox' ? 'sandbox' : 'production';
   const paypalClientId = process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID?.trim();
@@ -257,6 +260,7 @@ export default function ConfirmationModal({
   const isFreeTrial = Boolean(orderDetails?.is_free_trial_applicable);
   const planName = orderDetails?.new_membership_plan?.plan_name || 'Membership Plan';
   const isYearly = String(orderDetails?.membership_duration || '').toUpperCase() === 'YEARLY';
+  const planAnalytics = membershipAnalyticsFields(planName, isYearly);
   const duration = isYearly ? 'Annual' : 'Monthly';
   const trialDays = orderDetails?.free_trial_days || 90;
   const inrAmount = Number(orderDetails?.inr_amount ?? 0);
@@ -480,6 +484,9 @@ export default function ConfirmationModal({
    * Single-click Free Trial Activation Handler
    */
   const handleConfirmTrial = () => {
+    if (trialInFlight.current) return;
+    trialInFlight.current = true;
+    const finish = beginSiteAttempt('trial_activation', planAnalytics);
     startTransition(async () => {
       try {
         const payload: {
@@ -506,15 +513,17 @@ export default function ConfirmationModal({
         const result = await startTrialAction(payload, lang);
 
         if (!result.success) {
-          trackSiteOutcome("trial_activation", false);
+          finish('failure', 'rejected');
+          trackSiteOutcome("trial_activation", false, planAnalytics);
           toast.error(result.error || 'Failed to activate free trial. Please try again.');
           return;
         }
 
-        trackSiteOutcome('trial_activation', true);
+        finish('success');
+        trackSiteOutcome('trial_activation', true, planAnalytics);
         await handlePostActivationSuccess(result.message || 'Free trial activated successfully!');
       } catch (err: any) {
-        trackSiteOutcome('trial_activation', false);
+        finish('failure', 'request_error');
         console.error('[ConfirmationModal] startTrial error:', err);
         const msg = err?.message || '';
         if (/unexpected response/i.test(msg)) {
@@ -523,6 +532,8 @@ export default function ConfirmationModal({
         } else {
           toast.error(msg || 'Something went wrong activating free trial.');
         }
+      } finally {
+        trialInFlight.current = false;
       }
     });
   };
@@ -533,11 +544,14 @@ export default function ConfirmationModal({
   const handleSelectRazorpay = async () => {
     if (isPending || initiatingGateway) return;
     setInitiatingGateway('razorpay');
+    const paymentAnalytics = { ...planAnalytics, gateway: 'razorpay' };
+    const finish = beginSiteAttempt('checkout', paymentAnalytics);
 
     try {
       // 1. Ensure Razorpay checkout.js script is loaded
       const isLoaded = await loadRazorpayScript();
       if (!isLoaded || !(window as any).Razorpay) {
+        finish('failure', 'gateway');
         toast.error('Unable to load Razorpay payment gateway. Please check your connection.');
         setInitiatingGateway(null);
         return;
@@ -578,6 +592,7 @@ export default function ConfirmationModal({
       const res = await callCreateSubscription(payload, lang);
 
       if (!res.success || !res.data) {
+        finish('failure', 'gateway');
         toast.error(res.error || 'Failed to initialize Razorpay subscription.');
         setInitiatingGateway(null);
         return;
@@ -603,14 +618,8 @@ export default function ConfirmationModal({
         process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
         'rzp_test_j3ELiTPkGdMNBq';
 
-      console.log('[Razorpay Debug Info]:', {
-        subscriptionId,
-        keyId,
-        backendResponseData: data,
-        planInrAmount: inrAmount,
-      });
-
       if (!subscriptionId) {
+        finish('failure', 'gateway');
         toast.error('No subscription ID received from payment gateway.');
         setInitiatingGateway(null);
         return;
@@ -642,17 +651,20 @@ export default function ConfirmationModal({
               try {
                 const refreshed = await refreshUserProfileAction(lang);
                 if (refreshed.success && refreshed.data?.membership?.plan_name) {
+                  finish('recovered');
                   await handlePostActivationSuccess('Razorpay subscription verified and activated!');
                   return;
                 }
               } catch {}
 
+              finish('failure', 'capture');
               toast.error(captureRes.error || 'Payment verification failed. Please contact support.');
               setInitiatingGateway(null);
               return;
             }
 
-            if (captureRes.captureConfirmed) trackSiteOutcome('paid_membership_activation', true);
+            finish(captureRes.captureConfirmed ? 'success' : 'recovered');
+            if (captureRes.captureConfirmed) trackSiteOutcome('paid_membership_activation', true, paymentAnalytics);
             await handlePostActivationSuccess(
               captureRes.message || 'Razorpay subscription verified and activated!'
             );
@@ -661,10 +673,12 @@ export default function ConfirmationModal({
             try {
               const refreshed = await refreshUserProfileAction(lang);
               if (refreshed.success && refreshed.data?.membership?.plan_name) {
+                finish('recovered');
                 await handlePostActivationSuccess('Razorpay subscription verified and activated!');
                 return;
               }
             } catch {}
+            finish('failure', 'capture');
             toast.error(err?.message || 'Payment verification failed.');
             setInitiatingGateway(null);
           }
@@ -684,6 +698,7 @@ export default function ConfirmationModal({
         },
         modal: {
           ondismiss: function () {
+            finish('cancelled');
             setInitiatingGateway(null);
             toast.info('Razorpay payment cancelled.');
           },
@@ -700,12 +715,14 @@ export default function ConfirmationModal({
 
       const rzpInstance = new (window as any).Razorpay(options);
       rzpInstance.on('payment.failed', function (resp: any) {
+        trackFeatureEvent('checkout_gateway_error', { ...paymentAnalytics, failure_class: 'gateway' });
         console.error('[Razorpay Payment Failed]:', resp.error);
         toast.error(resp.error?.description || 'Razorpay payment was not completed.');
         setInitiatingGateway(null);
       });
       rzpInstance.open();
     } catch (err: any) {
+      finish('failure', 'request_error');
       console.error('[handleSelectRazorpay] Error:', err);
       const msg = err?.message || '';
       if (/unexpected response/i.test(msg)) {
@@ -722,6 +739,8 @@ export default function ConfirmationModal({
 
   const content = (
     <div
+      data-clarity-mask="true"
+      data-analytics-section="membership_checkout"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirmation-modal-title"
@@ -976,9 +995,13 @@ export default function ConfirmationModal({
                         <PayPalSubscriptionButtons
                           preCreatedSubscriptionId={paypalSubscriptionId || ''}
                           onInitiateCallback={() => {
+                            paypalAttempt.current = beginSiteAttempt('checkout', { ...planAnalytics, gateway: 'paypal' });
                             setInitiatingGateway('paypal');
                           }}
                           onApproveCallback={async (subscriptionID, orderID) => {
+                            const paymentAnalytics = { ...planAnalytics, gateway: 'paypal' };
+                            const finish = paypalAttempt.current ?? beginSiteAttempt('checkout', paymentAnalytics);
+                            paypalAttempt.current = null;
                             const effectiveSubId = subscriptionID || paypalSubscriptionId || orderID || '';
                             const effectiveOrderId = orderID || effectiveSubId;
                             setInitiatingGateway('paypal');
@@ -996,18 +1019,21 @@ export default function ConfirmationModal({
                                 try {
                                   const refreshed = await refreshUserProfileAction(lang);
                                   if (refreshed.success && refreshed.data?.membership?.plan_name) {
+                                    finish('recovered');
                                     await handlePostActivationSuccess('PayPal subscription activated successfully!');
                                     return;
                                   }
                                 } catch {}
 
+                                finish('failure', 'capture');
                                 toast.error(captureRes.error || 'PayPal verification failed.');
                                 setInitiatingGateway(null);
                                 onClose();
                                 return;
                               }
 
-                              if (captureRes.captureConfirmed) trackSiteOutcome('paid_membership_activation', true);
+                              finish(captureRes.captureConfirmed ? 'success' : 'recovered');
+                              if (captureRes.captureConfirmed) trackSiteOutcome('paid_membership_activation', true, paymentAnalytics);
                               await handlePostActivationSuccess(
                                 captureRes.message || 'PayPal subscription activated successfully!'
                               );
@@ -1016,11 +1042,13 @@ export default function ConfirmationModal({
                               try {
                                 const refreshed = await refreshUserProfileAction(lang);
                                 if (refreshed.success && refreshed.data?.membership?.plan_name) {
+                                  finish('recovered');
                                   await handlePostActivationSuccess('PayPal subscription activated successfully!');
                                   return;
                                 }
                               } catch {}
 
+                              finish('failure', 'capture');
                               const msg = err?.message || '';
                               if (/unexpected response/i.test(msg)) {
                                 toast.error('Session expired. Please sign in again.');
@@ -1033,6 +1061,8 @@ export default function ConfirmationModal({
                             }
                           }}
                           onErrorCallback={(err: any) => {
+                            paypalAttempt.current?.('failure', 'gateway');
+                            paypalAttempt.current = null;
                             console.error('[PayPal Error]:', err);
                             const errText = err?.message || (typeof err === 'string' ? err : 'PayPal encountered an error');
                             toast.error(`PayPal Error: ${errText}`);
@@ -1040,6 +1070,8 @@ export default function ConfirmationModal({
                             onClose();
                           }}
                           onCancelCallback={() => {
+                            paypalAttempt.current?.('cancelled');
+                            paypalAttempt.current = null;
                             toast.info('PayPal payment was cancelled.');
                             setInitiatingGateway(null);
                             onClose();

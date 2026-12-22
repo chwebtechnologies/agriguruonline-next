@@ -1,6 +1,7 @@
 "use client";
 
 import { trackSuccessfulAuth } from "@/lib/google-analytics";
+import { trackAuthStart } from "@/lib/site-analytics";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { serverAppleLogin, createSession } from "@/app/actions/auth";
@@ -77,6 +78,7 @@ export default function AppleLoginButton({ lang, onSuccess }: AppleLoginButtonPr
       return;
     }
 
+    trackAuthStart("apple");
     startTransition(async () => {
       try {
         const result = await serverAppleLogin(response, lang);

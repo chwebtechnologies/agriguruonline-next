@@ -1,6 +1,6 @@
 "use client";
 
-import { trackSiteOutcome } from '@/lib/site-analytics';
+import { trackAuthStart, trackSiteOutcome } from '@/lib/site-analytics';
 import { trackSuccessfulAuth } from "@/lib/google-analytics";
 import { GoogleLogin } from "@react-oauth/google";
 import { useTransition } from "react";
@@ -23,6 +23,7 @@ export default function GoogleLoginButton({ lang, onSuccess }: GoogleLoginButton
       return;
     }
 
+    trackAuthStart("google");
     startTransition(async () => {
       try {
         const result = await serverGoogleLogin(credential, lang);

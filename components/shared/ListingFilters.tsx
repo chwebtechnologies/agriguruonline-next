@@ -1,7 +1,8 @@
 'use client'
 
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
-import { useState, useEffect, useCallback, Suspense, useTransition } from 'react'
+import { useState, useEffect, useCallback, useRef, Suspense, useTransition } from 'react'
+import { trackFeatureEvent } from '@/lib/google-analytics'
 
 interface CategoryOption {
   slug: string
@@ -21,6 +22,24 @@ function ListingFiltersInner({ categories = [] }: ListingFiltersProps) {
   const initialSearch = searchParams.get('search') || ''
   const initialCategory = searchParams.get('category') || ''
   const [searchTerm, setSearchTerm] = useState(initialSearch)
+  const effectiveFilters = useRef({ search: initialSearch, category: initialCategory })
+
+  useEffect(() => {
+    const previous = effectiveFilters.current
+    effectiveFilters.current = { search: initialSearch, category: initialCategory }
+    if (previous.category !== initialCategory) {
+      trackFeatureEvent('catalog_filter_apply', {
+        filter_name: 'category',
+        filter_state: initialCategory ? 'applied' : 'cleared',
+      })
+    }
+    if (previous.search !== initialSearch) {
+      trackFeatureEvent('catalog_filter_apply', {
+        filter_name: 'search',
+        filter_state: initialSearch ? 'applied' : 'cleared',
+      })
+    }
+  }, [initialCategory, initialSearch])
 
   const pushParams = useCallback(
     (updates: Record<string, string>) => {

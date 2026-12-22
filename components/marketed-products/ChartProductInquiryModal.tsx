@@ -42,6 +42,7 @@ export function ChartProductInquiryModal({
 
   return (
     <ProductInquiryModal
+      analyticsSurface="product_charts"
       common={common}
       isOpen={isOpen}
       onClose={onClose}

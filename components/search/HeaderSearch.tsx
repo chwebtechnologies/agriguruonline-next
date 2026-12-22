@@ -1,5 +1,7 @@
 'use client'
 
+import { trackFeatureEvent } from '@/lib/google-analytics'
+
 import { useState, useEffect, useRef, useCallback, useMemo, useTransition, useId } from 'react'
 import { createPortal } from 'react-dom'
 import { useScrollLock } from '@/lib/scroll-lock'
@@ -271,13 +273,22 @@ export function HeaderSearch({
     }
 
     const cacheKey = `${lang}_${trimmed.toLowerCase()}`
+    function recordResult(count: number) {
+      trackFeatureEvent('catalog_search_result', {
+        search_surface: 'header',
+        result_count_bucket: count === 0 ? '0' : count === 1 ? '1' : count < 6 ? '2_5' : count < 21 ? '6_20' : '21_plus',
+      })
+    }
     if (cacheRef.current.has(cacheKey)) {
-      setSearchResults(cacheRef.current.get(cacheKey) || [])
+      const results = cacheRef.current.get(cacheKey) || []
+      setSearchResults(results)
+      recordResult(results.length)
       setIsSearching(false)
       return
     }
 
     setIsSearching(true)
+    let current = true
     const timeoutId = setTimeout(async () => {
       try {
         // Try Server Action first to eliminate browser-side CORS/network restriction issues
@@ -296,8 +307,16 @@ export function HeaderSearch({
             prods = json.data
           } else if (Array.isArray(json)) {
             prods = json
+          } else {
+            if (current) {
+              trackFeatureEvent('catalog_search_result', { search_surface: 'header', outcome: 'failure' })
+              setSearchResults([])
+            }
+            return
           }
         }
+        if (!current) return
+        recordResult(prods.length)
         
         if (prods.length > 0) {
           cacheRef.current.set(cacheKey, prods)
@@ -306,14 +325,19 @@ export function HeaderSearch({
           setSearchResults([])
         }
       } catch (err) {
+        if (!current) return
+        trackFeatureEvent('catalog_search_result', { search_surface: 'header', outcome: 'failure' })
         console.error('Error during product search:', err)
         setSearchResults([])
       } finally {
-        setIsSearching(false)
+        if (current) setIsSearching(false)
       }
     }, 250)
 
-    return () => clearTimeout(timeoutId)
+    return () => {
+      current = false
+      clearTimeout(timeoutId)
+    }
   }, [query, lang])
 
   // Navigate to product page reliably across all browsers (including Safari)

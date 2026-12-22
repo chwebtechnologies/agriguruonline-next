@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'next/navigation';
-import { trackSiteOutcome } from '@/lib/site-analytics';
+import { beginSiteAttempt, trackSiteOutcome } from '@/lib/site-analytics';
 import {
   type StepperDocumentItem,
   type InstructionPartyOption,
@@ -5391,7 +5391,12 @@ export function DocumentDraftWorkspace({
             onSelectStep={handleSelectStep}
             onSubmitContract={(payload) => runDraftMutation(async () => {
               const visit = activeFetchSeqRef.current;
-              const result = await submitConfirmationAction(payload, lang);
+              const finish = beginSiteAttempt('smart_docs_submit', { document_type: 'confirmation' });
+              const result = await submitConfirmationAction(payload, lang).catch(error => {
+                finish('failure', 'request_error');
+                throw error;
+              });
+              finish(result.success ? 'success' : 'failure', result.success ? undefined : 'rejected');
               if (activeFetchSeqRef.current === visit) trackSiteOutcome('smart_docs_submit_confirmation', result.success);
               if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
@@ -5490,7 +5495,12 @@ export function DocumentDraftWorkspace({
                 const visit = activeFetchSeqRef.current;
                 const id = await resolveDocumentMutationId(isContractStep, canonicalContractId, passedId);
                 if (!id) return missingWorkflowDocumentId();
-                const result = await submitContractAction(payload, lang, id);
+                const finish = beginSiteAttempt('smart_docs_submit', { document_type: 'contract' });
+                const result = await submitContractAction(payload, lang, id).catch(error => {
+                  finish('failure', 'request_error');
+                  throw error;
+                });
+                finish(result.success ? 'success' : 'failure', result.success ? undefined : 'rejected');
                 if (activeFetchSeqRef.current === visit) trackSiteOutcome('smart_docs_submit_contract', result.success);
                 if (activeFetchSeqRef.current !== visit || finalizeLeaveIfPending(result) || !result.success) return result;
 
