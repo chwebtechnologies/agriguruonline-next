@@ -16,6 +16,7 @@ export function PageHeader({
   className = '',
   size = 'default',
   wrapTitle = false,
+  reserveBackSpace = wrapTitle,
 }: { 
   title: string, 
   backText?: string, 
@@ -26,6 +27,7 @@ export function PageHeader({
   className?: string,
   size?: 'default' | 'sm',
   wrapTitle?: boolean,
+  reserveBackSpace?: boolean,
 }) {
   const router = useRouter()
   // Only track dynamic header height on desktop when the categories subheader bar collapses
@@ -98,7 +100,7 @@ export function PageHeader({
       style={!hasCustomTop && dynamicDesktopTop ? { top: `${dynamicDesktopTop}px` } : undefined}
       className={`sticky top-[57px] sm:top-[63px] lg:top-[97px] z-40 ${
         isCompact ? 'py-0.5 sm:py-0.5 mb-0.5 sm:mb-1' : 'py-1 sm:py-1.5 mb-1 sm:mb-1.5'
-      } ${wrapTitle ? 'grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] sm:grid-cols-[9rem_minmax(0,1fr)_9rem]' : 'flex justify-between'} items-center w-full bg-background ${className}`}
+      } ${reserveBackSpace ? 'grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] gap-x-2 sm:grid-cols-[min(26%,11.5rem)_minmax(0,1fr)_min(26%,11.5rem)]' : 'flex justify-between'} items-center w-full bg-background ${className}`}
     >
       {/* Full-width background bleed to hide scrolling content behind PageHeader */}
       <div className="absolute inset-y-0 -top-px -left-4 -right-4 sm:-left-8 sm:-right-8 lg:-left-14 lg:-right-14 xl:-left-20 xl:-right-20 bg-background z-0 pointer-events-none border-b border-border/40 shadow-xs" />
@@ -134,7 +136,7 @@ export function PageHeader({
 
       {/* Middle Column: Centered Title */}
       <div className={`pointer-events-none flex items-center justify-center ${
-        wrapTitle ? 'relative min-w-0 py-0.5' : `absolute inset-0 ${isCompact ? 'px-10 sm:px-20 lg:px-24' : 'px-[45px] sm:px-[120px]'}`
+        reserveBackSpace ? 'relative min-w-0 py-0.5' : `absolute inset-0 ${isCompact ? 'px-10 sm:px-20 lg:px-24' : 'px-[45px] sm:px-[120px]'}`
       } z-10`}>
         <Heading 
           className={`pointer-events-auto ${

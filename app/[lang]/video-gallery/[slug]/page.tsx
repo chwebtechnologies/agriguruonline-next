@@ -1,3 +1,4 @@
+import { getGalleryVideo } from '@/lib/video-gallery'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { PageHeader } from '@/components/ui/PageHeader'
@@ -7,39 +8,12 @@ import { cmsService } from '@/lib/api/cms.service'
 import { Suspense } from 'react'
 import { getDictionary } from '../../dictionaries'
 import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
-import YouTubeFacade from '@/components/ui/YouTubeFacade'
 import YouTubeEmbedPlayer from '@/components/ui/YouTubeEmbedPlayer'
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard'
 import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient'
 import Link from '@/components/ui/FastLink'
 
 export const revalidate = 60;
-
-const AUTOPLAY_VIDEO_SLUG = 'can-india-sell-more-spices-rice-and-seafood-to-americawhile-keeping-american-milk-and-grains-out';
-
-function getAutoplayThumbnail(slug: string, videoId: string | null) {
-  return slug === AUTOPLAY_VIDEO_SLUG && videoId
-    ? `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`
-    : null;
-}
-
-function getYoutubeId(url: string): string | null {
-  if (!url) return null;
-  const str = url.trim();
-  if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str;
-  const match = str.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|vi\/|shorts\/|live\/|watch\?v=|watch\?.+&v=))([\w-]{11})/i);
-  if (match) return match[1];
-  const generalMatch = str.match(/(?:[?&]v=|\/embed\/|\/shorts\/|\/vi\/|\/v\/|youtu\.be\/)([\w-]{11})/i);
-  return generalMatch ? generalMatch[1] : null;
-}
-
-function checkIsShort(url: string, videoType?: string): boolean {
-  if (videoType && (videoType.toLowerCase() === 'short' || videoType.toLowerCase() === 'shorts')) {
-    return true;
-  }
-  if (!url) return false;
-  return /\/shorts\//i.test(url) || /[?&]type=shorts/i.test(url);
-}
 
 export async function generateMetadata(
   props: { params: Promise<{ lang: string; slug: string }> }
@@ -54,22 +28,11 @@ export async function generateMetadata(
   const description = video?.description || `Watch expert agricultural video insights and market updates on AgriGuru Online.`
   const alternates = getAlternates(`video-gallery/${slug}`, lang)
   const siteUrl = getSiteUrl()
-  const assetsUrl = getAssetsUrl()
-  const defaultBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`
-
-  const rawVideoUrl = video?.url || video?.video_url || ''
-  const ytId = getYoutubeId(rawVideoUrl)
-  const autoplayThumbnail = getAutoplayThumbnail(slug, ytId)
-  const rawThumb = video?.video_thumbnail || video?.image || video?.thumbnail
-
-  let imageUrl = `${siteUrl}/social-preview/video-gallery.png`
-  if (autoplayThumbnail) {
-    imageUrl = autoplayThumbnail
-  } else if (rawThumb) {
-    imageUrl = rawThumb.startsWith('http') ? rawThumb : `${defaultBaseUrl}${rawThumb.replace(/^\/+/, '')}`
-  } else if (ytId) {
-    imageUrl = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`
-  }
+  const { thumbnail: imageUrl, youtubeId } = getGalleryVideo(
+    video || {},
+    getAssetsUrl(),
+    `${siteUrl}/social-preview/video-gallery.png`,
+  )
 
   return {
     title,
@@ -82,8 +45,8 @@ export async function generateMetadata(
       images: [
         {
           url: imageUrl,
-          width: autoplayThumbnail ? 1280 : 1200,
-          height: autoplayThumbnail ? 720 : 630,
+          width: youtubeId ? 480 : 1200,
+          height: youtubeId ? 360 : 630,
           alt: title,
         },
       ],
@@ -115,19 +78,13 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
 
   if (!video) notFound();
 
-  const rawVideoUrl = video.url || video.video_url || '';
-  const ytId = getYoutubeId(rawVideoUrl);
-  const isYoutube = !!ytId;
-  const isShort = isYoutube && checkIsShort(`${rawVideoUrl} ${video.video_type || ''}`, video.video_type);
+  const { videoUrl: rawVideoUrl, youtubeId, isShort, thumbnail: thumbUrl } = getGalleryVideo(
+    video, defaultBaseUrl, `${siteUrl}/logo.png`,
+  );
   const shareUrl = `/${lang}/video-gallery/${video.slug}`;
   const uploadIso = video.created_at
     ? (!isNaN(new Date(video.created_at).getTime()) ? new Date(video.created_at).toISOString() : new Date().toISOString())
     : new Date().toISOString();
-
-  const autoplayThumbnail = getAutoplayThumbnail(slug, ytId);
-  const thumbUrl = autoplayThumbnail || (video.image
-    ? (video.image.startsWith('http') ? video.image : `${defaultBaseUrl}${video.image.replace(/^\/+/, '')}`)
-    : (ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : `${siteUrl}/logo.png`));
 
   return (
     <>
@@ -135,22 +92,22 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
         title={video.title} 
         backText={dict?.header?.video_gallery || "Video Gallery"} 
         backHref={`/${lang}/video-gallery`}
+        reserveBackSpace
       />
 
       <div className="mt-4 flex flex-col items-center">
         {/* Video Player Display */}
         <div className={`w-full overflow-hidden rounded-2xl bg-black border border-border shadow-lg ${isShort ? 'max-w-sm aspect-[9/16]' : 'max-w-4xl aspect-video'}`}>
-          {ytId && autoplayThumbnail ? (
-            <YouTubeEmbedPlayer videoId={ytId} title={video.title} mutedAutoplay />
-          ) : isYoutube ? (
-            <YouTubeFacade videoId={ytId} title={video.title} poster={thumbUrl} inline className="h-full w-full !aspect-auto !rounded-none !border-0" />
+          {youtubeId ? (
+            <YouTubeEmbedPlayer videoId={youtubeId} title={video.title} mutedAutoplay />
           ) : (
             <video
               className="w-full h-full object-contain"
               src={rawVideoUrl}
               controls
-              preload="none"
-              poster={video.image ? thumbUrl : undefined}
+              autoPlay
+              muted
+              poster={video.image || video.video_thumbnail || video.thumbnail ? thumbUrl : undefined}
               playsInline
             />
           )}
@@ -233,25 +190,7 @@ async function MoreVideos({ moreVideos, slug, lang, dict, imageBaseUrl }: {
   const moreVideosRes = await moreVideos
   const otherVideos = (moreVideosRes?.data?.media_videos || []).filter((v) => v.slug !== slug).slice(0, 4);
 
-  const slides = otherVideos.map((item) => {
-    const rawThumb = item.image || item.video_thumbnail || item.thumbnail;
-    const vUrl = item.url || item.video_url || '';
-    const itemYtId = getYoutubeId(vUrl);
-    const itemImg = rawThumb
-      ? (rawThumb.startsWith('http') ? rawThumb : `${imageBaseUrl}${rawThumb.replace(/^\/+/, '')}`)
-      : (itemYtId ? `https://img.youtube.com/vi/${itemYtId}/hqdefault.jpg` : '/logo.webp');
-
-    return {
-      type: 'custom-video',
-      video: item,
-      slug: item.slug,
-      ytId: itemYtId,
-      videoId: itemYtId,
-      videoUrl: vUrl,
-      title: item.title,
-      src: itemImg,
-    };
-  });
+  const slides = otherVideos.map((video) => getGalleryVideo(video, imageBaseUrl));
 
   if (otherVideos.length === 0) return null
 

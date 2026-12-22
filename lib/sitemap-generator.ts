@@ -5,6 +5,7 @@ import { cmsService } from '@/lib/api/cms.service'
 import { tradingService } from '@/lib/api/trading.service'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import { escapeXml } from '@/lib/xml'
+import { getGalleryVideo } from '@/lib/video-gallery'
 
 export { escapeXml } from '@/lib/xml'
 
@@ -52,12 +53,6 @@ function toIsoSafe(dateVal?: string): string | undefined {
   if (!dateVal) return undefined
   const date = new Date(dateVal)
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
-}
-
-export function extractYouTubeId(url?: string): string | null {
-  if (!url) return null
-  const match = url.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|shorts\/|live\/|watch\?v=|watch\?.+&v=))([\w-]{11})/)
-  return match ? match[1] : null
 }
 
 export interface SitemapUrlEntry {
@@ -377,26 +372,11 @@ export async function generateVideoSitemapXml(): Promise<string> {
     for (const video of mediaVideos) {
       if (!video.slug) continue
 
-      const rawVideoUrl = video.video_url || video.url || ''
-      const ytId = extractYouTubeId(rawVideoUrl)
-      
-      const playerLoc = ytId 
-        ? `https://www.youtube.com/embed/${ytId}`
-        : (rawVideoUrl.startsWith('http') ? rawVideoUrl : null)
-
+      const { videoUrl, youtubeId, thumbnail: thumbUrl } = getGalleryVideo(video, imageBaseUrl, `${siteUrl}/logo.png`)
+      const playerLoc = youtubeId
+        ? `https://www.youtube.com/embed/${youtubeId}`
+        : videoUrl.startsWith('http') ? videoUrl : null
       if (!playerLoc) continue
-
-      let thumbUrl = ''
-      const rawThumb = video.video_thumbnail || video.image
-      if (rawThumb) {
-        thumbUrl = rawThumb.startsWith('http') 
-          ? rawThumb 
-          : `${imageBaseUrl}${rawThumb.startsWith('/') ? rawThumb : `/${rawThumb}`}`
-      } else if (ytId) {
-        thumbUrl = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`
-      } else {
-        thumbUrl = `${siteUrl}/logo.png`
-      }
 
       for (const lang of SUPPORTED_LANGUAGES) {
         const pageLoc = `${siteUrl}/${lang}/video-gallery/${video.slug}`

@@ -7,18 +7,9 @@ import Link from '@/components/ui/FastLink';
 import { setLastHomeSection } from '@/lib/watchlist-utils';
 import type { MediaVideoItem } from '@/types/videoGallery';
 import { getAssetsUrl } from '@/lib/api-utils';
+import { getGalleryVideo } from '@/lib/video-gallery';
 
 type AnimationState = 'idle' | 'forward' | 'prep-backward' | 'backward';
-
-function getYoutubeId(url: string): string | null {
-  if (!url) return null;
-  const str = url.trim();
-  if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str;
-  const match = str.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|vi\/|shorts\/|live\/|watch\?v=|watch\?.+&v=))([\w-]{11})/i);
-  if (match) return match[1];
-  const generalMatch = str.match(/(?:[?&]v=|\/embed\/|\/shorts\/|\/vi\/|\/v\/|youtu\.be\/)([\w-]{11})/i);
-  return generalMatch ? generalMatch[1] : null;
-}
 
 export default function InfiniteVideoGalleryCarousel({ 
   videos = [],
@@ -173,28 +164,9 @@ export default function InfiniteVideoGalleryCarousel({
   }
 
   const assetsUrl = imageBaseUrl || getAssetsUrl();
-  const defaultBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`;
-
-  const slides = rawList.map((video: any) => {
-    const title = video.title || video.category_name || '';
-    const rawThumb = video.image || video.video_thumbnail || video.thumbnail;
-    const rawVideoUrl = video.url || video.video_url || '';
-    const ytId = getYoutubeId(rawVideoUrl);
-    const imageUrl = rawThumb
-      ? (rawThumb.startsWith('http') ? rawThumb : `${defaultBaseUrl}${rawThumb.replace(/^\/+/, '')}`)
-      : (ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : '/logo.webp');
-
-    return {
-      type: 'custom-video',
-      video,
-      slug: video.slug,
-      ytId,
-      videoId: ytId,
-      videoUrl: rawVideoUrl,
-      title,
-      src: imageUrl
-    };
-  });
+  const slides = rawList.map((video) => getGalleryVideo(
+    { ...video, title: video.title || video.category_name }, assetsUrl,
+  ));
 
   const targetHref = `/${lang}/video-gallery`;
 

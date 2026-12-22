@@ -1,3 +1,4 @@
+import { getGalleryVideo } from '@/lib/video-gallery'
 import { PageHeader } from '@/components/ui/PageHeader'
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard'
 import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient'
@@ -27,16 +28,6 @@ export async function generateMetadata(
     pathname: 'video-gallery',
     lang,
   });
-}
-
-function getYoutubeId(url: string): string | null {
-  if (!url) return null;
-  const str = url.trim();
-  if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str;
-  const match = str.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|vi\/|shorts\/|live\/|watch\?v=|watch\?.+&v=))([\w-]{11})/i);
-  if (match) return match[1];
-  const generalMatch = str.match(/(?:[?&]v=|\/embed\/|\/shorts\/|\/vi\/|\/v\/|youtu\.be\/)([\w-]{11})/i);
-  return generalMatch ? generalMatch[1] : null;
 }
 
 /* ---------- Async component that fetches and renders video grid ---------- */
@@ -80,25 +71,7 @@ async function VideoGalleryGrid({ lang, currentPage, dict }: { lang: string; cur
   const assetsUrl = getAssetsUrl();
   const defaultBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`;
 
-  const slides = videos.map((video) => {
-    const rawThumb = video.image || video.video_thumbnail || video.thumbnail;
-    const rawVideoUrl = video.url || video.video_url || '';
-    const ytId = getYoutubeId(rawVideoUrl);
-    const imageUrl = rawThumb
-      ? (rawThumb.startsWith('http') ? rawThumb : `${defaultBaseUrl}${rawThumb.replace(/^\/+/, '')}`)
-      : (ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : '/logo.webp');
-
-    return {
-      type: 'custom-video',
-      video,
-      slug: video.slug,
-      ytId,
-      videoId: ytId,
-      videoUrl: rawVideoUrl,
-      title: video.title,
-      src: imageUrl,
-    };
-  });
+  const slides = videos.map((video) => getGalleryVideo(video, defaultBaseUrl));
 
   const siteUrl = getSiteUrl();
 
@@ -152,11 +125,7 @@ async function VideoGalleryGrid({ lang, currentPage, dict }: { lang: string; cur
             "@context": "https://schema.org",
             "@type": "ItemList",
             "itemListElement": videos.map((video, index) => {
-              const ytId = getYoutubeId(video.url || video.video_url || '');
-              const rawThumb = video.image || video.video_thumbnail;
-              const videoImg = rawThumb 
-                ? (rawThumb.startsWith('http') ? rawThumb : `${defaultBaseUrl}${rawThumb.replace(/^\/+/, '')}`)
-                : (ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : `${siteUrl}/logo.png`);
+              const { thumbnail, videoUrl } = slides[index];
               const uploadIso = video.created_at 
                 ? (!isNaN(new Date(video.created_at).getTime()) ? new Date(video.created_at).toISOString() : new Date().toISOString())
                 : new Date().toISOString();
@@ -168,9 +137,9 @@ async function VideoGalleryGrid({ lang, currentPage, dict }: { lang: string; cur
                   "@type": "VideoObject",
                   "name": video.title,
                   "description": video.description || video.title,
-                  "thumbnailUrl": [videoImg],
+                  "thumbnailUrl": [thumbnail],
                   "uploadDate": uploadIso,
-                  "contentUrl": video.url || `${siteUrl}/${lang}/video-gallery`
+                  "contentUrl": videoUrl || `${siteUrl}/${lang}/video-gallery`
                 }
               };
             })

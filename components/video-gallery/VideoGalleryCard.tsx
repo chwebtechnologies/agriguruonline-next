@@ -1,3 +1,4 @@
+import { getGalleryVideo } from '@/lib/video-gallery'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import { ShareButton } from '@/components/ui/ShareButton'
 import type { VideoCategory, MediaVideoItem } from '@/types/videoGallery'
@@ -14,16 +15,6 @@ interface VideoGalleryCardProps {
   index?: number;
 }
 
-function getYoutubeId(url: string): string | null {
-  if (!url) return null;
-  const str = url.trim();
-  if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str;
-  const match = str.match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|vi\/|shorts\/|live\/|watch\?v=|watch\?.+&v=))([\w-]{11})/i);
-  if (match) return match[1];
-  const generalMatch = str.match(/(?:[?&]v=|\/embed\/|\/shorts\/|\/vi\/|\/v\/|youtu\.be\/)([\w-]{11})/i);
-  return generalMatch ? generalMatch[1] : null;
-}
-
 export default function VideoGalleryCard({ 
   video, 
   category, 
@@ -38,22 +29,7 @@ export default function VideoGalleryCard({
 
   const rawTitle = item.title || (category?.category_name) || '';
   const title = item.translations?.find((t) => t.lang_code === lang)?.title || rawTitle;
-  const rawVideoUrl = item.url || item.video_url || '';
-  const ytId = getYoutubeId(rawVideoUrl);
-  const isYoutube = !!ytId;
-
-  const getImageUrl = (imagePath?: string) => {
-    if (!imagePath) {
-      return ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : '/logo.webp';
-    }
-    if (imagePath.startsWith('http')) return imagePath;
-    const assetsUrl = imageBaseUrl || getAssetsUrl();
-    const defaultBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`;
-    return `${defaultBaseUrl}${imagePath.replace(/^\/+/, '')}`;
-  };
-
-  const rawImage = item.image || item.video_thumbnail || (item as any).thumbnail;
-  const imageUrl = getImageUrl(rawImage);
+  const { youtubeId, thumbnail: imageUrl } = getGalleryVideo(item, imageBaseUrl || getAssetsUrl());
 
   // Always share the site's dedicated video page URL so social preview displays the video's thumbnail image
   const shareUrl = `/${lang}/video-gallery/${item.slug}`;
@@ -78,7 +54,7 @@ export default function VideoGalleryCard({
         {/* Play Icon Overlay */}
         <div className="absolute inset-0 bg-black/20 group-hover:bg-black/40 transform-gpu transition-colors duration-300 flex items-center justify-center z-20 pointer-events-none">
           <div className="w-12 h-12 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center transform scale-90 group-hover:scale-100 transition-all duration-300 border border-white/40 shadow-[0_8px_32px_rgba(0,0,0,0.3)] group-hover:bg-white/30 group-hover:border-white/60">
-            {isYoutube ? (
+            {youtubeId ? (
               <i className="fa-brands fa-youtube text-white text-xl drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"></i>
             ) : (
               <i className="fa-solid fa-play text-white text-lg ml-1 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]"></i>
