@@ -1,26 +1,14 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AgriGuru Online
 
-## Getting Started
+Localized agriculture trading and market intelligence frontend. The site serves a public catalog, news, reports and events alongside member tools for market tracking, inquiries and trade documents.
 
-First, run the development server:
+## Run locally
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Use Node.js 20.9 or later. Run `npm ci`, configure `.env.local` using [`.env.example`](.env.example), then run `npm run dev`. Open [localhost:3000/en](http://localhost:3000/en). The localized homepage is `app/[lang]/(home)/page.tsx`.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+See the [architecture map](docs/architecture.md) for feature entry points, the [development guide](DEVELOPMENT.md) for verification, and [AGENTS.md](AGENTS.md) for coding-agent instructions.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-The shared sans-serif font is defined in `app/globals.css`. It uses the device's system font and needs no web font download.
-
-## Production Build
+## Production build and VPS release
 
 Run `npm ci` and `npm run build` on macOS or Linux. The build defaults to two native worker threads per pool and a single Next.js page worker to reduce CPU and memory pressure. `npm start` serves the completed build on port 3001.
 
@@ -30,23 +18,8 @@ For the VPS, build from a clean checkout in CI or on a separate Linux builder wi
 
 Start the new release on a separate port with `npm start -- --port 3002` and check `/en` before switching the reverse proxy to it. Keep the previous release available until the new one passes the check.
 
-## Google Analytics 4 and Microsoft Clarity
+## Integration runbooks
 
-Use the [website analytics runbook](docs/website-analytics.md) to open the GA4 reports and Clarity heatmaps, configure a new environment, or verify a release. The [market watchlist tracking guide](docs/ga4-market-watchlist.md) covers detailed market actions, charts and follow-up journeys.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-
-# agriguruonline-harshit-chavda
+- [Website analytics and Clarity](docs/website-analytics.md)
+- [Market watchlist tracking](docs/ga4-market-watchlist.md)
+- [Founder media coverage](docs/media-coverage.md)
