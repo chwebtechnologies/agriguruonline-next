@@ -59,7 +59,7 @@ export const getNormalizedUserType = (typeData: any): string => {
  * Ensures a healthy minimum timeout (at least 8000ms) so slow network connections never cause empty listings.
  */
 export const withTimeout = <T,>(promise: Promise<T>, ms: number, fallback: T): Promise<T> => {
-  const effectiveMs = Math.max(ms, 8000);
+  const effectiveMs = Math.max(ms, 0);
   let timeoutId: NodeJS.Timeout;
   const timeoutPromise = new Promise<T>((resolve) => {
     timeoutId = setTimeout(() => resolve(fallback), effectiveMs);

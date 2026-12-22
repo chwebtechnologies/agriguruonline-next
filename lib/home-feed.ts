@@ -13,7 +13,7 @@ function loadSection<T>(request: Promise<T>) {
 
 export function getHomeFeed(lang: string) {
   return {
-    articles: loadSection(cmsService.getLatestNews({ lang, page: 1, limit: 12 })).then((result) =>
+    articles: loadSection(cmsService.getLatestNews({ lang, page: 1, limit: 8 })).then((result) =>
       (result?.data?.news ?? []).map((article) => {
         const translation = article.translations?.find((entry) => entry.lang_code === lang)
         return {
@@ -26,14 +26,14 @@ export function getHomeFeed(lang: string) {
         }
       }),
     ),
-    events: loadSection(cmsService.getLatestEvents({ lang, page: 1, limit: 12 })).then((result) => result?.data?.events ?? []),
-    products: loadSection(tradingService.getMarketedProducts(lang, 1, 12)).then((result) => result?.products ?? []),
-    mediaVideos: loadSection(cmsService.getMediaVideos({ lang, page: 1, limit: 10 })).then((result) => result?.data?.media_videos ?? []),
-    marketUpdates: loadSection(cmsService.getMarketUpdates(lang, 1, 12)).then((result) => result?.data?.flyers ?? []),
-    participationCategories: loadSection(cmsService.getParticipationCategories(lang, 1, 12)).then((result) => result?.data?.categories ?? []),
-    associatePartners: loadSection(cmsService.getAssociatePartners(1, 25)).then((result) => result?.data?.logo ?? []),
-    buyerOffers: loadSection(tradingService.getLatestTradingInquiries({ type: 'SELLER', page: 1, limit: 12, lang })),
-    sellerInquiries: loadSection(tradingService.getLatestTradingInquiries({ type: 'BUYER', page: 1, limit: 12, lang })),
+    events: loadSection(cmsService.getLatestEvents({ lang, page: 1, limit: 8 })).then((result) => result?.data?.events ?? []),
+    products: loadSection(tradingService.getMarketedProducts(lang, 1, 8)).then((result) => result?.products ?? []),
+    mediaVideos: loadSection(cmsService.getMediaVideos({ lang, page: 1, limit: 8 })).then((result) => result?.data?.media_videos ?? []),
+    marketUpdates: loadSection(cmsService.getMarketUpdates(lang, 1, 8)).then((result) => result?.data?.flyers ?? []),
+    participationCategories: loadSection(cmsService.getParticipationCategories(lang, 1, 8)).then((result) => result?.data?.categories ?? []),
+    associatePartners: loadSection(cmsService.getAssociatePartners(1, 15)).then((result) => result?.data?.logo ?? []),
+    buyerOffers: loadSection(tradingService.getLatestTradingInquiries({ type: 'SELLER', page: 1, limit: 8, lang })),
+    sellerInquiries: loadSection(tradingService.getLatestTradingInquiries({ type: 'BUYER', page: 1, limit: 8, lang })),
     viewer: getHomeFeedViewer(lang),
   }
 }

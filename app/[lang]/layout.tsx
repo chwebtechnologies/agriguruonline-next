@@ -8,16 +8,13 @@ const Footer = dynamic(() => import('@/components/layout/Footer'))
 import AnnouncementBar from '@/components/layout/AnnouncementBar'
 import NavigationProgress from '@/components/ui/NavigationProgress'
 import { Suspense } from 'react'
-import { Toaster } from 'sonner'
 import ServiceWorkerRegister from '@/components/ui/ServiceWorkerRegister'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { getAssetsUrl } from '@/lib/api-utils'
 import { getSafeLanguage, getSiteUrl, isValidLanguage, SEO_DICTIONARY } from '@/lib/seo'
 import { NotificationProvider } from '@/components/providers/NotificationProvider'
-import { NotificationPermissionPopup } from '@/components/modals/NotificationPermissionPopup'
-import GuestAppPromo from '@/components/modals/GuestAppPromo'
+import { DeferredLayoutOverlays, DeferredOfflineNotification } from '@/components/layout/DeferredLayoutUI'
 import { ThemeProvider } from '@/components/providers/ThemeProvider'
-import OfflineNotification from '@/components/layout/OfflineNotification'
 import Analytics from '@/components/analytics/Analytics'
 import AnalyticsWebVitals from '@/components/analytics/WebVitals'
 import { analyticsEnabled } from '@/lib/analytics-consent'
@@ -210,7 +207,7 @@ export default async function LocalizedRootLayout(props: {
         )}
         <ThemeProvider>
           <NotificationProvider>
-            <OfflineNotification />
+            <DeferredOfflineNotification />
             <Suspense fallback={<div aria-hidden="true" className="h-10 bg-primary-gradient" />}>
               <AnnouncementBar />
             </Suspense>
@@ -228,13 +225,7 @@ export default async function LocalizedRootLayout(props: {
             <Suspense fallback={null}>
               <Footer />
             </Suspense>
-            <Suspense fallback={null}>
-              <GuestAppPromo lang={activeLang} />
-            </Suspense>
-            <div role="region" aria-label="Notifications">
-              <Toaster position="top-right" richColors closeButton />
-              <NotificationPermissionPopup />
-            </div>
+            <DeferredLayoutOverlays lang={activeLang} />
           </NotificationProvider>
         </ThemeProvider>
       </body>

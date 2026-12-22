@@ -149,13 +149,37 @@ export async function proxy(request: NextRequest) {
     locale = getLocale(request);
   }
 
+  const hasSessionCookie =
+    sessionCookieNames.some((name) => request.cookies.has(name)) ||
+    request.cookies.has('user_info');
+
+  const isPrivateOrAuthRoute =
+    pathname === '/alerts' ||
+    pathname === '/alerts-setups' ||
+    /^\/[a-z]{2}\/(alerts|alerts-setups|dashboard|profile|my-inquiries|my-offers|my-settings|become-member|smart-docs|login|register)/.test(pathname);
+
   // Helper to apply new cookies to any NextResponse
   const applyNewCookies = (res: NextResponse) => {
-    // For HTML navigation requests, strictly enforce no-cache so browsers never heuristically cache stale HTML across builds
+    // Keep strict no-store for authenticated/private/auth/action/redirect responses.
+    // For unauthenticated guest HTML on public routes, omit no-store so mobile bfcache works
+    // while still requiring revalidation on fresh navigations across deployments.
     if (!pathname.startsWith('/_next') && !pathname.includes('.')) {
-      res.headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
-      res.headers.set('Pragma', 'no-cache');
-      res.headers.set('Expires', '0');
+      const isRedirect = res.status >= 300 && res.status < 400;
+      const mustNoStore =
+        pathname.startsWith('/api/') ||
+        hasSessionCookie ||
+        isPrivateOrAuthRoute ||
+        isServerAction ||
+        isRedirect ||
+        Boolean(newAuthToken || newRefreshToken || clearSession);
+
+      if (mustNoStore) {
+        res.headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
+        res.headers.set('Pragma', 'no-cache');
+        res.headers.set('Expires', '0');
+      } else {
+        res.headers.set('Cache-Control', 'private, no-cache, must-revalidate');
+      }
     }
 
     const isSecure = isSecureRequest(request);

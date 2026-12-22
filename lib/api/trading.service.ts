@@ -269,14 +269,16 @@ export const tradingService = {
   /**
    * Fetch single product detail.
    */
-  getProduct: cache(async (slugOrId: string, lang: string = 'en', cacheMode?: 'no-store'): Promise<ProductDetail | null> => {
+  getProduct: cache(async (slugOrId: string, lang: string = 'en', cacheMode?: 'no-store' | number): Promise<ProductDetail | null> => {
     const tradingApiUrl = getTradingApiUrl();
     const url = `${tradingApiUrl}/product/${encodeURIComponent(slugOrId)}`;
 
     try {
       const json = await customFetchJSON<any>(url, {
         params: { lang_code: lang, source: 'web' },
-        ...(cacheMode === 'no-store' ? { cache: 'no-store' } : { revalidate: 3600 }),
+        ...(cacheMode === 'no-store'
+          ? { cache: 'no-store' }
+          : { revalidate: typeof cacheMode === 'number' ? cacheMode : 3600 }),
       });
       if (json?.success && json.data) {
         return json.data;

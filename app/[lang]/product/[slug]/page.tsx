@@ -18,7 +18,7 @@ import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, type Suppo
 import { getProductDescriptionText, parseProductSpecifications } from '@/lib/product-content'
 
 const getProduct = cache((slug: string, lang: SupportedLanguage) =>
-  withTimeout(tradingService.getProduct(slug, lang, 'no-store'), 3500, null),
+  withTimeout(tradingService.getProduct(slug, lang, 60), 3500, null),
 )
 
 const getProductDescription = cache((
@@ -235,8 +235,6 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
     notFound()
   }
 
-  const similarProducts = product.category?.id ? await tradingService.getSimilarProducts(product.category.id, lang, slug) : []
-
   const productName = product.name || 'Product Detail'
   const description = getProductDescription(product.description || '', productName, lang, product.category?.name, product.country?.name)
   const { rows, notes } = parseProductSpecifications(product.quality_specification, product.specifications)
@@ -291,6 +289,7 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
                 fill
                 className="object-cover"
                 priority={true}
+                optimizeEditorialMedia
                 sizes="(max-width: 768px) 40vw, (max-width: 1200px) 33vw, 420px"
               />
             </div>
@@ -451,61 +450,18 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
       </div>
 
       {/* Similar Products Section */}
-      {similarProducts.length > 0 && (
-        <div className="mt-8">
-          <h2 className="text-xl font-bold text-foreground mb-4">{common.relatedProducts}</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4">
-            {similarProducts.map((simProduct) => {
-              const simProductName = simProduct.name || simProduct.slug || 'Agricultural Commodity';
-              const simRawImg = simProduct.thumbnail || simProduct.image;
-              const simImageUrl = simRawImg
-                ? (simRawImg.startsWith('http') ? simRawImg : `${imageBaseUrl}${simRawImg}`)
-                : `${siteUrl}/logo.png`
-
-              return (
-                <div
-                  key={simProduct.id}
-                  title={simProductName}
-                  className="group flex flex-col h-full rounded-2xl bg-card border border-border overflow-hidden hover:shadow-lg transition-all duration-300 shadow-xs"
-                >
-                  <Link href={`/${lang}/product/${simProduct.slug}`} className="relative w-full aspect-square bg-muted overflow-hidden border-b border-border block" title={simProductName} tabIndex={-1} aria-hidden="true">
-                    <ImageWithSkeleton
-                      src={simImageUrl}
-                      alt={simProductName}
-                      title={simProductName}
-                      fill
-                      sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, 20vw"
-                      className="object-cover"
-                    />
-                  </Link>
-
-                  <div className="p-2 sm:p-3 flex flex-col flex-1 justify-between">
-                    <div>
-                      <h2 className="text-[14px] sm:text-[16px] font-bold text-center text-foreground mb-2 leading-snug h-[38px] sm:h-[44px] flex items-center justify-center">
-                        <Link href={`/${lang}/product/${simProduct.slug}`} title={simProductName} className="hover:text-brand-blue transition-colors line-clamp-2 break-words text-center">
-                          {simProduct.name}
-                        </Link>
-                      </h2>
-                    </div>
-
-                    <div className="mt-auto space-y-1.5">
-                      <ProductActionButtons 
-                        productSlugOrId={simProduct.slug || simProduct.id}
-                        lang={lang}
-                        common={common}
-                        userType={userType}
-                        layout="stacked"
-                        className="gap-1.5"
-                        size="sm"
-                        productName={simProductName}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
+      {product.category?.id && (
+        <Suspense fallback={null}>
+          <SimilarProducts
+            categoryId={product.category.id}
+            lang={lang}
+            slug={slug}
+            imageBaseUrl={imageBaseUrl}
+            common={common}
+            userType={userType}
+            siteUrl={siteUrl}
+          />
+        </Suspense>
       )}
       
       <script
@@ -562,5 +518,98 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
         }}
       />
     </>
+  )
+}
+
+async function SimilarProducts({
+  categoryId,
+  lang,
+  slug,
+  imageBaseUrl,
+  common,
+  userType,
+  siteUrl,
+}: {
+  categoryId: string
+  lang: SupportedLanguage
+  slug: string
+  imageBaseUrl: string
+  common: {
+    back: string
+    addProduct: string
+    buy: string
+    sell: string
+    specifications: string
+    description: string
+    category: string
+    origin: string
+    relatedProducts: string
+    viewDetails: string
+  }
+  userType: string | null
+  siteUrl: string
+}) {
+  const similarProducts = await withTimeout(
+    tradingService.getSimilarProducts(categoryId, lang, slug).catch(() => []),
+    3000,
+    [],
+  )
+  if (similarProducts.length === 0) return null
+
+  return (
+    <div className="mt-8">
+      <h2 className="text-xl font-bold text-foreground mb-4">{common.relatedProducts}</h2>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4">
+        {similarProducts.map((simProduct) => {
+          const simProductName = simProduct.name || simProduct.slug || 'Agricultural Commodity'
+          const simRawImg = simProduct.thumbnail || simProduct.image
+          const simImageUrl = simRawImg
+            ? (simRawImg.startsWith('http') ? simRawImg : `${imageBaseUrl}${simRawImg}`)
+            : `${siteUrl}/logo.png`
+
+          return (
+            <div
+              key={simProduct.id}
+              title={simProductName}
+              className="group flex flex-col h-full rounded-2xl bg-card border border-border overflow-hidden hover:shadow-lg transition-all duration-300 shadow-xs"
+            >
+              <Link href={`/${lang}/product/${simProduct.slug}`} className="relative w-full aspect-square bg-muted overflow-hidden border-b border-border block" title={simProductName} tabIndex={-1} aria-hidden="true">
+                <ImageWithSkeleton
+                  src={simImageUrl}
+                  alt={simProductName}
+                  title={simProductName}
+                  fill
+                  sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, 20vw"
+                  className="object-cover"
+                />
+              </Link>
+
+              <div className="p-2 sm:p-3 flex flex-col flex-1 justify-between">
+                <div>
+                  <h2 className="text-[14px] sm:text-[16px] font-bold text-center text-foreground mb-2 leading-snug h-[38px] sm:h-[44px] flex items-center justify-center">
+                    <Link href={`/${lang}/product/${simProduct.slug}`} title={simProductName} className="hover:text-brand-blue transition-colors line-clamp-2 break-words text-center">
+                      {simProduct.name}
+                    </Link>
+                  </h2>
+                </div>
+
+                <div className="mt-auto space-y-1.5">
+                  <ProductActionButtons
+                    productSlugOrId={simProduct.slug || simProduct.id}
+                    lang={lang}
+                    common={common}
+                    userType={userType}
+                    layout="stacked"
+                    className="gap-1.5"
+                    size="sm"
+                    productName={simProductName}
+                  />
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
   )
 }

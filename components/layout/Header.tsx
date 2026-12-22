@@ -68,7 +68,7 @@ export default async function Header(props?: HeaderProps) {
 
   const categoriesPromise = props?.categories
     ? Promise.resolve(props.categories)
-    : withTimeout(getCategories(activeLang), 1200, []).then((categories) =>
+    : withTimeout(getCategories(activeLang), 2500, []).then((categories) =>
       categories.filter((category) => category.is_active !== false).map((category) => ({
         name: category.name,
         href: `/${activeLang}/category/${category.slug}`,

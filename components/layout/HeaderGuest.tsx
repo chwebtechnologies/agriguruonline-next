@@ -57,7 +57,7 @@ interface HeaderGuestProps {
   loading?: boolean
 }
 
-export function AgriGuruLogo({ size = 48, className }: { size?: number, className?: string }) {
+export function AgriGuruLogo({ size = 48, className, priority = true }: { size?: number, className?: string, priority?: boolean }) {
   return (
     <Image
       src="/header-logo-v1.webp"
@@ -67,8 +67,8 @@ export function AgriGuruLogo({ size = 48, className }: { size?: number, classNam
       height={size}
       className={`w-10 h-10 sm:w-12 sm:h-12 object-contain shrink-0 ${className || ''}`}
       unoptimized
-      fetchPriority="high"
-      loading="eager"
+      fetchPriority={priority ? 'high' : 'low'}
+      loading={priority ? 'eager' : 'lazy'}
     />
   )
 }
@@ -264,7 +264,7 @@ export function HeaderGuestBase({
                 aria-label="AgriGuru Online Home" 
                 className={`flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 focus:outline-none rounded shrink-0 ${isCompact ? 'lg:hidden' : ''}`}
               >
-                <AgriGuruLogo size={48} />
+                <AgriGuruLogo size={48} priority={!loading} />
               </Link>
             </div>
 

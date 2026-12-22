@@ -140,7 +140,7 @@ export default function ImageWithSkeleton({
         sizes={sizes || '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw'}
         fetchPriority={priority ? 'high' : 'auto'}
         loading={priority ? 'eager' : 'lazy'}
-        decoding="async"
+        decoding={priority ? 'sync' : 'async'}
         unoptimized={shouldBeUnoptimized}
         quality={shouldBeUnoptimized ? undefined : useEditorialOptimization ? 65 : 75}
         onLoad={handleLoad}

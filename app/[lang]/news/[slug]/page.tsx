@@ -22,10 +22,14 @@ import { PRODUCTION_APEX_HOSTNAME } from '@/lib/seo-policy'
 import { getNewsRssAlternateTypes } from '@/lib/news-rss-links'
 
 const getArticlePage = cache(async (slug: string, lang: SupportedLanguage) => {
-  const article = await cmsService.getNewsDetail(slug, lang)
+  const [article, english] = lang === 'en'
+    ? [await cmsService.getNewsDetail(slug, lang), null]
+    : await Promise.all([
+        cmsService.getNewsDetail(slug, lang),
+        cmsService.getNewsDetail(slug, 'en').catch(() => null),
+      ])
   if (!article || article.is_active === false) notFound()
 
-  const english = lang === 'en' ? article : await cmsService.getNewsDetail(slug, 'en')
   const language = lang !== 'en' && english && english.is_active !== false && english.id === article.id &&
     !isLocalizedNews(article, english, lang) ? 'en' : lang
   const canonical = `${getSiteUrl()}/${language}/news/${encodeURIComponent(slug)}`
