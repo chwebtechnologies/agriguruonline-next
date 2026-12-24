@@ -81,6 +81,7 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
   const { videoUrl: rawVideoUrl, youtubeId, isShort, thumbnail: thumbUrl } = getGalleryVideo(
     video, defaultBaseUrl, `${siteUrl}/logo.png`,
   );
+  const embedUrl = youtubeId ? `https://www.youtube.com/embed/${youtubeId}` : undefined;
   const shareUrl = `/${lang}/video-gallery/${video.slug}`;
   const uploadIso = video.created_at
     ? (!isNaN(new Date(video.created_at).getTime()) ? new Date(video.created_at).toISOString() : new Date().toISOString())
@@ -171,7 +172,8 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
               "description": video.description || video.title,
               "thumbnailUrl": [thumbUrl],
               "uploadDate": uploadIso,
-              "contentUrl": rawVideoUrl || `${siteUrl}/${lang}/video-gallery/${slug}`,
+              ...(rawVideoUrl ? { "contentUrl": rawVideoUrl } : {}),
+              ...(embedUrl ? { "embedUrl": embedUrl } : {}),
             },
           ]),
         }}

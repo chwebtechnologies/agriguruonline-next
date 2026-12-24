@@ -102,49 +102,24 @@ async function VideoGalleryGrid({ lang, currentPage, dict }: { lang: string; cur
       <VideoLightboxClient slides={slides} />
 
       {(() => {
-        const schema = [
-          {
-            "@context": "https://schema.org",
-            "@type": "BreadcrumbList",
-            "itemListElement": [
-              {
-                "@type": "ListItem",
-                "position": 1,
-                "name": dict?.navigation?.home || "Home",
-                "item": `${siteUrl}/${lang}`
-              },
-              {
-                "@type": "ListItem",
-                "position": 2,
-                "name": dict?.header?.video_gallery || "Video Gallery",
-                "item": `${siteUrl}/${lang}/video-gallery`
-              }
-            ]
-          },
-          {
-            "@context": "https://schema.org",
-            "@type": "ItemList",
-            "itemListElement": videos.map((video, index) => {
-              const { thumbnail, videoUrl } = slides[index];
-              const uploadIso = video.created_at 
-                ? (!isNaN(new Date(video.created_at).getTime()) ? new Date(video.created_at).toISOString() : new Date().toISOString())
-                : new Date().toISOString();
-
-              return {
-                "@type": "ListItem",
-                "position": (validPage - 1) * ITEMS_PER_PAGE + index + 1,
-                "item": {
-                  "@type": "VideoObject",
-                  "name": video.title,
-                  "description": video.description || video.title,
-                  "thumbnailUrl": [thumbnail],
-                  "uploadDate": uploadIso,
-                  "contentUrl": videoUrl || `${siteUrl}/${lang}/video-gallery`
-                }
-              };
-            })
-          }
-        ];
+        const schema = {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": dict?.navigation?.home || "Home",
+              "item": `${siteUrl}/${lang}`
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": dict?.header?.video_gallery || "Video Gallery",
+              "item": `${siteUrl}/${lang}/video-gallery`
+            }
+          ]
+        };
 
         return (
           <script
