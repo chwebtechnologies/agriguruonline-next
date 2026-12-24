@@ -384,54 +384,41 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
               </p>
             )}
 
-            <hr className="border-border" />
-
             {(rows.length > 0 || notes.length > 0) && (
-              <section aria-labelledby="product-specifications-heading">
-                <h2 id="product-specifications-heading" className="text-base sm:text-lg font-bold text-foreground mb-3 flex items-center gap-2">
-                  <i className="fa-solid fa-list-check text-brand-green" aria-hidden="true"></i>
-                  {common.specifications}
-                </h2>
-                <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-                  {rows.length > 0 && (
-                    <table aria-labelledby="product-specifications-heading" className="w-full text-sm text-start">
-                      <tbody className="divide-y divide-border/60">
-                        {rows.map(({ name, value }, i) => (
-                          <tr key={i} className="hover:bg-muted/50 transition-colors">
-                            <th scope="row" className="text-start px-3.5 py-2.5 font-bold text-foreground/80 bg-background/40 w-[40%] sm:w-1/3 border-e border-border align-top">
-                              {name}
-                            </th>
-                            <td className="px-3.5 py-2.5 text-foreground font-semibold align-top">
-                              {value}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                  {notes.length > 0 && (
-                    <ul className={`list-disc ps-8 pe-3.5 py-3.5 bg-background/50 text-sm text-foreground/80 leading-relaxed ${rows.length > 0 ? 'border-t border-border' : ''}`}>
-                      {notes.map((note, i) => <li key={i}>{note}</li>)}
-                    </ul>
-                  )}
-                </div>
-              </section>
+              <>
+                <hr className="border-border" />
+                <section aria-labelledby="product-specifications-heading">
+                  <h2 id="product-specifications-heading" className="text-base sm:text-lg font-bold text-foreground mb-3 flex items-center gap-2">
+                    <i className="fa-solid fa-list-check text-brand-green" aria-hidden="true"></i>
+                    {common.specifications}
+                  </h2>
+                  <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+                    {rows.length > 0 && (
+                      <table aria-labelledby="product-specifications-heading" className="w-full text-sm text-start">
+                        <tbody className="divide-y divide-border/60">
+                          {rows.map(({ name, value }, i) => (
+                            <tr key={i} className="hover:bg-muted/50 transition-colors">
+                              <th scope="row" className="text-start px-3.5 py-2.5 font-bold text-foreground/80 bg-background/40 w-[40%] sm:w-1/3 border-e border-border align-top">
+                                {name}
+                              </th>
+                              <td className="px-3.5 py-2.5 text-foreground font-semibold align-top">
+                                {value}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                    {notes.length > 0 && (
+                      <ul className={`list-disc ps-8 pe-3.5 py-3.5 bg-background/50 text-sm text-foreground/80 leading-relaxed ${rows.length > 0 ? 'border-t border-border' : ''}`}>
+                        {notes.map((note, i) => <li key={i}>{note}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                </section>
+              </>
             )}
           </div>
-
-          <section aria-labelledby="product-description-heading" className="min-w-0 md:col-span-full p-4 bg-background/50 rounded-xl border border-border">
-            <h2 id="product-description-heading" className="mb-3 text-base sm:text-lg font-bold text-foreground">
-              {common.description}
-            </h2>
-            {description.html ? (
-              <div
-                className="prose prose-sm dark:prose-invert max-w-none text-foreground/80 leading-relaxed"
-                dangerouslySetInnerHTML={{ __html: description.html }}
-              />
-            ) : (
-              <p className="text-sm text-foreground/80 leading-relaxed">{description.text}</p>
-            )}
-          </section>
 
           {/* Action Buttons (Mobile) */}
           <ProductActionButtons
@@ -463,6 +450,28 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
           />
         </Suspense>
       )}
+
+      {/* Product Description Card (SEO / Reference) */}
+      <article
+        aria-labelledby="product-description-heading"
+        className="mt-8 bg-card border border-border rounded-2xl shadow-sm p-4 sm:p-5 md:p-6"
+      >
+        <h2
+          id="product-description-heading"
+          className="mb-3 text-base sm:text-lg font-bold text-foreground flex items-center gap-2"
+        >
+          <i className="fa-regular fa-file-lines text-brand-blue" aria-hidden="true"></i>
+          {common.description}
+        </h2>
+        {description.html ? (
+          <div
+            className="prose prose-sm dark:prose-invert max-w-none text-muted-foreground leading-relaxed"
+            dangerouslySetInnerHTML={{ __html: description.html }}
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground leading-relaxed">{description.text}</p>
+        )}
+      </article>
       
       <script
         type="application/ld+json"
@@ -586,11 +595,11 @@ async function SimilarProducts({
 
               <div className="p-2 sm:p-3 flex flex-col flex-1 justify-between">
                 <div>
-                  <h2 className="text-[14px] sm:text-[16px] font-bold text-center text-foreground mb-2 leading-snug h-[38px] sm:h-[44px] flex items-center justify-center">
+                  <h3 className="text-[14px] sm:text-[16px] font-bold text-center text-foreground mb-2 leading-snug h-[38px] sm:h-[44px] flex items-center justify-center">
                     <Link href={`/${lang}/product/${simProduct.slug}`} title={simProductName} className="hover:text-brand-blue transition-colors line-clamp-2 break-words text-center">
                       {simProduct.name}
                     </Link>
-                  </h2>
+                  </h3>
                 </div>
 
                 <div className="mt-auto space-y-1.5">
