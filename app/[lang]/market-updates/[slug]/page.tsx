@@ -73,21 +73,20 @@ export async function generateMetadata(
     ? sourceImage 
     : (sourceImage ? `${imageBaseUrl}${imagePath}` : `${getSiteUrl()}/social-preview/updates.png`)
 
-  const fullTitle = `${title} | AgriGuru Online`
   const rawPublished = article.created_at || (article as any).posting_date
   const rawModified = (article as any).updated_at || rawPublished
   const publishedTime = rawPublished ? new Date(rawPublished).toISOString() : new Date().toISOString()
   const modifiedTime = rawModified ? new Date(rawModified).toISOString() : publishedTime
 
   return {
-    title,
+    title: { absolute: title },
     description: cleanDescription,
     keywords: [title, 'AgriGuru', 'Market Updates', 'Agriculture', 'Commodities'],
     authors: [{ name: 'AgriGuru Market Research', url: alternates.canonical }],
     creator: 'AgriGuru Online',
     publisher: 'AgriGuru Online',
     openGraph: {
-      title: fullTitle,
+      title,
       description: cleanDescription,
       url: alternates.canonical,
       siteName: 'AgriGuru Online',
@@ -108,7 +107,7 @@ export async function generateMetadata(
     },
     twitter: {
       card: 'summary_large_image',
-      title: fullTitle,
+      title,
       description: cleanDescription,
       images: [imageUrl],
       creator: '@AgriGuruOnline',

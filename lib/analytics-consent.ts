@@ -4,7 +4,7 @@ const analyticsTestMode = process.env.NEXT_PUBLIC_ANALYTICS_TEST_MODE === 'true'
 const allowLocalhost = process.env.NEXT_PUBLIC_ANALYTICS_ALLOW_LOCALHOST === 'true'
 // Public IDs for the website stream, GTM container and Clarity project.
 const productionGoogleId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID?.trim() ?? 'G-PR8FF61L5P'
-const productionGtmId = process.env.NEXT_PUBLIC_GTM_CONTAINER_ID?.trim() ?? ''
+const productionGtmId = process.env.NEXT_PUBLIC_GTM_CONTAINER_ID?.trim() ?? 'GTM-W9Z354LW'
 const productionClarityId = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID?.trim() ?? 'x4a3yvf1fh'
 const testGoogleId = process.env.NEXT_PUBLIC_TEST_GA_MEASUREMENT_ID?.trim() ?? ''
 const testGtmId = process.env.NEXT_PUBLIC_TEST_GTM_CONTAINER_ID?.trim() ?? ''

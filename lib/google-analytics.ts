@@ -41,6 +41,7 @@ let pendingAuthEvent: PendingAuthEvent | null = null
 let consentEpoch = 0
 let analyticsStorage: 'granted' | 'denied' | undefined
 let gtmAnalyticsActive: boolean | undefined
+let gtmStarted = false
 
 export function syncGoogleAnalyticsConsent() {
   if (!gaMeasurementId && !gtmContainerId) return
@@ -66,6 +67,11 @@ export function syncGoogleAnalyticsConsent() {
     if (gtmContainerId) {
       win.dataLayer.push({ agriguru_analytics_active: active })
       gtmAnalyticsActive = active
+      if (!gtmStarted) {
+        // Standard GTM initialization event required for Container Loaded / All Pages triggers.
+        win.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' })
+        gtmStarted = true
+      }
     }
     win.gtag('js', new Date())
   } else {

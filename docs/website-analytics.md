@@ -30,7 +30,7 @@ Site Active Seconds assigns time to one visible section at a time while the page
 
 ## Setup and release
 
-Set `NEXT_PUBLIC_GTM_CONTAINER_ID=GTM-W9Z354LW` in the production build environment to enable GTM. The public container ID is shown in **Google Tag Manager → Workspace → Install Tag Manager**. For staging or localhost in analytics test mode, set `NEXT_PUBLIC_TEST_GTM_CONTAINER_ID` to a separate container ID before building. GTM loads after the app resolves an active analytics preference. [Google Tag Manager installation](https://support.google.com/tagmanager/answer/14847097)
+The production build defaults to GTM container `GTM-W9Z354LW`. To change or disable it, set `NEXT_PUBLIC_GTM_CONTAINER_ID` before building (an explicitly empty value disables GTM). The public container ID is shown in **Google Tag Manager → Workspace → Install Tag Manager**. For staging or localhost in analytics test mode, set `NEXT_PUBLIC_TEST_GTM_CONTAINER_ID` to a separate container ID before building. GTM loads after the app resolves an active analytics preference. [Google Tag Manager installation](https://support.google.com/tagmanager/answer/14847097)
 
 In GTM, use the `agriguru_analytics_active` data-layer variable as a trigger condition for analytics tags and configure each tag's consent requirements. The variable becomes false when the visitor selects **Stop analytics**. Keep the website's existing GA4 stream and Clarity project out of GTM to avoid duplicate tracking. After deploying, use **GTM → Preview** to verify the container and its tag firing on the canonical site. [GTM Preview](https://support.google.com/tagmanager/answer/6107056)
 

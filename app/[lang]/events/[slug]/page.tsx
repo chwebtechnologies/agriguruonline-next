@@ -72,10 +72,8 @@ export async function generateMetadata(
     ? sourceImage
     : (sourceImage ? `${imageBaseUrl}${imagePath}` : `${getSiteUrl()}/social-preview/events.png`)
 
-  const fullTitle = `${title} | AgriGuru Online`
-
   return {
-    title,
+    title: { absolute: title },
     description: cleanDescription,
     keywords: event.meta_keywords
       ? event.meta_keywords.split(',').map(k => k.trim())
@@ -91,7 +89,7 @@ export async function generateMetadata(
     creator: 'AgriGuru Online',
     publisher: 'AgriGuru Online',
     openGraph: {
-      title: fullTitle,
+      title,
       description: cleanDescription,
       url: alternates.canonical,
       siteName: 'AgriGuru Online',
@@ -112,7 +110,7 @@ export async function generateMetadata(
     },
     twitter: {
       card: 'summary_large_image',
-      title: fullTitle,
+      title,
       description: cleanDescription,
       images: [imageUrl],
       creator: '@AgriGuruOnline',

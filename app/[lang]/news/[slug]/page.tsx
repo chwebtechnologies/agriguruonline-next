@@ -86,12 +86,11 @@ export async function generateMetadata(
     || rawDescription.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 160)
   
   const imageUrl = getArticleImage(article) ?? `${getSiteUrl()}/social-preview/news.png`
-  const fullTitle = `${title} | AgriGuru Online`
   const { published: publishedTime, modified: modifiedTime } = getArticleDates(article)
   const author = articleAuthor(article, language)
 
   return {
-    title, // Uses root layout template "%s | AgriGuru Online" for clean title
+    title: { absolute: title },
     description: cleanDescription,
     keywords: article.meta_keywords ? article.meta_keywords.split(',').map(k => k.trim()) : [title, 'AgriGuru', 'Agriculture News', 'Commodities'],
     authors: author ? [{ name: author.name, url: author.url }] : [],
@@ -99,7 +98,7 @@ export async function generateMetadata(
     creator: 'AgriGuru Online',
     publisher: 'AgriGuru Online',
     openGraph: {
-      title: fullTitle,
+      title,
       description: cleanDescription,
       url: canonical,
       siteName: 'AgriGuru Online',
@@ -118,7 +117,7 @@ export async function generateMetadata(
     },
     twitter: {
       card: 'summary_large_image',
-      title: fullTitle,
+      title,
       description: cleanDescription,
       images: [imageUrl],
       creator: '@AgriGuruOnline',
