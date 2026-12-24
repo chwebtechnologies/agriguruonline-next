@@ -1,3 +1,5 @@
+import { trackAnalyticsException } from '@/lib/google-analytics'
+
 export const CHUNK_RELOAD_KEY_PREFIX = 'agriguru:chunk-reload:'
 
 export function isChunkLoadError(error: unknown): boolean {
@@ -19,5 +21,6 @@ export function reloadAfterChunkFailure() {
     return
   }
 
+  trackAnalyticsException('chunk_load_failure', true)
   window.location.reload()
 }

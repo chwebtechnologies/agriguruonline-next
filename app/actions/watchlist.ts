@@ -6,7 +6,7 @@ import { getUserProfile } from '@/lib/user-data';
 import { getValidAuthToken } from '@/lib/auth-token';
 
 export async function getWatchlistProductsAction(lang: string = 'en') {
-  let token = (await getValidAuthToken()) || '';
+  const tokenPromise = getValidAuthToken();
   const safeLang = getSafeLang(lang);
 
   let products: any[] = [];
@@ -16,10 +16,12 @@ export async function getWatchlistProductsAction(lang: string = 'en') {
   let marketedProducts: any[] = [];
 
   const [productsSettled, termsSettled, profileSettled, favsSettled] = await Promise.allSettled([
-    withTimeout(tradingService.getAllProducts(safeLang), 3000, []),
-    withTimeout(tradingService.getShippingTerms(safeLang), 3000, []),
-    token ? withTimeout(getUserProfile(token, safeLang).then(r => r.userProfile ? { data: r.userProfile } : null), 2500, null) : Promise.resolve(null),
-    withTimeout(tradingService.getFavoriteProducts(token || '', safeLang), 3000, null)
+    tradingService.getAllProducts(safeLang),
+    tradingService.getShippingTerms(safeLang),
+    tokenPromise.then(token => token
+      ? withTimeout(getUserProfile(token, safeLang), 2500, null)
+      : null),
+    tokenPromise.then(token => tradingService.getFavoriteProducts(token || '', safeLang)),
   ]);
 
   if (productsSettled.status === 'fulfilled' && Array.isArray(productsSettled.value)) {
@@ -58,11 +60,8 @@ export async function getWatchlistProductsAction(lang: string = 'en') {
     }
   }
 
-  if (profileSettled.status === 'fulfilled' && profileSettled.value) {
-    const uJson = profileSettled.value;
-    if (uJson.data?.user_type) {
-      userType = getNormalizedUserType(uJson.data.user_type);
-    }
+  if (profileSettled.status === 'fulfilled' && profileSettled.value?.userProfile?.user_type) {
+    userType = getNormalizedUserType(profileSettled.value.userProfile.user_type);
   }
 
   if (favsSettled.status === 'fulfilled' && favsSettled.value) {
@@ -137,7 +136,7 @@ export async function getWatchlistProductsAction(lang: string = 'en') {
 }
 
 export async function getWatchlistFreightAction(lang: string = 'en') {
-  let token = (await getValidAuthToken()) || '';
+  const tokenPromise = getValidAuthToken();
   const safeLang = getSafeLang(lang);
 
   let shippingContainers: any[] = [];
@@ -145,9 +144,11 @@ export async function getWatchlistFreightAction(lang: string = 'en') {
   let favoritePorts: any[] | null = null;
 
   const [containersSettled, profileSettled, favsSettled] = await Promise.allSettled([
-    withTimeout(tradingService.getShippingContainers(safeLang), 3000, []),
-    token ? withTimeout(getUserProfile(token, safeLang).then(r => r.userProfile ? { data: r.userProfile } : null), 2500, null) : Promise.resolve(null),
-    withTimeout(tradingService.getFavoritePorts(token || '', safeLang), 3000, null)
+    tradingService.getShippingContainers(safeLang),
+    tokenPromise.then(token => token
+      ? withTimeout(getUserProfile(token, safeLang), 2500, null)
+      : null),
+    tokenPromise.then(token => tradingService.getFavoritePorts(token || '', safeLang)),
   ]);
 
   if (containersSettled.status === 'fulfilled' && containersSettled.value) {
@@ -162,13 +163,11 @@ export async function getWatchlistFreightAction(lang: string = 'en') {
     }
   }
 
-  if (profileSettled.status === 'fulfilled' && profileSettled.value) {
-    const uJson = profileSettled.value;
-    if (uJson.data?.user_type) {
-      userType = typeof uJson.data.user_type === 'string'
-        ? uJson.data.user_type.toLowerCase()
-        : String(uJson.data.user_type.name || '').toLowerCase();
-    }
+  if (profileSettled.status === 'fulfilled' && profileSettled.value?.userProfile?.user_type) {
+    const { user_type } = profileSettled.value.userProfile;
+    userType = typeof user_type === 'string'
+      ? user_type.toLowerCase()
+      : String(user_type.name || '').toLowerCase();
   }
 
   if (favsSettled.status === 'fulfilled' && favsSettled.value) {

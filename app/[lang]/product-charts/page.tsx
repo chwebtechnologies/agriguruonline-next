@@ -37,8 +37,8 @@ async function getChartsInitialData(lang: string = 'en') {
 
   // Execute all independent API fetches concurrently in parallel using centralized services
   const [productsSettled, termsSettled, profileSettled, favsSettled] = await Promise.allSettled([
-    withTimeout(tradingService.getAllProducts(safeLang), 3000, []),
-    withTimeout(tradingService.getShippingTerms(safeLang), 3000, []),
+    tradingService.getAllProducts(safeLang),
+    tradingService.getShippingTerms(safeLang),
     token ? withTimeout(getUserProfile(token, safeLang).then(r => r.userProfile ? { data: r.userProfile } : null), 2500, null) : Promise.resolve(null),
     withTimeout(tradingService.getFavoriteProducts(token || '', safeLang), 3000, null)
   ])

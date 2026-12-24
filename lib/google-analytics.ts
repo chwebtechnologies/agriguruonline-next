@@ -1,4 +1,9 @@
-import { gaMeasurementId, getAnalyticsPreference, isAnalyticsActive } from '@/lib/analytics-consent'
+import {
+  gaMeasurementId,
+  getAnalyticsConsentSource,
+  getAnalyticsPreference,
+  isAnalyticsActive,
+} from '@/lib/analytics-consent'
 import { getAnalyticsIdentity } from '@/lib/analytics-identity'
 import { trackClarityAuthEvent } from '@/lib/microsoft-clarity'
 import { describeAnalyticsPage, type AnalyticsPage } from '@/lib/analytics-page'
@@ -76,10 +81,16 @@ export function getAnalyticsContext() {
 }
 
 type AnalyticsContext = NonNullable<ReturnType<typeof getAnalyticsContext>>
+type AnalyticsEventParamValue =
+  | string
+  | number
+  | boolean
+  | undefined
+  | Array<Record<string, string | number | undefined>>
 
 export function trackFeatureEvent(
   name: string,
-  parameters: Record<string, string | number | undefined>,
+  parameters: Record<string, AnalyticsEventParamValue>,
   source?: string | { page: AnalyticsPage; viewId?: string; identity?: AnalyticsContext },
 ) {
   const snapshot = typeof source === 'object' ? source : undefined
@@ -136,17 +147,42 @@ function landingCampaign(query: URLSearchParams) {
   function campaignLabel(key: string) {
     const values = query.getAll(key)
     const value = values.length === 1 ? values[0].trim() : ''
-    return /^[a-z0-9][a-z0-9 _-]{0,79}$/i.test(value) ? value : undefined
+    return /^[a-z0-9][a-z0-9 ._+/\-]{0,79}$/i.test(value) ? value : undefined
   }
 
   // Keep the tracked URL sanitized while passing ordinary campaign labels to GA4.
+  const id = campaignLabel('utm_id')
   const source = campaignLabel('utm_source')
   const medium = campaignLabel('utm_medium')
   const name = campaignLabel('utm_campaign')
+  const term = campaignLabel('utm_term')
+  const content = campaignLabel('utm_content')
   return {
+    ...(id && { campaign_id: id }),
     ...(source && { campaign_source: source }),
     ...(medium && { campaign_medium: medium }),
     ...(name && { campaign_name: name }),
+    ...(term && { campaign_term: term }),
+    ...(content && { campaign_content: content }),
+  }
+}
+
+type LandingCampaign = ReturnType<typeof landingCampaign>
+let landingCampaignSnapshot: LandingCampaign | undefined
+
+function getLandingCampaignSnapshot(currentQuery: URLSearchParams): LandingCampaign {
+  if (landingCampaignSnapshot !== undefined) return landingCampaignSnapshot
+  landingCampaignSnapshot = landingCampaign(currentQuery)
+  return landingCampaignSnapshot
+}
+
+// Snapshot initial landing attribution synchronously before /api/geo resolves
+// so fast internal navigation cannot drop campaign parameters.
+if (typeof window !== 'undefined') {
+  try {
+    landingCampaignSnapshot = landingCampaign(new URL(window.location.href).searchParams)
+  } catch {
+    landingCampaignSnapshot = {}
   }
 }
 
@@ -161,6 +197,7 @@ export function trackAnalyticsPage(route?: AnalyticsPage) {
   const pageChanged = previousPage !== page.page_location || previousPathname !== url.pathname
   const location = { page_location: page.page_location, page_title: page.page_title, page_referrer: previousPage || initialReferrer() }
   const { authState } = getAnalyticsIdentity()
+  const consentSource = getAnalyticsConsentSource()
 
   if (!initialized) {
     win.dataLayer ??= []
@@ -182,14 +219,20 @@ export function trackAnalyticsPage(route?: AnalyticsPage) {
       send_page_view: false,
       allow_google_signals: false,
       allow_ad_personalization_signals: false,
-      ...landingCampaign(url.searchParams),
+      ...(consentSource ? { consent_source: consentSource } : {}),
+      ...getLandingCampaignSnapshot(url.searchParams),
     })
     initialized = true
   } else if (pageChanged) {
     win.gtag?.('set', location)
   }
 
-  win.gtag?.('set', { auth_state: authState, page_group: route.group, site_language: route.language })
+  win.gtag?.('set', {
+    auth_state: authState,
+    page_group: route.group,
+    site_language: route.language,
+    ...(consentSource ? { consent_source: consentSource } : {}),
+  })
   if (pageChanged) {
     pageViewId = typeof window.crypto?.randomUUID === 'function'
       ? window.crypto.randomUUID()
@@ -198,6 +241,7 @@ export function trackAnalyticsPage(route?: AnalyticsPage) {
       ...page,
       page_referrer: location.page_referrer,
       auth_state: authState,
+      ...(consentSource ? { consent_source: consentSource } : {}),
       ag_page_view_id: pageViewId,
       send_to: gaMeasurementId,
     })
@@ -240,6 +284,13 @@ function flushAuthEvent() {
 export function markAnalyticsTagReady() {
   tagReady = true
   flushAuthEvent()
+}
+
+export function trackAnalyticsException(description: string, fatal = false) {
+  trackFeatureEvent('exception', {
+    description: description.slice(0, 150),
+    fatal,
+  })
 }
 
 export function trackSuccessfulAuth(event: AuthEvent, method: AuthMethod) {

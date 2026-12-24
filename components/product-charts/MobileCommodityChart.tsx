@@ -2348,8 +2348,14 @@ export default function MobileCommodityChart({
 
             {/* Area / Line Chart with Range Slider Brush & Direct Tooltip Comments */}
             <div ref={chartPlotRef} className="w-full h-[140px] min-[390px]:h-[175px] sm:h-[210px] lg:h-[270px] xl:h-[300px] relative">
-              <div className="absolute inset-0 flex flex-col items-center justify-center no-export pointer-events-none opacity-[0.1] dark:opacity-[0.00] z-0 select-none">
-                <Image src="/logo.svg" alt="Agriguru Watermark" width={200} height={50} className="w-[60%] max-w-[200px] h-auto grayscale object-contain" />
+              <div className="absolute inset-0 flex flex-col items-center justify-center no-export pointer-events-none opacity-10 dark:opacity-15 z-0 select-none">
+                <Image
+                  src="/logo.svg"
+                  alt=""
+                  width={200}
+                  height={50}
+                  className="w-[60%] max-w-[200px] h-auto grayscale object-contain dark:invert"
+                />
               </div>
               
               {isLoading && chartData.length === 0 && (

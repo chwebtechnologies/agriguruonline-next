@@ -321,13 +321,23 @@ export const tradingService = {
   getAllProducts: cache(async (lang: string = 'en'): Promise<any[]> => {
     const tradingApiUrl = getTradingApiUrl();
     const url = `${tradingApiUrl}/product`;
+    const params = { is_active: 'true', lang_code: lang, source: 'web' };
+    const readProducts = (response: any): any[] => {
+      const products = response?.data?.products ?? response?.data;
+      return Array.isArray(products) ? products : [];
+    };
 
     try {
       const json = await customFetchJSON<any>(url, {
-        params: { is_active: 'true', lang_code: lang, source: 'web' },
+        params,
         revalidate: 3600,
       });
-      return json?.data?.products || (Array.isArray(json?.data) ? json.data : []);
+      const products = readProducts(json);
+      if (!json || products.length > 0) return products;
+
+      // An empty 200 response can stay in the Next.js Data Cache after the API recovers.
+      const fresh = await customFetchJSON<any>(url, { params, cache: 'no-store' });
+      return readProducts(fresh);
     } catch (error) {
       console.error('[tradingService.getAllProducts] error:', error);
       return [];

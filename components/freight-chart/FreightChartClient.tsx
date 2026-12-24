@@ -1,11 +1,20 @@
 'use client';
 
-import { useMarketExposure, useMarketOverlay } from '@/components/analytics/useMarketExposure';
-import { catalogId, createMarketId, trackMarketAction, type MarketContext } from '@/lib/market-analytics';
+import { useMarketExposure, useMarketOverlay, useMarketVisibility } from '@/components/analytics/useMarketExposure';
+import {
+  buildFreightSnapshotItem,
+  buildFreightVariationParams,
+  catalogId,
+  createMarketId,
+  trackMarketAction,
+  trackWatchlistSnapshot,
+  type MarketContext,
+} from '@/lib/market-analytics';
+import { subscribeToAnalyticsPreference } from '@/lib/analytics-consent';
 
 import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { toast } from 'sonner';
@@ -71,14 +80,10 @@ export interface FavoriteFreightItem {
   favourite_freight_id?: string;
 }
 
-const openNextDropdown = (mobileId: string, desktopId: string) => {
+const openNextDropdown = (id: string) => {
   setTimeout(() => {
-    if (typeof window !== 'undefined') {
-      const isDesktop = window.innerWidth >= 1024;
-      const targetId = isDesktop ? desktopId : mobileId;
-      const el = document.getElementById(targetId) || document.getElementById(mobileId) || document.getElementById(desktopId);
-      el?.click();
-    }
+    const trigger = document.getElementById(id);
+    if (trigger?.getClientRects().length) trigger.click();
   }, 100);
 };
 
@@ -91,6 +96,9 @@ interface FreightChartClientProps {
   isHomePage?: boolean;
   onFreshInquiry?: (kind: FreshInquiryKind) => void;
   productInquiryLabel?: string;
+  isTabActive?: boolean;
+  onItemCountChange?: (count: number) => void;
+  onFavoritesChange?: () => Promise<void>;
 }
 
 export default function FreightChartClient({
@@ -101,7 +109,10 @@ export default function FreightChartClient({
   common = {},
   isHomePage = false,
   onFreshInquiry,
-  productInquiryLabel = 'Inquiry / Offer'
+  productInquiryLabel = 'Inquiry / Offer',
+  isTabActive = true,
+  onItemCountChange,
+  onFavoritesChange,
 }: FreightChartClientProps) {
   function warmChart(id: string | number, available?: boolean) {
     if (!available) return;
@@ -111,6 +122,12 @@ export default function FreightChartClient({
   }
 
   const router = useRouter();
+  const formId = useId();
+  const inlineContainerId = `${formId}-inline-container`;
+  const inlinePolId = `${formId}-inline-pol`;
+  const inlinePodId = `${formId}-inline-pod`;
+  const modalPolId = `${formId}-modal-pol`;
+  const modalPodId = `${formId}-modal-pod`;
 
   // Dropdown source data
   const [loadingPorts, setLoadingPorts] = useState<PortInfo[]>([]);
@@ -118,8 +135,10 @@ export default function FreightChartClient({
   
   const [fallbackFavorites, setFallbackFavorites] = useState<FavoriteFreightItem[]>([]);
   const [isFetchingFallback, setIsFetchingFallback] = useState(false);
+  const [fallbackLoaded, setFallbackLoaded] = useState(false);
   const addedFreights = initialFavorites ?? fallbackFavorites;
   const isFetchingFavorites = initialFavorites === null && isFetchingFallback;
+  const favoritesLoaded = initialFavorites !== null || fallbackLoaded;
 
   useEffect(() => {
     if (initialFavorites !== null) return;
@@ -179,10 +198,18 @@ export default function FreightChartClient({
     }).catch(error => {
       console.error('Failed to fetch latest freight favorites', error);
     }).finally(() => {
-      if (active) setIsFetchingFallback(false);
+      if (active) {
+        setIsFetchingFallback(false);
+        setFallbackLoaded(true);
+      }
     });
     return () => { active = false; };
   }, [initialFavorites, lang]);
+
+  useEffect(() => {
+    if (!favoritesLoaded) return;
+    onItemCountChange?.(addedFreights.length);
+  }, [favoritesLoaded, addedFreights.length, onItemCountChange]);
 
   // Loading states
   const [polLoading, setPolLoading] = useState(false);
@@ -229,6 +256,29 @@ export default function FreightChartClient({
   useMarketExposure(listRef, {
     surface: market.surface, tab: market.market_tab, kind: 'chart_list', covered: isHomePage,
   });
+  const isListVisible = useMarketVisibility(listRef, isTabActive);
+  const [snapshotEpoch, setSnapshotEpoch] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setSnapshotEpoch((value) => value + 1);
+    const unsubscribe = subscribeToAnalyticsPreference(bump);
+    window.addEventListener('auth-state-change', bump);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('auth-state-change', bump);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTabActive || !isListVisible || !favoritesLoaded) return;
+    trackWatchlistSnapshot(
+      {
+        surface: isHomePage ? 'home_watchlist' : 'freight_charts',
+        market_tab: 'freight_rate',
+      },
+      addedFreights.map(buildFreightSnapshotItem),
+    );
+  }, [isTabActive, isListVisible, favoritesLoaded, isHomePage, addedFreights, snapshotEpoch]);
 
   function openAddFreight() {
     trackMarketAction(market, 'add_open');
@@ -236,18 +286,20 @@ export default function FreightChartClient({
   }
 
   function confirmRemoveFreight(id: string) {
-    trackMarketAction(market, 'remove_prompt');
+    const targetItem = addedFreights.find((item) => String(item.id) === String(id));
+    trackMarketAction(market, 'remove_prompt', buildFreightVariationParams(targetItem));
     setDeleteConfirmId(id);
   }
 
   function openFreightChart(id: string, tab = 'Overview') {
-    trackMarketAction(market, 'chart_select');
+    const targetItem = addedFreights.find((item) => String(item.id) === String(id));
+    trackMarketAction(market, 'chart_select', buildFreightVariationParams(targetItem));
     setSelectedInitialTab(tab);
     setActiveBottomSheetId(id);
   }
 
   function openFreightOptions(item: FavoriteFreightItem) {
-    trackMarketAction(market, 'card_options');
+    trackMarketAction(market, 'card_options', buildFreightVariationParams(item));
     setSelectedOptionsItem(item);
   }
 
@@ -290,7 +342,7 @@ export default function FreightChartClient({
   };
 
   // 1. Handle Ship By selection -> dynamically fetch Loading Ports
-  const handleShipBySelect = useCallback(async (shipById: string) => {
+  const handleShipBySelect = useCallback(async (shipById: string, polDropdownId: string, podDropdownId: string) => {
     setSelectedShipBy(shipById);
     setSelectedPOL('');
     setSelectedPOD('');
@@ -316,14 +368,14 @@ export default function FreightChartClient({
                 setDestinationPorts(dRes.data);
                 if (dRes.data.length === 1) {
                   setSelectedPOD(dRes.data[0].id);
-                } else {
-                  openNextDropdown('mobile-pod', 'desktop-pod-select');
+                } else if (dRes.data.length > 1) {
+                  openNextDropdown(podDropdownId);
                 }
               }
             })
             .finally(() => setPodLoading(false));
         } else {
-          openNextDropdown('mobile-pol', 'desktop-pol-select');
+          openNextDropdown(polDropdownId);
         }
       } else {
         setLoadingPorts([]);
@@ -337,7 +389,7 @@ export default function FreightChartClient({
   }, [lang]);
 
   // 2. Handle Loading Port selection -> dynamically fetch Destination Ports
-  const handlePOLSelect = useCallback(async (polId: string) => {
+  const handlePOLSelect = useCallback(async (polId: string, podDropdownId: string) => {
     setSelectedPOL(polId);
     setSelectedPOD('');
     setDestinationPorts([]);
@@ -352,7 +404,7 @@ export default function FreightChartClient({
         if (res.data.length === 1) {
           setSelectedPOD(res.data[0].id);
         } else {
-          openNextDropdown('mobile-pod', 'desktop-pod-select');
+          openNextDropdown(podDropdownId);
         }
       } else {
         setDestinationPorts([]);
@@ -392,7 +444,12 @@ export default function FreightChartClient({
 
     addingRef.current = true;
     const attempt_id = createMarketId();
-    trackMarketAction(market, 'add_submit', { attempt_id });
+    const submittedVariation = buildFreightVariationParams({
+      shipBy: shippingContainers.find((c) => String(c.id) === String(selectedShipBy))?.title,
+      pol: loadingPorts.find((p) => String(p.id) === String(selectedPOL))?.name,
+      pod: destinationPorts.find((p) => String(p.id) === String(selectedPOD))?.name,
+    });
+    trackMarketAction(market, 'add_submit', { attempt_id, ...submittedVariation });
     setIsAdding(true);
     try {
       const payload = {
@@ -402,9 +459,14 @@ export default function FreightChartClient({
       };
 
       const result = await addFavoritePortAction(payload, lang);
-      trackMarketAction(market, 'add_submit', { attempt_id, outcome: result.success ? 'success' : 'failure' });
+      trackMarketAction(market, 'add_submit', {
+        attempt_id,
+        ...submittedVariation,
+        outcome: result.success ? 'success' : 'failure',
+      });
 
       if (result.success) {
+        await onFavoritesChange?.();
         toast.success('Freight added to chart successfully!');
         setShowMobileAddForm(false);
         
@@ -427,7 +489,7 @@ export default function FreightChartClient({
         }
       }
     } catch (err: any) {
-      trackMarketAction(market, 'add_submit', { attempt_id, outcome: 'failure' });
+      trackMarketAction(market, 'add_submit', { attempt_id, ...submittedVariation, outcome: 'failure' });
       console.error('Error adding freight:', err);
       toast.error('An error occurred while adding freight');
     } finally {
@@ -450,12 +512,17 @@ export default function FreightChartClient({
       return;
     }
 
+    const targetItem = addedFreights.find((item) => String(item.id) === String(id));
     setIsDeleting(true);
     try {
       const result = await deleteFavoritePortAction(id, lang);
-      trackMarketAction(market, 'remove', { outcome: result.success ? 'success' : 'failure' });
+      trackMarketAction(market, 'remove', {
+        ...buildFreightVariationParams(targetItem),
+        outcome: result.success ? 'success' : 'failure',
+      });
       if (result.success) {
         setFallbackFavorites(items => items.filter(item => String(item.id) !== String(id)));
+        await onFavoritesChange?.();
         toast.success('Freight deleted successfully');
       } else {
         toast.error(result.error || 'Failed to delete freight');
@@ -470,7 +537,10 @@ export default function FreightChartClient({
   };
 
   const handleBooking = async (item?: FavoriteFreightItem, triggerId?: string | number) => {
-    trackMarketAction(market, 'inquiry', { action_value: item ? 'card' : 'general' });
+    trackMarketAction(market, 'inquiry', {
+      action_value: item ? 'card' : 'general',
+      ...buildFreightVariationParams(item),
+    });
     const hasAuth = Boolean(
       initialUserType ||
       (typeof document !== 'undefined' && (document.cookie.includes('auth_token=') || document.cookie.includes('user_info=')))
@@ -589,7 +659,10 @@ export default function FreightChartClient({
     if (!selectedOptionsItem) return;
     const item = selectedOptionsItem;
     if (optionKey === 'alert' || optionKey === 'predict') {
-      trackMarketAction(market, optionKey, { action_value: 'card_menu' });
+      trackMarketAction(market, optionKey, {
+        ...buildFreightVariationParams(item),
+        action_value: 'card_menu',
+      });
     }
 
     if (optionKey === 'inquiry') {
@@ -718,13 +791,13 @@ export default function FreightChartClient({
             {/* 1. Ship by */}
             <div className="w-full min-w-0">
               <SearchableSelect
-                id="desktop-shipby-select"
+                id={inlineContainerId}
                 value={selectedShipBy}
                 onChange={(value) => {
                   trackMarketAction(market, 'field_select', {
                     field_name: 'ship_by', option_id: catalogId(value), action_value: value ? 'selected' : 'cleared',
                   });
-                  handleShipBySelect(value);
+                  handleShipBySelect(value, inlinePolId, inlinePodId);
                 }}
                 options={shippingContainers}
                 placeholder={common.ship_by || "Ship by"}
@@ -736,13 +809,13 @@ export default function FreightChartClient({
             {/* 2. Loading Port */}
             <div className="w-full min-w-0">
               <SearchableSelect
-                id="desktop-pol-select"
+                id={inlinePolId}
                 value={selectedPOL}
                 onChange={(value) => {
                   trackMarketAction(market, 'field_select', {
                     field_name: 'loading_port', option_id: catalogId(value), action_value: value ? 'selected' : 'cleared',
                   });
-                  handlePOLSelect(value);
+                  handlePOLSelect(value, inlinePodId);
                 }}
                 options={loadingPorts}
                 placeholder={common.port || "Port"}
@@ -754,7 +827,7 @@ export default function FreightChartClient({
             {/* 3. Destination Port */}
             <div className="w-full min-w-0">
               <SearchableSelect
-                id="desktop-pod-select"
+                id={inlinePodId}
                 value={selectedPOD}
                 onChange={(value) => {
                   trackMarketAction(market, 'field_select', {
@@ -822,7 +895,7 @@ export default function FreightChartClient({
                   <div className={`grid ${gridCols} gap-1.5 px-0 border border-transparent`}>
                     {/* Col 1: Ship by (Step 1) */}
                     <div data-analytics-action="freight_container"
-                      onClick={() => document.getElementById('desktop-shipby-select')?.click()}
+                      onClick={() => document.getElementById(inlineContainerId)?.click()}
                       className={`group h-[74px] rounded-xl p-1 flex items-center justify-center border select-none w-full min-w-0 overflow-hidden cursor-pointer transition-all ${
                         !selectedShipBy
                           ? 'bg-blue-50 dark:bg-blue-900/20 border-brand-blue text-brand-blue shadow-md ring-2 ring-brand-blue/20 hover:bg-blue-100 dark:hover:bg-blue-900/40'
@@ -848,8 +921,7 @@ export default function FreightChartClient({
                     <div data-analytics-action="freight_loading_port"
                       title={!selectedShipBy ? "Please select Container first to unlock" : ""}
                       onClick={() => {
-                        if (selectedShipBy) document.getElementById('desktop-pol-select')?.click();
-                        else document.getElementById('desktop-shipby-select')?.click();
+                        document.getElementById(selectedShipBy ? inlinePolId : inlineContainerId)?.click();
                       }}
                       className={`group h-[74px] rounded-xl p-1 flex items-center justify-center border select-none w-full min-w-0 overflow-hidden transition-all ${
                         !selectedShipBy
@@ -876,9 +948,8 @@ export default function FreightChartClient({
                     <div data-analytics-action="freight_destination_port"
                       title={!selectedPOL ? "Please select Loading Port first to unlock" : ""}
                       onClick={() => {
-                        if (selectedPOL) document.getElementById('desktop-pod-select')?.click();
-                        else if (selectedShipBy) document.getElementById('desktop-pol-select')?.click();
-                        else document.getElementById('desktop-shipby-select')?.click();
+                        const dropdownId = selectedPOL ? inlinePodId : selectedShipBy ? inlinePolId : inlineContainerId;
+                        document.getElementById(dropdownId)?.click();
                       }}
                       className={`group h-[74px] rounded-xl p-1 flex items-center justify-center border select-none w-full min-w-0 overflow-hidden transition-all ${
                         !selectedPOL
@@ -1499,14 +1570,13 @@ export default function FreightChartClient({
                     <label className="block text-foreground font-semibold mb-1.5 text-[14px]">Ship by</label>
                     <div className="mobile-add-select">
                       <SearchableSelect
-                        id="mobile-shipby"
                         value={selectedShipBy}
                         onChange={(value) => {
-                  trackMarketAction(market, 'field_select', {
-                    field_name: 'ship_by', option_id: catalogId(value), action_value: value ? 'selected' : 'cleared',
-                  });
-                  handleShipBySelect(value);
-                }}
+                          trackMarketAction(market, 'field_select', {
+                            field_name: 'ship_by', option_id: catalogId(value), action_value: value ? 'selected' : 'cleared',
+                          });
+                          handleShipBySelect(value, modalPolId, modalPodId);
+                        }}
                         options={shippingContainers}
                         placeholder={common.select_ship_by || "Select Ship By"}
                         variant="mobile"
@@ -1519,14 +1589,14 @@ export default function FreightChartClient({
                     <label className="block text-foreground font-semibold mb-1.5 text-[14px]">Loading Port (POL)</label>
                     <div className="mobile-add-select">
                       <SearchableSelect
-                        id="mobile-pol"
+                        id={modalPolId}
                         value={selectedPOL}
                         onChange={(value) => {
-                  trackMarketAction(market, 'field_select', {
-                    field_name: 'loading_port', option_id: catalogId(value), action_value: value ? 'selected' : 'cleared',
-                  });
-                  handlePOLSelect(value);
-                }}
+                          trackMarketAction(market, 'field_select', {
+                            field_name: 'loading_port', option_id: catalogId(value), action_value: value ? 'selected' : 'cleared',
+                          });
+                          handlePOLSelect(value, modalPodId);
+                        }}
                         options={loadingPorts}
                         placeholder={!selectedShipBy ? "Select Loading Port" : polLoading ? "Loading..." : loadingPorts.length === 0 ? "No Ports Found" : "Select Loading Port"}
                         disabled={!selectedShipBy || polLoading}
@@ -1541,7 +1611,7 @@ export default function FreightChartClient({
                     <label className="block text-foreground font-semibold mb-1.5 text-[14px]">Destination Port (POD)</label>
                     <div className="mobile-add-select">
                       <SearchableSelect
-                        id="mobile-pod"
+                        id={modalPodId}
                         value={selectedPOD}
                         onChange={(value) => {
                   trackMarketAction(market, 'field_select', {
@@ -1621,7 +1691,11 @@ export default function FreightChartClient({
             setSelectedFreightInquiryItem(null);
           }}
           onSuccess={() => {
-            trackMarketAction(market, 'inquiry_result', { outcome: 'success', action_value: 'freight' });
+            trackMarketAction(market, 'inquiry_result', {
+              outcome: 'success',
+              action_value: 'freight',
+              ...buildFreightVariationParams(selectedFreightInquiryItem),
+            });
             setIsFreightInquiryModalOpen(false);
             setSelectedFreightInquiryItem(null);
           }}

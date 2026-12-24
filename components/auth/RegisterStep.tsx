@@ -1,6 +1,7 @@
 "use client";
 
 import { trackSuccessfulAuth } from "@/lib/google-analytics";
+import { beginSiteAttempt, trackSiteOutcome } from "@/lib/site-analytics";
 import { useState, useEffect, useTransition } from "react";
 import { isValidPhoneNumber, parsePhoneNumber, type Country } from "react-phone-number-input";
 import "react-phone-number-input/style.css";
@@ -84,19 +85,32 @@ export default function RegisterStep({ email, method, onComplete, lang, dict }: 
         } as any;
 
         const appleTxnId = localStorage.getItem("apple_txn_id");
+        const resolvedMethod = appleTxnId ? "apple" : method;
+        const finish = beginSiteAttempt("register_submit", { method: resolvedMethod });
         let res;
-        if (appleTxnId) {
-          payload.transaction_id = appleTxnId;
-          res = await serverRegisterApple(payload, lang);
-        } else {
-          res = await serverRegister(payload, lang);
+        try {
+          if (appleTxnId) {
+            payload.transaction_id = appleTxnId;
+            res = await serverRegisterApple(payload, lang);
+          } else {
+            res = await serverRegister(payload, lang);
+          }
+        } catch (submitErr) {
+          finish("failure", "request_error");
+          trackSiteOutcome("register_submit", false, { method: resolvedMethod });
+          throw submitErr;
         }
 
         if (!res.ok) {
+          finish("failure", "rejected");
+          trackSiteOutcome("register_submit", false, { method: resolvedMethod });
           const errorMessage = res.error || "Failed to register. Please try again.";
           toast.error(errorMessage);
           return;
         }
+
+        finish("success");
+        trackSiteOutcome("register_submit", true, { method: resolvedMethod });
 
         // Clean up Apple Auth state
         try {
@@ -106,7 +120,7 @@ export default function RegisterStep({ email, method, onComplete, lang, dict }: 
           localStorage.removeItem("apple_last_name");
         } catch (e) {}
         
-        trackSuccessfulAuth("sign_up", appleTxnId ? "apple" : method);
+        trackSuccessfulAuth("sign_up", resolvedMethod);
         toast.success("Account created successfully!");
         onComplete();
       } catch (err: any) {

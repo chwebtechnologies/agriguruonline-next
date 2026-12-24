@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { gaMeasurementId, subscribeToAnalyticsPreference } from '@/lib/analytics-consent'
 import { getAnalyticsContext, trackFeatureEvent } from '@/lib/google-analytics'
 import {
@@ -23,6 +23,57 @@ export function useMarketOverlay(open: boolean) {
   }, [open])
 }
 
+export interface WatchlistCounts {
+  productCount?: number
+  freightCount?: number
+}
+
+export function useMarketVisibility(
+  ref: RefObject<HTMLElement | null>,
+  enabled = true,
+) {
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    if (!gaMeasurementId || !enabled || !ref.current || typeof IntersectionObserver === 'undefined') {
+      setVisible(false)
+      return
+    }
+    const element = ref.current
+    let inView = false
+
+    const sync = () => {
+      setVisible(inView && document.visibilityState === 'visible' && document.hasFocus())
+    }
+
+    let observer: IntersectionObserver | undefined
+    function observeViewport() {
+      observer?.disconnect()
+      const inset = Math.round(window.innerHeight * 0.15)
+      observer = new IntersectionObserver(([entry]) => {
+        inView = entry.isIntersecting && entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0
+        sync()
+      }, { rootMargin: `-${inset}px 0px -${inset}px 0px` })
+      observer.observe(element)
+    }
+
+    observeViewport()
+    document.addEventListener('visibilitychange', sync)
+    window.addEventListener('focus', sync)
+    window.addEventListener('blur', sync)
+    window.addEventListener('resize', observeViewport)
+    return () => {
+      observer?.disconnect()
+      document.removeEventListener('visibilitychange', sync)
+      window.removeEventListener('focus', sync)
+      window.removeEventListener('blur', sync)
+      window.removeEventListener('resize', observeViewport)
+    }
+  }, [ref, enabled])
+
+  return visible
+}
+
 interface ExposureOptions {
   surface: MarketSurface
   tab: MarketTab
@@ -31,6 +82,7 @@ interface ExposureOptions {
   chartMode?: 'overlay' | 'page'
   productId?: string
   journeyId?: () => string | undefined
+  watchlistCounts?: WatchlistCounts
   covered?: boolean
   ignoreOverlay?: boolean
 }
@@ -39,9 +91,14 @@ export function useMarketExposure(
   ref: RefObject<HTMLElement | null>,
   {
     surface, tab, kind, chartSection, chartMode, productId, journeyId,
-    covered = false, ignoreOverlay = false,
+    watchlistCounts, covered = false, ignoreOverlay = false,
   }: ExposureOptions,
 ) {
+  const countsRef = useRef<WatchlistCounts | undefined>(watchlistCounts)
+  useEffect(() => {
+    countsRef.current = watchlistCounts
+  }, [watchlistCounts])
+
   useEffect(() => {
     if (!gaMeasurementId || !ref.current || covered || typeof IntersectionObserver === 'undefined') return
     const element = ref.current
@@ -59,6 +116,18 @@ export function useMarketExposure(
     function send(event: 'market_view' | 'market_engagement', duration?: number) {
       const current = getAnalyticsContext()
       if (!identity || !current || !sameMarketIdentity(identity, current)) return
+      const counts = countsRef.current
+      const productCount = counts?.productCount
+      const freightCount = counts?.freightCount
+      const activeItemCount = tab === 'product_price' ? productCount : freightCount
+      const countParams = kind === 'watchlist_tab' ? {
+        ...(activeItemCount !== undefined && {
+          watchlist_item_count: activeItemCount,
+          has_watchlist_items: activeItemCount > 0,
+        }),
+        ...(productCount !== undefined && { watchlist_product_count: productCount }),
+        ...(freightCount !== undefined && { watchlist_freight_count: freightCount }),
+      } : {}
       trackFeatureEvent(event, {
         surface,
         market_tab: tab,
@@ -67,6 +136,7 @@ export function useMarketExposure(
         chart_mode: chartMode,
         product_id: productId,
         exposure_id: exposureId,
+        ...countParams,
         ...attribution,
         ...(formJourney ? { journey_id: formJourney } : {}),
         visible_seconds: duration,
@@ -117,7 +187,7 @@ export function useMarketExposure(
           stop()
           sync()
         }
-      }, 15_000)
+      }, 30_000)
     }
 
     function handleFollowup() {

@@ -1,6 +1,6 @@
 import { describeAnalyticsPage, type AnalyticsPage } from '@/lib/analytics-page'
 import { getAnalyticsContext, trackFeatureEvent } from '@/lib/google-analytics'
-import { trackClarityEvent } from '@/lib/microsoft-clarity'
+import { trackClarityEvent, upgradeClaritySession } from '@/lib/microsoft-clarity'
 
 const controls = [
   '[data-analytics-action]', 'a[href]', 'button', 'summary', 'label[for]',
@@ -11,7 +11,7 @@ const controls = [
 ].join(',')
 const actionEvents = ['click', 'auxclick', 'submit', 'change'] as const
 const idleAfter = 60_000
-const flushEvery = 15_000
+const flushEvery = 30_000
 const marketDestinations = new Set(['category', 'product', 'product-charts', 'freight-charts', 'membership'])
 
 function isEditorialDetail(page: AnalyticsPage) {
@@ -74,7 +74,10 @@ function trackInteraction(event: Event) {
   const element = event.type === 'submit' ? event.target : event.target.closest(controls)
   if (!element || element.closest('[data-analytics-ignore]') || submitter?.closest('[data-analytics-ignore]')) return
 
-  if (event.type === 'change' && !element.matches('input, select, textarea, [contenteditable]')) return
+  if (event.type === 'change' && (
+    !element.hasAttribute('data-analytics-action') ||
+    element.closest('[contenteditable="true"]')
+  )) return
   const section = sectionName(element)
   const destination = linkDestination(element)
   const action = authoredName(element.getAttribute('data-analytics-action')) ??
@@ -120,9 +123,17 @@ export function trackSiteOutcome(action: string, success: boolean, details: Reco
   }
 }
 
-type AttemptKind = 'otp_verify' | 'otp_resend' | 'inquiry_submit' | 'trial_activation' | 'checkout' | 'smart_docs_submit'
+type AttemptKind =
+  | 'otp_verify'
+  | 'otp_resend'
+  | 'register_submit'
+  | 'inquiry_submit'
+  | 'trial_activation'
+  | 'checkout'
+  | 'smart_docs_submit'
 type AttemptOutcome = 'success' | 'failure' | 'blocked' | 'cancelled' | 'recovered'
 type FailureClass = 'rejected' | 'expired' | 'rate_limited' | 'session_required' | 'request_error' | 'gateway' | 'capture'
+const upgradeOnFailureKinds = new Set<AttemptKind>(['checkout', 'trial_activation', 'inquiry_submit', 'smart_docs_submit'])
 
 export function beginSiteAttempt(kind: AttemptKind, details: Record<string, string | number | undefined> = {}) {
   if (kind === 'trial_activation' || kind === 'checkout') trackClarityEvent(`${kind}_start`)
@@ -140,6 +151,9 @@ export function beginSiteAttempt(kind: AttemptKind, details: Record<string, stri
     if (!started || finished) return
     finished = true
     trackFeatureEvent(`${kind}_result`, { ...params, outcome, failure_class: failureClass }, { page, identity })
+    if (outcome === 'failure' && upgradeOnFailureKinds.has(kind)) {
+      upgradeClaritySession(`${kind}_failed`)
+    }
   }
 }
 

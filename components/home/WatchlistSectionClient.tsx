@@ -20,14 +20,26 @@ type FreightData = Awaited<ReturnType<typeof getWatchlistFreightAction>>;
 
 function WatchlistFreight({ data, ...props }: {
   data: Promise<FreightData>;
-} & Pick<React.ComponentProps<typeof FreightChartClient>, 'common' | 'lang' | 'onFreshInquiry' | 'productInquiryLabel'>) {
+} & Pick<React.ComponentProps<typeof FreightChartClient>, 'common' | 'lang' | 'onFreshInquiry' | 'productInquiryLabel' | 'isTabActive' | 'onItemCountChange'>) {
   const freight = use(data);
+  const [updatedFavorites, setUpdatedFavorites] = useState<FreightData['favoritePorts']>(null);
+
+  async function refreshFreightFavorites() {
+    try {
+      const { favoritePorts } = await getWatchlistFreightAction(props.lang);
+      if (favoritePorts !== null) setUpdatedFavorites(favoritePorts);
+    } catch (error) {
+      console.error('Failed to refresh freight watchlist:', error);
+    }
+  }
+
   return (
     <FreightChartClient
       {...props}
       initialShippingContainers={freight.shippingContainers}
-      initialFavorites={freight.favoritePorts}
+      initialFavorites={updatedFavorites ?? freight.favoritePorts}
       initialUserType={freight.userType}
+      onFavoritesChange={refreshFreightFavorites}
       isHomePage
     />
   );
@@ -42,6 +54,10 @@ interface WatchlistSectionClientProps {
 export default function WatchlistSectionClient({ dict, lang = 'en', initialProductData }: WatchlistSectionClientProps) {
   const [activeTab, setActiveTab] = useState<'products' | 'freight'>('products');
   const [freightData, setFreightData] = useState<Promise<FreightData> | null>(null);
+  const [productCount, setProductCount] = useState<number | undefined>(() =>
+    Array.isArray(initialProductData.favoriteProducts) ? initialProductData.favoriteProducts.length : undefined
+  );
+  const [freightCount, setFreightCount] = useState<number | undefined>(undefined);
   
   const [freshInquiry, setFreshInquiry] = useState<{
     kind: FreshInquiryKind;
@@ -87,7 +103,12 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
   const watchlistRef = useRef<HTMLDivElement>(null);
   const marketTab = activeTab === 'products' ? 'product_price' : 'freight_rate';
   useMarketOverlay(Boolean(freshInquiry));
-  useMarketExposure(watchlistRef, { surface: 'home_watchlist', tab: marketTab, kind: 'watchlist_tab' });
+  useMarketExposure(watchlistRef, {
+    surface: 'home_watchlist',
+    tab: marketTab,
+    kind: 'watchlist_tab',
+    watchlistCounts: { productCount, freightCount },
+  });
 
   function selectTab(tab: typeof activeTab) {
     if (tab === activeTab) return;
@@ -151,6 +172,8 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
             isHomePage={true}
             onFreshInquiry={openInquiry}
             productInquiryLabel={productInquiryLabel}
+            isTabActive={activeTab === 'products'}
+            onItemCountChange={setProductCount}
           />
         </div>
 
@@ -165,6 +188,8 @@ export default function WatchlistSectionClient({ dict, lang = 'en', initialProdu
               lang={lang}
               onFreshInquiry={openInquiry}
               productInquiryLabel={productInquiryLabel}
+              isTabActive={activeTab === 'freight'}
+              onItemCountChange={setFreightCount}
             /> : <FreightChartGridSkeleton />}
           </Suspense>
         </div>

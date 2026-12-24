@@ -31,6 +31,12 @@ const consentKey = 'ag_analytics_consent_v2'
 const preferenceChanged = 'analytics-preference-change'
 
 export type AnalyticsPreference = 'cookieless' | 'cookies' | 'denied'
+export type AnalyticsConsentSource =
+  | 'saved_preference'
+  | 'geo_non_restricted'
+  | 'geo_restricted'
+  | 'geo_unavailable'
+  | 'loopback_dev'
 
 // Clarity requires an affirmative choice in the EEA, UK, and Switzerland.
 const consentRequiredCountries = new Set([
@@ -41,7 +47,22 @@ const consentRequiredCountries = new Set([
 
 let inMemoryPreference: AnalyticsPreference | undefined
 let regionalDefault: AnalyticsPreference | undefined
+let regionalConsentSource: AnalyticsConsentSource | undefined
 let regionalDefaultRequest: Promise<void> | undefined
+
+export function getAnalyticsConsentSource(): AnalyticsConsentSource | undefined {
+  if (!analyticsEnabled || !isAnalyticsHost()) return undefined
+  if (inMemoryPreference !== undefined) return 'saved_preference'
+  try {
+    const saved = window.localStorage.getItem(consentKey)
+    if (saved === 'cookies' || saved === 'cookieless' || saved === 'denied') return 'saved_preference'
+    if (saved === null && window.localStorage.getItem(legacyConsentKey) === 'denied') return 'saved_preference'
+    if (isLoopbackHost(window.location.hostname)) return 'loopback_dev'
+    return regionalConsentSource
+  } catch {
+    return undefined
+  }
+}
 
 export function getAnalyticsPreference(): AnalyticsPreference | undefined {
   if (!analyticsEnabled || !isAnalyticsHost()) return 'denied'
@@ -70,19 +91,26 @@ export function loadAnalyticsDefault() {
   regionalDefaultRequest ??= (async () => {
     // Use the same-origin country endpoint. Unknown locations use cookieless measurement.
     let preference: AnalyticsPreference = 'cookieless'
+    let source: AnalyticsConsentSource = 'geo_unavailable'
     try {
       const response = await fetch('/api/geo', { cache: 'no-store', signal: AbortSignal.timeout(3000) })
       if (response.ok) {
         const { country } = await response.json()
-        if (typeof country === 'string' && /^[A-Z]{2}$/.test(country) &&
-          country !== 'XX' && country !== 'ZZ' && !consentRequiredCountries.has(country)) {
-          preference = 'cookies'
+        if (typeof country === 'string' && /^[A-Z]{2}$/.test(country) && country !== 'XX' && country !== 'ZZ') {
+          if (consentRequiredCountries.has(country)) {
+            source = 'geo_restricted'
+          } else {
+            preference = 'cookies'
+            source = 'geo_non_restricted'
+          }
         }
       }
     } catch {
       // The site can measure page views when the country endpoint is unavailable.
+      source = 'geo_unavailable'
     }
     regionalDefault = preference
+    regionalConsentSource = source
     window.dispatchEvent(new Event(preferenceChanged))
   })()
 }

@@ -9,8 +9,12 @@ type ClarityCommand =
   | ['consentv2', { ad_Storage: 'denied'; analytics_Storage: AnalyticsStorage }]
   | ['set', string, string]
   | ['event', string]
+  | ['upgrade', string]
 
 type Clarity = ((...command: ClarityCommand) => unknown) & { q?: ClarityCommand[]; v?: string }
+
+const releaseValue = process.env.NEXT_PUBLIC_ANALYTICS_RELEASE
+const releaseTag = releaseValue && /^[a-z0-9._-]{1,40}$/i.test(releaseValue) ? releaseValue : undefined
 
 declare global {
   interface Window {
@@ -33,10 +37,48 @@ let previousPathname: string | undefined
 let previousIdentity: ReturnType<typeof getAnalyticsIdentity> | undefined
 let pendingAuthEvent: PendingAuthEvent | null = null
 
+function expireClarityCookies() {
+  try {
+    const host = window.location.hostname
+    const domainParts = host.split('.')
+    const domains = ['', `; domain=${host}`]
+    if (domainParts.length >= 2 && !/^\d+(\.\d+){3}$/.test(host)) {
+      domains.push(`; domain=.${domainParts.slice(-2).join('.')}`)
+    }
+    for (const name of ['_clck', '_clsk']) {
+      for (const domain of domains) {
+        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/${domain}`
+      }
+    }
+  } catch {
+    // Cookie access may be restricted by browser policy.
+  }
+}
+
+function ensureClarityQueue() {
+  if (typeof window === 'undefined') return
+  if (window.clarity) return
+  const queue: Clarity = (...command) => { queue.q?.push(command) }
+  queue.q = []
+  window.clarity = queue
+}
+
 function syncConsent(storage: AnalyticsStorage) {
   if (analyticsStorage === storage) return
-  window.clarity?.('consentv2', { ad_Storage: 'denied', analytics_Storage: storage })
-  window.clarity?.('set', 'analytics_mode', storage === 'granted' ? 'cookies' : 'cookieless')
+  if (analyticsStorage === 'granted' && storage === 'denied') {
+    expireClarityCookies()
+  }
+  const commands: ClarityCommand[] = [
+    ['consentv2', { ad_Storage: 'denied', analytics_Storage: storage }],
+    ['set', 'analytics_mode', storage === 'granted' ? 'cookies' : 'cookieless'],
+    ...(releaseTag ? [['set', 'release', releaseTag] as ClarityCommand] : []),
+  ]
+  // Ensure consentv2 and mode tags precede any events queued before syncClarity() ran.
+  if (analyticsStorage === undefined && window.clarity?.q && window.clarity.q.length > 0 && !window.clarity.v) {
+    window.clarity.q.unshift(...commands)
+  } else {
+    for (const command of commands) window.clarity?.(...command)
+  }
   analyticsStorage = storage
 }
 
@@ -46,9 +88,8 @@ export function syncClarity() {
   const storage = preference === 'cookies' ? 'granted' : 'denied'
 
   if (!tag) {
-    const queue: Clarity = (...command) => { queue.q?.push(command) }
-    queue.q = []
-    window.clarity ??= queue
+    ensureClarityQueue()
+    const queue = window.clarity
     syncConsent(storage)
 
     const script = document.createElement('script')
@@ -68,13 +109,12 @@ export function syncClarity() {
     tag = script
     const path = window.location.pathname
     if (isHomePagePath(path, document.documentElement.lang)) {
-      let timer: ReturnType<typeof setTimeout> | undefined
       let idle: number | undefined
       function cleanup() {
         window.removeEventListener('load', afterLoad)
         window.removeEventListener('pointerdown', start, true)
         window.removeEventListener('keydown', start, true)
-        if (timer !== undefined) clearTimeout(timer)
+        window.removeEventListener('scroll', start, true)
         if (idle !== undefined) window.cancelIdleCallback(idle)
         cancelStartup = undefined
       }
@@ -83,14 +123,13 @@ export function syncClarity() {
         if (isAnalyticsActive() && !revoking) document.head.appendChild(script)
       }
       function afterLoad() {
-        timer = setTimeout(() => {
-          if ('requestIdleCallback' in window) idle = window.requestIdleCallback(start, { timeout: 1000 })
-          else start()
-        }, 1200)
+        if ('requestIdleCallback' in window) idle = window.requestIdleCallback(start, { timeout: 1000 })
+        else start()
       }
       cancelStartup = cleanup
       window.addEventListener('pointerdown', start, { once: true, capture: true, passive: true })
       window.addEventListener('keydown', start, { once: true, capture: true })
+      window.addEventListener('scroll', start, { once: true, capture: true, passive: true })
       if (document.readyState === 'complete') afterLoad()
       else window.addEventListener('load', afterLoad, { once: true })
     } else {
@@ -194,8 +233,19 @@ export function stopClarity() {
 export function trackClarityEvent(name: string) {
   if (!clarityProjectId || !isAnalyticsActive()) return
   try {
+    ensureClarityQueue()
     window.clarity?.('event', name)
   } catch {
     // The app action has already run independently of the vendor.
+  }
+}
+
+export function upgradeClaritySession(reason: string) {
+  if (!clarityProjectId || !isAnalyticsActive()) return
+  try {
+    ensureClarityQueue()
+    window.clarity?.('upgrade', reason)
+  } catch {
+    // Session prioritization must never disrupt user flows.
   }
 }

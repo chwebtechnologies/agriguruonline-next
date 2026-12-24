@@ -2,6 +2,7 @@
 
 import { beginSiteAttempt, membershipAnalyticsFields, trackSiteOutcome } from '@/lib/site-analytics';
 import { trackFeatureEvent } from '@/lib/google-analytics';
+import { upgradeClaritySession } from '@/lib/microsoft-clarity';
 import React, { useEffect, useState, useTransition, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -446,6 +447,27 @@ export default function ConfirmationModal({
     }
   }
 
+  const buildEcommercePayload = (gateway: 'razorpay' | 'paypal') => {
+    const isInr = gateway === 'razorpay';
+    const amount = isInr ? inrAmount : usdAmount;
+    const currency = isInr ? 'INR' : 'USD';
+    return {
+      value: Number.isFinite(amount) ? amount : 0,
+      currency,
+      payment_type: gateway,
+      items: [
+        {
+          item_id: planId || planAnalytics.plan_tier,
+          item_name: planName,
+          item_category: 'membership',
+          item_variant: isYearly ? 'annual' : 'monthly',
+          price: Number.isFinite(amount) ? amount : 0,
+          quantity: 1,
+        },
+      ],
+    };
+  };
+
   /**
    * Unified Post-Activation Handler
    * Follows strict 4-step sequence:
@@ -454,9 +476,18 @@ export default function ConfirmationModal({
    * 3. Refresh User Data & notify app
    * 4. Redirect User to /profile
    */
-  const handlePostActivationSuccess = async (successMessage: string) => {
-    // 1. Show toast message
-    trackSiteOutcome("membership_activation", true);
+  const handlePostActivationSuccess = async (
+    successMessage: string,
+    activationType: 'trial' | 'paid' | 'recovered',
+  ) => {
+    // 1. Show toast message (only emit generic membership_activation for recovered paths
+    // so trial_activation / paid_membership_activation success counts are not double-counted)
+    if (activationType === 'recovered') {
+      trackSiteOutcome('membership_activation', true, {
+        ...planAnalytics,
+        activation_type: activationType,
+      });
+    }
     toast.success(successMessage);
 
     // 2. Clear stored plan selection to prevent infinite redirection loops
@@ -521,7 +552,7 @@ export default function ConfirmationModal({
 
         finish('success');
         trackSiteOutcome('trial_activation', true, planAnalytics);
-        await handlePostActivationSuccess(result.message || 'Free trial activated successfully!');
+        await handlePostActivationSuccess(result.message || 'Free trial activated successfully!', 'trial');
       } catch (err: any) {
         finish('failure', 'request_error');
         console.error('[ConfirmationModal] startTrial error:', err);
@@ -546,6 +577,7 @@ export default function ConfirmationModal({
     setInitiatingGateway('razorpay');
     const paymentAnalytics = { ...planAnalytics, gateway: 'razorpay' };
     const finish = beginSiteAttempt('checkout', paymentAnalytics);
+    trackFeatureEvent('begin_checkout', buildEcommercePayload('razorpay'));
 
     try {
       // 1. Ensure Razorpay checkout.js script is loaded
@@ -627,6 +659,8 @@ export default function ConfirmationModal({
 
       const isOrder = String(subscriptionId).startsWith('order_');
 
+      let sawGatewayFailure = false;
+
       // 3. Launch Razorpay Checkout Popup
       const options: any = {
         key: keyId,
@@ -652,7 +686,7 @@ export default function ConfirmationModal({
                 const refreshed = await refreshUserProfileAction(lang);
                 if (refreshed.success && refreshed.data?.membership?.plan_name) {
                   finish('recovered');
-                  await handlePostActivationSuccess('Razorpay subscription verified and activated!');
+                  await handlePostActivationSuccess('Razorpay subscription verified and activated!', 'recovered');
                   return;
                 }
               } catch {}
@@ -664,9 +698,16 @@ export default function ConfirmationModal({
             }
 
             finish(captureRes.captureConfirmed ? 'success' : 'recovered');
-            if (captureRes.captureConfirmed) trackSiteOutcome('paid_membership_activation', true, paymentAnalytics);
+            if (captureRes.captureConfirmed) {
+              trackSiteOutcome('paid_membership_activation', true, paymentAnalytics);
+              trackFeatureEvent('purchase', {
+                transaction_id: capturePayload.order_id,
+                ...buildEcommercePayload('razorpay'),
+              });
+            }
             await handlePostActivationSuccess(
-              captureRes.message || 'Razorpay subscription verified and activated!'
+              captureRes.message || 'Razorpay subscription verified and activated!',
+              captureRes.captureConfirmed ? 'paid' : 'recovered',
             );
           } catch (err: any) {
             console.error('[Razorpay handler] Error:', err);
@@ -674,7 +715,7 @@ export default function ConfirmationModal({
               const refreshed = await refreshUserProfileAction(lang);
               if (refreshed.success && refreshed.data?.membership?.plan_name) {
                 finish('recovered');
-                await handlePostActivationSuccess('Razorpay subscription verified and activated!');
+                await handlePostActivationSuccess('Razorpay subscription verified and activated!', 'recovered');
                 return;
               }
             } catch {}
@@ -698,7 +739,11 @@ export default function ConfirmationModal({
         },
         modal: {
           ondismiss: function () {
-            finish('cancelled');
+            if (sawGatewayFailure) {
+              finish('failure', 'gateway');
+            } else {
+              finish('cancelled');
+            }
             setInitiatingGateway(null);
             toast.info('Razorpay payment cancelled.');
           },
@@ -715,7 +760,9 @@ export default function ConfirmationModal({
 
       const rzpInstance = new (window as any).Razorpay(options);
       rzpInstance.on('payment.failed', function (resp: any) {
+        sawGatewayFailure = true;
         trackFeatureEvent('checkout_gateway_error', { ...paymentAnalytics, failure_class: 'gateway' });
+        upgradeClaritySession('checkout_failed');
         console.error('[Razorpay Payment Failed]:', resp.error);
         toast.error(resp.error?.description || 'Razorpay payment was not completed.');
         setInitiatingGateway(null);
@@ -996,6 +1043,7 @@ export default function ConfirmationModal({
                           preCreatedSubscriptionId={paypalSubscriptionId || ''}
                           onInitiateCallback={() => {
                             paypalAttempt.current = beginSiteAttempt('checkout', { ...planAnalytics, gateway: 'paypal' });
+                            trackFeatureEvent('begin_checkout', buildEcommercePayload('paypal'));
                             setInitiatingGateway('paypal');
                           }}
                           onApproveCallback={async (subscriptionID, orderID) => {
@@ -1020,7 +1068,7 @@ export default function ConfirmationModal({
                                   const refreshed = await refreshUserProfileAction(lang);
                                   if (refreshed.success && refreshed.data?.membership?.plan_name) {
                                     finish('recovered');
-                                    await handlePostActivationSuccess('PayPal subscription activated successfully!');
+                                    await handlePostActivationSuccess('PayPal subscription activated successfully!', 'recovered');
                                     return;
                                   }
                                 } catch {}
@@ -1033,9 +1081,16 @@ export default function ConfirmationModal({
                               }
 
                               finish(captureRes.captureConfirmed ? 'success' : 'recovered');
-                              if (captureRes.captureConfirmed) trackSiteOutcome('paid_membership_activation', true, paymentAnalytics);
+                              if (captureRes.captureConfirmed) {
+                                trackSiteOutcome('paid_membership_activation', true, paymentAnalytics);
+                                trackFeatureEvent('purchase', {
+                                  transaction_id: effectiveOrderId,
+                                  ...buildEcommercePayload('paypal'),
+                                });
+                              }
                               await handlePostActivationSuccess(
-                                captureRes.message || 'PayPal subscription activated successfully!'
+                                captureRes.message || 'PayPal subscription activated successfully!',
+                                captureRes.captureConfirmed ? 'paid' : 'recovered',
                               );
                             } catch (err: any) {
                               console.error('[PayPal onApprove] Error:', err);
@@ -1043,7 +1098,7 @@ export default function ConfirmationModal({
                                 const refreshed = await refreshUserProfileAction(lang);
                                 if (refreshed.success && refreshed.data?.membership?.plan_name) {
                                   finish('recovered');
-                                  await handlePostActivationSuccess('PayPal subscription activated successfully!');
+                                  await handlePostActivationSuccess('PayPal subscription activated successfully!', 'recovered');
                                   return;
                                 }
                               } catch {}

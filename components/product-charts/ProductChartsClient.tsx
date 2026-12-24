@@ -2,8 +2,16 @@
 
 import { trackAddProductGate, useAddProductAnalytics } from '@/components/analytics/useAddProductAnalytics';
 import { trackClarityEvent } from '@/lib/microsoft-clarity';
-import { useMarketExposure, useMarketOverlay } from '@/components/analytics/useMarketExposure';
-import { catalogId, marketReason, trackMarketAction, type MarketContext } from '@/lib/market-analytics';
+import { useMarketExposure, useMarketOverlay, useMarketVisibility } from '@/components/analytics/useMarketExposure';
+import {
+  buildProductSnapshotItem,
+  buildProductVariationParams,
+  marketReason,
+  trackMarketAction,
+  trackWatchlistSnapshot,
+  type MarketContext,
+} from '@/lib/market-analytics';
+import { subscribeToAnalyticsPreference } from '@/lib/analytics-consent';
 
 import type { FreshInquiryKind } from '@/app/actions/fresh-inquiry';
 
@@ -144,6 +152,8 @@ interface ChartsClientProps {
   isHomePage?: boolean;
   onFreshInquiry?: (kind: FreshInquiryKind) => void;
   productInquiryLabel?: string;
+  isTabActive?: boolean;
+  onItemCountChange?: (count: number) => void;
 }
 
 export default function ProductChartsClient({ 
@@ -157,7 +167,9 @@ export default function ProductChartsClient({
   common = {},
   isHomePage = false,
   onFreshInquiry,
-  productInquiryLabel = 'Inquiry / Offer'
+  productInquiryLabel = 'Inquiry / Offer',
+  isTabActive = true,
+  onItemCountChange,
 }: ChartsClientProps) {
   function warmChart(id: string | number, available?: boolean) {
     if (!available) return;
@@ -167,8 +179,8 @@ export default function ProductChartsClient({
   }
 
   const router = useRouter();
-  const [productsData] = useState<Product[]>(initialProducts);
-  const [shippingTerms] = useState<ShippingTerm[]>(initialShippingTerms);
+  const productsData = initialProducts;
+  const shippingTerms = initialShippingTerms;
   const [shippingContainers, setShippingContainers] = useState<ShippingContainer[]>([]);
   const [loadingPorts, setLoadingPorts] = useState<LoadingPortInfo[]>([]);
   const [destinationPorts, setDestinationPorts] = useState<DestinationPortInfo[]>(initialDestinationPorts);
@@ -278,7 +290,7 @@ export default function ProductChartsClient({
   };
 
   const handleBuySellClick = async (item: FavoriteItem, e?: React.MouseEvent) => {
-    trackMarketAction(market, 'inquiry', { product_id: catalogId(item.productId) });
+    trackMarketAction(market, 'inquiry', buildProductVariationParams(item));
     if (e) e.preventDefault();
     if (!userType) {
       router.push(`/${lang}/login`);
@@ -418,9 +430,8 @@ export default function ProductChartsClient({
   // Open / Close bottom sheet
 
   const openBottomSheet = (id: number | string, tab: string = 'Overview') => {
-    trackMarketAction(market, 'chart_select', {
-      product_id: catalogId(addedProducts.find((item) => String(item.id) === String(id))?.productId),
-    });
+    const targetItem = addedProducts.find((item) => String(item.id) === String(id));
+    trackMarketAction(market, 'chart_select', buildProductVariationParams(targetItem));
     setSelectedInitialTab(tab);
     setActiveBottomSheetId(id);
     setIsInitialFullScreen(false);
@@ -429,7 +440,10 @@ export default function ProductChartsClient({
   const handleOptionSelect = async (optionKey: 'inquiry' | 'alert' | 'predict' | 'chart') => {
     if (!selectedOptionsItem) return;
     if (optionKey !== 'chart') {
-      trackMarketAction(market, optionKey, { product_id: catalogId(selectedOptionsItem.productId), action_value: 'card_menu' });
+      trackMarketAction(market, optionKey, {
+        ...buildProductVariationParams(selectedOptionsItem),
+        action_value: 'card_menu',
+      });
     }
     const item = selectedOptionsItem;
 
@@ -614,8 +628,10 @@ export default function ProductChartsClient({
   const [selectedPOD, setSelectedPOD] = useState('');
   const [fallbackFavorites, setFallbackFavorites] = useState<FavoriteItem[]>([]);
   const [isFetchingFallback, setIsFetchingFallback] = useState(false);
+  const [fallbackLoaded, setFallbackLoaded] = useState(false);
   const addedProducts = initialFavorites ?? fallbackFavorites;
   const isFetchingFavorites = initialFavorites === null && isFetchingFallback;
+  const favoritesLoaded = initialFavorites !== null || fallbackLoaded;
 
   useEffect(() => {
     if (initialFavorites !== null) return;
@@ -678,10 +694,42 @@ export default function ProductChartsClient({
     }).catch(error => {
       console.error('Failed to fetch latest favorites', error);
     }).finally(() => {
-      if (active) setIsFetchingFallback(false);
+      if (active) {
+        setIsFetchingFallback(false);
+        setFallbackLoaded(true);
+      }
     });
     return () => { active = false; };
   }, [initialFavorites, lang]);
+
+  useEffect(() => {
+    if (!favoritesLoaded) return;
+    onItemCountChange?.(addedProducts.length);
+  }, [favoritesLoaded, addedProducts.length, onItemCountChange]);
+
+  const isListVisible = useMarketVisibility(listRef, isTabActive);
+  const [snapshotEpoch, setSnapshotEpoch] = useState(0);
+
+  useEffect(() => {
+    const bump = () => setSnapshotEpoch((value) => value + 1);
+    const unsubscribe = subscribeToAnalyticsPreference(bump);
+    window.addEventListener('auth-state-change', bump);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('auth-state-change', bump);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTabActive || !isListVisible || !favoritesLoaded) return;
+    trackWatchlistSnapshot(
+      {
+        surface: isHomePage ? 'home_watchlist' : 'product_charts',
+        market_tab: 'product_price',
+      },
+      addedProducts.map(buildProductSnapshotItem),
+    );
+  }, [isTabActive, isListVisible, favoritesLoaded, isHomePage, addedProducts, snapshotEpoch]);
 
   // Compute unique categories
   const categories = useMemo(() => {
@@ -1055,9 +1103,8 @@ export default function ProductChartsClient({
   };
 
   const confirmDelete = (id: number | string) => {
-    trackMarketAction(market, 'remove_prompt', {
-      product_id: catalogId(addedProducts.find((item) => String(item.id) === String(id))?.productId),
-    });
+    const targetItem = addedProducts.find((item) => String(item.id) === String(id));
+    trackMarketAction(market, 'remove_prompt', buildProductVariationParams(targetItem));
     setDeleteConfirmId(id);
   };
 
@@ -1078,11 +1125,14 @@ export default function ProductChartsClient({
       return;
     }
 
-    const product_id = catalogId(addedProducts.find(item => String(item.id) === String(id))?.productId);
+    const targetItem = addedProducts.find(item => String(item.id) === String(id));
 
     try {
       const res = await deleteFavoriteProductAction(id, lang);
-      trackMarketAction(market, 'remove', { product_id, outcome: res.success ? 'success' : 'failure' });
+      trackMarketAction(market, 'remove', {
+        ...buildProductVariationParams(targetItem),
+        outcome: res.success ? 'success' : 'failure',
+      });
       if (res.success) {
         setFallbackFavorites(items => items.filter(item => String(item.id) !== String(id)));
         toast.success("Product deleted successfully!");
@@ -1589,12 +1639,12 @@ export default function ProductChartsClient({
                           if (item.chartStatus) {
                             openBottomSheet(item.id, 'Overview');
                           } else {
-                            trackMarketAction(market, 'card_options', { product_id: catalogId(item.productId) });
+                            trackMarketAction(market, 'card_options', buildProductVariationParams(item));
                             setSelectedOptionsItem(item);
                           }
                         }}
                         onOptionsClick={() => {
-                          trackMarketAction(market, 'card_options', { product_id: catalogId(item.productId) });
+                          trackMarketAction(market, 'card_options', buildProductVariationParams(item));
                           setSelectedOptionsItem(item);
                         }}
                         row3Left={`POL: ${item.pol}`}
@@ -2089,7 +2139,7 @@ export default function ProductChartsClient({
         item={actionItem}
         lang={lang}
         onSuccess={() => trackMarketAction(market, 'inquiry_result', {
-          outcome: 'success', action_value: inquiryAction, product_id: catalogId(actionItem?.productId),
+          outcome: 'success', action_value: inquiryAction, ...buildProductVariationParams(actionItem),
         })}
         actionType={inquiryAction}
         packingTypes={inquiryData?.product?.packing_types || actionItem?.packingTypes || []}

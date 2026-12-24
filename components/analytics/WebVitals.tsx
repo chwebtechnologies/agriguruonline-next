@@ -2,15 +2,17 @@
 
 import { useReportWebVitals } from 'next/web-vitals'
 import { describeAnalyticsPage } from '@/lib/analytics-page'
-import { gaMeasurementId, getAnalyticsPreference } from '@/lib/analytics-consent'
+import { gaMeasurementId, isAnalyticsActive } from '@/lib/analytics-consent'
 import { trackFeatureEvent } from '@/lib/google-analytics'
 
 const releaseValue = process.env.NEXT_PUBLIC_ANALYTICS_RELEASE
 const release = releaseValue && /^[a-z0-9._-]{1,40}$/i.test(releaseValue) ? releaseValue : undefined
 
+const supportedVitals = new Set(['LCP', 'INP', 'CLS', 'TTFB', 'FCP'])
+
 const reportVital: Parameters<typeof useReportWebVitals>[0] = metric => {
-  if (getAnalyticsPreference() !== 'cookies' || !Number.isFinite(metric.value) ||
-      (metric.name !== 'LCP' && metric.name !== 'INP' && metric.name !== 'CLS')) return
+  if (!isAnalyticsActive() || !Number.isFinite(metric.value) ||
+      !supportedVitals.has(metric.name)) return
 
   const initialNavigation = performance.getEntriesByType('navigation')[0]
   const url = new URL(metric.navigationURL || initialNavigation?.name || window.location.href, window.location.origin)
@@ -19,6 +21,8 @@ const reportVital: Parameters<typeof useReportWebVitals>[0] = metric => {
   trackFeatureEvent('web_vital', {
     metric_name: metric.name,
     metric_value: metric.value,
+    metric_delta: Number.isFinite(metric.delta) ? metric.delta : undefined,
+    metric_rating: metric.rating,
     metric_id: metric.id,
     navigation_type: metric.navigationType,
     release,

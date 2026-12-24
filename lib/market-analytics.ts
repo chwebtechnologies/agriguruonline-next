@@ -15,6 +15,182 @@ export function catalogId(value: unknown) {
   return /^(?:\d{1,30}|[a-f\d]{24}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(id) ? id : undefined
 }
 
+const GA_MAX_STRING_LENGTH = 100
+
+export function cleanAnalyticsLabel(value: unknown, maxLength = GA_MAX_STRING_LENGTH): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.replace(/\s+/g, ' ').trim()
+  if (!trimmed || trimmed === '-' || trimmed.toLowerCase() === 'n/a') return undefined
+  return trimmed.slice(0, maxLength)
+}
+
+function slugifyRouteSegment(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+}
+
+function isPodApplicableTerm(term?: string): boolean {
+  if (!term) return false
+  const normalized = term.trim().toUpperCase()
+  return normalized === 'CNF' || normalized === 'CIF'
+}
+
+export interface ProductVariationInput {
+  productId?: unknown
+  product?: string
+  category?: string
+  country?: string
+  shipBy?: string
+  term?: string
+  pol?: string
+  pod?: string
+}
+
+export interface FreightVariationInput {
+  shipBy?: string
+  pol?: string
+  pod?: string
+}
+
+export interface MarketVariationParams {
+  product_id?: string
+  product_name?: string
+  origin_country?: string
+  ship_by?: string
+  shipping_term?: string
+  loading_port?: string
+  destination_port?: string
+}
+
+export function buildProductVariationParams(item?: ProductVariationInput | null): MarketVariationParams {
+  if (!item) return {}
+  const productId = catalogId(item.productId)
+  const productName = cleanAnalyticsLabel(item.product)
+  const originCountry = cleanAnalyticsLabel(item.country)
+  const shipBy = cleanAnalyticsLabel(item.shipBy)
+  const shippingTerm = cleanAnalyticsLabel(item.term)?.toUpperCase()
+  const loadingPort = cleanAnalyticsLabel(item.pol)
+  const destinationPort = isPodApplicableTerm(shippingTerm) ? cleanAnalyticsLabel(item.pod) : undefined
+  return {
+    ...(productId && { product_id: productId }),
+    ...(productName && { product_name: productName }),
+    ...(originCountry && { origin_country: originCountry }),
+    ...(shipBy && { ship_by: shipBy }),
+    ...(shippingTerm && { shipping_term: shippingTerm }),
+    ...(loadingPort && { loading_port: loadingPort }),
+    ...(destinationPort && { destination_port: destinationPort }),
+  }
+}
+
+export function buildFreightVariationParams(item?: FreightVariationInput | null): MarketVariationParams {
+  if (!item) return {}
+  const shipBy = cleanAnalyticsLabel(item.shipBy)
+  const loadingPort = cleanAnalyticsLabel(item.pol)
+  const destinationPort = cleanAnalyticsLabel(item.pod)
+  return {
+    ...(shipBy && { ship_by: shipBy }),
+    ...(loadingPort && { loading_port: loadingPort }),
+    ...(destinationPort && { destination_port: destinationPort }),
+  }
+}
+
+type SnapshotItem = Record<string, string | number | undefined>
+
+export function buildProductSnapshotItem(item: ProductVariationInput): SnapshotItem {
+  const itemId = catalogId(item.productId)
+  const itemName = cleanAnalyticsLabel(item.product)
+  const itemCategory = cleanAnalyticsLabel(item.category)
+  const originCountry = cleanAnalyticsLabel(item.country)
+  const shipBy = cleanAnalyticsLabel(item.shipBy)
+  const shippingTerm = cleanAnalyticsLabel(item.term)?.toUpperCase()
+  const loadingPort = cleanAnalyticsLabel(item.pol)
+  const destinationPort = isPodApplicableTerm(shippingTerm) ? cleanAnalyticsLabel(item.pod) : undefined
+  return {
+    ...(itemId && { item_id: itemId }),
+    ...(itemName && { item_name: itemName }),
+    ...(itemCategory && { item_category: itemCategory }),
+    ...(originCountry && { origin_country: originCountry }),
+    ...(shipBy && { ship_by: shipBy }),
+    ...(shippingTerm && { shipping_term: shippingTerm }),
+    ...(loadingPort && { loading_port: loadingPort }),
+    ...(destinationPort && { destination_port: destinationPort }),
+  }
+}
+
+export function buildFreightSnapshotItem(item: FreightVariationInput): SnapshotItem {
+  const shipBy = cleanAnalyticsLabel(item.shipBy)
+  const loadingPort = cleanAnalyticsLabel(item.pol)
+  const destinationPort = cleanAnalyticsLabel(item.pod)
+  const routeKey = [shipBy, loadingPort, destinationPort]
+    .filter((part): part is string => Boolean(part))
+    .map(slugifyRouteSegment)
+    .filter(Boolean)
+    .join(':')
+    .slice(0, GA_MAX_STRING_LENGTH)
+  const itemName = loadingPort && destinationPort
+    ? cleanAnalyticsLabel(`${loadingPort} -> ${destinationPort}`)
+    : cleanAnalyticsLabel(loadingPort || destinationPort)
+  return {
+    ...(routeKey && { item_id: routeKey }),
+    ...(itemName && { item_name: itemName }),
+    ...(shipBy && { ship_by: shipBy }),
+    ...(loadingPort && { loading_port: loadingPort }),
+    ...(destinationPort && { destination_port: destinationPort }),
+  }
+}
+
+const snapshotCache = new Map<string, string>()
+let snapshotCleanupInstalled = false
+
+export function clearWatchlistSnapshotCache() {
+  snapshotCache.clear()
+}
+
+function ensureSnapshotCacheLifecycle() {
+  if (snapshotCleanupInstalled || typeof window === 'undefined') return
+  snapshotCleanupInstalled = true
+  const clearIfDisabled = () => {
+    if (!getAnalyticsContext()) clearWatchlistSnapshotCache()
+  }
+  subscribeToAnalyticsPreference(clearIfDisabled)
+  window.addEventListener('auth-state-change', clearWatchlistSnapshotCache)
+  window.addEventListener('storage', clearIfDisabled)
+}
+
+function snapshotSignature(items: SnapshotItem[]): string {
+  return items.map((item) => [
+    item.item_id ?? '',
+    item.item_name ?? '',
+    item.item_category ?? '',
+    item.origin_country ?? '',
+    item.ship_by ?? '',
+    item.shipping_term ?? '',
+    item.loading_port ?? '',
+    item.destination_port ?? '',
+  ].join('|')).join('||')
+}
+
+export function trackWatchlistSnapshot(
+  context: MarketContext,
+  rawItems: SnapshotItem[],
+): boolean {
+  ensureSnapshotCacheLifecycle()
+  const identity = getAnalyticsContext()
+  if (!identity) return false
+  const items = rawItems.slice(0, 200)
+  const identityKey = `${identity.userId ?? ''}|${identity.authState}|${identity.consentEpoch}`
+  const cacheKey = `${context.surface}:${context.market_tab}`
+  const signature = `${identityKey}#${rawItems.length}#${snapshotSignature(items)}`
+  if (snapshotCache.get(cacheKey) === signature) return false
+  const sent = trackFeatureEvent('watchlist_snapshot', {
+    ...context,
+    ...marketAttribution(context.surface),
+    item_count: rawItems.length,
+    items,
+  })
+  if (sent) snapshotCache.set(cacheKey, signature)
+  return sent
+}
+
 export function marketReason(indication: unknown, message?: string) {
   if (indication === 'LOGIN_REQUIRED' || (message && /unauthori[sz]ed|unauthenticated/i.test(message))) return 'login_required'
   if (indication === 'NOT_VERIFIED' || indication === 'KYC_REQUIRED') return 'verification_required'
@@ -71,11 +247,17 @@ export function monitorMarketFollowup() {
   if (cleanupInstalled) return
   cleanupInstalled = true
   const clearIfDisabled = () => {
-    if (!getAnalyticsContext()) clearFollowup()
+    if (!getAnalyticsContext()) {
+      clearFollowup()
+      clearWatchlistSnapshotCache()
+    }
   }
   clearIfDisabled()
   subscribeToAnalyticsPreference(clearIfDisabled)
-  window.addEventListener('auth-state-change', clearFollowup)
+  window.addEventListener('auth-state-change', () => {
+    clearFollowup()
+    clearWatchlistSnapshotCache()
+  })
 }
 
 const followupDuration = 30 * 60_000
@@ -124,6 +306,12 @@ export function trackMarketAction(
     chart_section?: string
     chart_mode?: 'overlay' | 'page'
     product_id?: string
+    product_name?: string
+    origin_country?: string
+    ship_by?: string
+    shipping_term?: string
+    loading_port?: string
+    destination_port?: string
     outcome?: 'success' | 'failure' | 'blocked'
     field_name?: string
     option_id?: string
