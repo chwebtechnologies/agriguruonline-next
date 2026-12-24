@@ -74,9 +74,13 @@ export async function GET() {
     for (const { report, slug } of reports?.byId.values() ?? []) {
       const { cover } = getReportPresentation(report, 'en')
       if (!cover.startsWith('https://') && !cover.startsWith('http://')) continue
+      const pageLoc = siteUrl + getMarketReportPath('en', slug)
+      if (seenUrls.has(pageLoc)) continue
+      seenUrls.add(pageLoc)
+
       xml += `
   <url>
-    <loc>${escapeXml(siteUrl + getMarketReportPath('en', slug))}</loc>
+    <loc>${escapeXml(pageLoc)}</loc>
     <image:image>
       <image:loc>${escapeXml(cover)}</image:loc>
     </image:image>

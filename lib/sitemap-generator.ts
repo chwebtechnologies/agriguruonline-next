@@ -367,10 +367,13 @@ export async function generateVideoSitemapXml(): Promise<string> {
 
   try {
     const videoRes = await withTimeout(cmsService.getMediaVideos({ page: 1, limit: 100 }).catch(() => null), 4000, null)
-    const mediaVideos = videoRes?.data?.media_videos || []
+    const mediaVideos = Array.isArray(videoRes?.data?.media_videos) ? videoRes.data.media_videos : []
+    const seenUrls = new Set<string>()
+    const seenSlugs = new Set<string>()
 
     for (const video of mediaVideos) {
-      if (!video.slug) continue
+      const normalizedSlug = typeof video.slug === 'string' ? video.slug.trim().replace(/^\/+|\/+$/g, '') : ''
+      if (!normalizedSlug || seenSlugs.has(normalizedSlug)) continue
 
       const { videoUrl, youtubeId, thumbnail: thumbUrl } = getGalleryVideo(video, imageBaseUrl, `${siteUrl}/logo.png`)
       const playerLoc = youtubeId
@@ -378,8 +381,13 @@ export async function generateVideoSitemapXml(): Promise<string> {
         : videoUrl.startsWith('http') ? videoUrl : null
       if (!playerLoc) continue
 
+      seenSlugs.add(normalizedSlug)
+
       for (const lang of SUPPORTED_LANGUAGES) {
-        const pageLoc = `${siteUrl}/${lang}/video-gallery/${video.slug}`
+        const pageLoc = `${siteUrl}/${lang}/video-gallery/${normalizedSlug}`
+        if (seenUrls.has(pageLoc)) continue
+        seenUrls.add(pageLoc)
+
         const title = video.translations?.find((t: any) => t.lang_code === lang)?.title 
           || video.title 
           || 'AgriGuru Online Video'
