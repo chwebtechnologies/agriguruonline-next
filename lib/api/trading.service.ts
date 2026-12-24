@@ -200,7 +200,7 @@ export const tradingService = {
     try {
       const json = await customFetchJSON<any>(url, {
         params: { page: 1, limit, lang_code: lang, source: 'web' },
-        revalidate: 86400,
+        revalidate: 300,
       });
 
       if (json && (json.success === 1 || json.success === true || json.status === 'success')) {
