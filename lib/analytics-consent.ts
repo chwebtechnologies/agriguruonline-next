@@ -2,17 +2,21 @@ import { PRODUCTION_APEX_HOSTNAME } from '@/lib/seo-policy'
 
 const analyticsTestMode = process.env.NEXT_PUBLIC_ANALYTICS_TEST_MODE === 'true'
 const allowLocalhost = process.env.NEXT_PUBLIC_ANALYTICS_ALLOW_LOCALHOST === 'true'
-// Public IDs for the website stream and Clarity project.
+// Public IDs for the website stream, GTM container and Clarity project.
 const productionGoogleId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID?.trim() ?? 'G-PR8FF61L5P'
+const productionGtmId = process.env.NEXT_PUBLIC_GTM_CONTAINER_ID?.trim() ?? ''
 const productionClarityId = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID?.trim() ?? 'x4a3yvf1fh'
 const testGoogleId = process.env.NEXT_PUBLIC_TEST_GA_MEASUREMENT_ID?.trim() ?? ''
+const testGtmId = process.env.NEXT_PUBLIC_TEST_GTM_CONTAINER_ID?.trim() ?? ''
 const testClarityId = process.env.NEXT_PUBLIC_TEST_CLARITY_PROJECT_ID?.trim() ?? ''
 const googleId = analyticsTestMode ? (testGoogleId !== productionGoogleId ? testGoogleId : '') : productionGoogleId
+const gtmId = analyticsTestMode ? (testGtmId !== productionGtmId ? testGtmId : '') : productionGtmId
 const clarityId = analyticsTestMode ? (testClarityId !== productionClarityId ? testClarityId : '') : productionClarityId
 
 export const gaMeasurementId = /^G-[A-Z0-9]+$/.test(googleId) ? googleId : ''
+export const gtmContainerId = /^GTM-[A-Z0-9]+$/.test(gtmId) ? gtmId : ''
 export const clarityProjectId = /^[a-z0-9]{5,32}$/i.test(clarityId) ? clarityId : ''
-export const analyticsEnabled = Boolean(gaMeasurementId || clarityProjectId)
+export const analyticsEnabled = Boolean(gaMeasurementId || gtmContainerId || clarityProjectId)
 
 function isLoopbackHost(hostname: string) {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'

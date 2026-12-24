@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import Script from 'next/script'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { describeAnalyticsPage } from '@/lib/analytics-page'
@@ -8,6 +8,7 @@ import {
   analyticsEnabled,
   gaMeasurementId,
   getAnalyticsPreference,
+  gtmContainerId,
   isAnalyticsHost,
   isAnalyticsActive,
   loadAnalyticsDefault,
@@ -119,6 +120,11 @@ export default function Analytics() {
   const { path, group, language, title, listingPage } = page
   const reportPage = useMemo(() => ({ path, group, language, title, listingPage }), [path, group, language, title, listingPage])
   const trackingActive = useSyncExternalStore(subscribeToAnalyticsPreference, isAnalyticsActive, getServerPreference)
+  useLayoutEffect(() => {
+    // Queue consent before the afterInteractive scripts can execute.
+    if (trackingActive) syncGoogleAnalyticsConsent()
+  }, [trackingActive])
+
   useEffect(() => {
     if (!trackingActive) return
     const viewId = trackAnalyticsPage(reportPage)
@@ -153,14 +159,25 @@ export default function Analytics() {
     }
   }, [])
 
-  if (!gaMeasurementId || !trackingActive) return null
+  if (!trackingActive) return null
 
   return (
-    <Script
-      id="agriguru-google-analytics"
-      src={`https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}`}
-      strategy="afterInteractive"
-      onReady={markAnalyticsTagReady}
-    />
+    <>
+      {gtmContainerId && (
+        <Script
+          id="agriguru-google-tag-manager"
+          src={`https://www.googletagmanager.com/gtm.js?id=${gtmContainerId}`}
+          strategy="afterInteractive"
+        />
+      )}
+      {gaMeasurementId && (
+        <Script
+          id="agriguru-google-analytics"
+          src={`https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}`}
+          strategy="afterInteractive"
+          onReady={markAnalyticsTagReady}
+        />
+      )}
+    </>
   )
 }

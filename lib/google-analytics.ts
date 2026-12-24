@@ -2,6 +2,7 @@ import {
   gaMeasurementId,
   getAnalyticsConsentSource,
   getAnalyticsPreference,
+  gtmContainerId,
   isAnalyticsActive,
 } from '@/lib/analytics-consent'
 import { getAnalyticsIdentity } from '@/lib/analytics-identity'
@@ -38,24 +39,52 @@ let previousPathname = ''
 let pageViewId: string | undefined
 let pendingAuthEvent: PendingAuthEvent | null = null
 let consentEpoch = 0
-let analyticsStorage: 'granted' | 'denied' = 'denied'
+let analyticsStorage: 'granted' | 'denied' | undefined
+let gtmAnalyticsActive: boolean | undefined
 
 export function syncGoogleAnalyticsConsent() {
-  if (!initialized) return
+  if (!gaMeasurementId && !gtmContainerId) return
   const preference = getAnalyticsPreference()
-  if (preference !== 'denied') window[`ga-disable-${gaMeasurementId}`] = false
+  const active = preference === 'cookies' || preference === 'cookieless'
+  if (analyticsStorage === undefined && !active) return
+
+  const win = window
   const storage = preference === 'cookies' ? 'granted' : 'denied'
-  if (storage === analyticsStorage) return
-  window.gtag?.('consent', 'update', { analytics_storage: storage })
+  if (analyticsStorage === undefined) {
+    win.dataLayer ??= []
+    win.gtag ??= function gtag() {
+      // The Google tag consumes queued commands in the arguments-object format.
+      // eslint-disable-next-line prefer-rest-params
+      win.dataLayer?.push(arguments)
+    }
+    win.gtag('consent', 'default', {
+      analytics_storage: storage,
+      ad_storage: 'denied',
+      ad_user_data: 'denied',
+      ad_personalization: 'denied',
+    })
+    if (gtmContainerId) {
+      win.dataLayer.push({ agriguru_analytics_active: active })
+      gtmAnalyticsActive = active
+    }
+    win.gtag('js', new Date())
+  } else {
+    if (storage !== analyticsStorage) win.gtag?.('consent', 'update', { analytics_storage: storage })
+    if (gtmContainerId && active !== gtmAnalyticsActive) {
+      win.dataLayer?.push({ agriguru_analytics_active: active })
+      gtmAnalyticsActive = active
+    }
+  }
   analyticsStorage = storage
+  if (initialized && active) win[`ga-disable-${gaMeasurementId}`] = false
 }
 
 export function stopAnalytics() {
+  syncGoogleAnalyticsConsent()
   if (!gaMeasurementId) return
   const win = window
   const wasDisabled = win[`ga-disable-${gaMeasurementId}`]
   if (!wasDisabled) consentEpoch += 1
-  syncGoogleAnalyticsConsent()
   win[`ga-disable-${gaMeasurementId}`] = true
   previousPage = ''
   previousPathname = ''
@@ -200,22 +229,9 @@ export function trackAnalyticsPage(route?: AnalyticsPage) {
   const consentSource = getAnalyticsConsentSource()
 
   if (!initialized) {
-    win.dataLayer ??= []
-    win.gtag ??= function gtag() {
-      // The Google tag consumes queued commands in the arguments-object format.
-      // eslint-disable-next-line prefer-rest-params
-      win.dataLayer?.push(arguments)
-    }
-    analyticsStorage = getAnalyticsPreference() === 'cookies' ? 'granted' : 'denied'
-    win.gtag('consent', 'default', {
-      analytics_storage: analyticsStorage,
-      ad_storage: 'denied',
-      ad_user_data: 'denied',
-      ad_personalization: 'denied',
-    })
-    win.gtag('js', new Date())
-    win.gtag('set', location)
-    win.gtag('config', gaMeasurementId, {
+    syncGoogleAnalyticsConsent()
+    win.gtag?.('set', location)
+    win.gtag?.('config', gaMeasurementId, {
       send_page_view: false,
       allow_google_signals: false,
       allow_ad_personalization_signals: false,
