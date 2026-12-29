@@ -1,3 +1,4 @@
+import { getEditorialDescription } from '@/lib/editorial-metadata'
 import type { Metadata } from 'next'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import Link from '@/components/ui/FastLink'
@@ -9,7 +10,7 @@ import {
   getMarketReportAlternatePaths, getMarketReportOrNotFound, getMarketReportCatalogs,
   getMarketReportPath, getReportId, getReportPresentation,
 } from '@/lib/market-reports'
-import { getSiteUrl, getStandardMetadata, getTextExcerpt } from '@/lib/seo'
+import { getSiteUrl, getSafeLanguage, getStandardMetadata } from '@/lib/seo'
 import { getDictionary } from '../../dictionaries'
 
 type ReportPageProps = { params: Promise<{ lang: string; slug: string }> }
@@ -18,6 +19,9 @@ export async function generateMetadata({ params }: ReportPageProps): Promise<Met
   const { lang, slug } = await params
   const [report, catalogs] = await Promise.all([getMarketReportOrNotFound(lang, slug), getMarketReportCatalogs()])
   const { title, description, cover } = getReportPresentation(report, lang)
+  const activeLang = getSafeLanguage(lang)
+  const reportLabel = { en: '', ar: 'تقرير السوق', zh: '市场报告', fr: 'Rapport de marché' }[activeLang]
+  const seoTitle = reportLabel ? `${reportLabel} | ${title}` : title
   const href = getMarketReportPath(lang, slug)
   const siteUrl = getSiteUrl()
   const paths = getMarketReportAlternatePaths(getReportId(report), catalogs)
@@ -29,8 +33,8 @@ export async function generateMetadata({ params }: ReportPageProps): Promise<Met
       pageKey: 'market_reports',
       pathname: href,
       lang,
-      overrideTitle: title,
-      overrideDescription: getTextExcerpt(description, 160) || undefined,
+      overrideTitle: seoTitle,
+      overrideDescription: getEditorialDescription('market-reports', activeLang, title, description),
       ogImage: cover.startsWith('http') ? cover : undefined,
     }),
     alternates: { canonical: siteUrl + href, languages },

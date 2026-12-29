@@ -6,6 +6,7 @@ import { getDictionary } from '@/app/[lang]/dictionaries'
 import { Pagination } from '@/components/ui/Pagination'
 import { MarketedProductCard } from '@/components/marketed-products/MarketedProductCard'
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 
 export const revalidate = 60;
 
@@ -47,17 +48,17 @@ export async function generateStaticParams() {
   return [{ lang: 'en' }, { lang: 'ar' }, { lang: 'zh' }, { lang: 'fr' }]
 }
 
-import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
+import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(
-  props: { params: Promise<{ lang: string }> }
+  props: { params: Promise<{ lang: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }
 ): Promise<Metadata> {
   const params = await props.params;
   const lang = getSafeLanguage(params?.lang);
 
   return getStandardMetadata({
     pageKey: 'marketed_products',
-    pathname: 'marketed-products',
+    pathname: getListingCanonicalPath('marketed-products', await props.searchParams ?? {}),
     lang,
   });
 }
@@ -71,14 +72,15 @@ export default async function MarketedProductsPage(
   const lang = params.lang || 'en'
   const searchParams = await props.searchParams;
 
-  const pageStr = searchParams?.page
-  const page = typeof pageStr === 'string' ? parseInt(pageStr, 10) : 1
+  const page = getListingPageNumber(searchParams?.page)
+  const dict = await getDictionary(getSafeLanguage(lang))
 
   return (
     <div className="bg-background text-foreground">
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
-          <Suspense key={page} fallback={<MarketedProductsSkeleton lang={lang} />}>
+          <PageHeader title={dict.common.marketed_products || "Marketed Products"} backText={dict.common.back} backHref={`/${lang}#marketed-products-section`} />
+          <Suspense key={page} fallback={<MarketedProductsSkeleton />}>
             <MarketedProductsContent lang={lang} page={page} />
           </Suspense>
         </div>
@@ -87,10 +89,9 @@ export default async function MarketedProductsPage(
   )
 }
 
-function MarketedProductsSkeleton({ lang = 'en' }: { lang?: string }) {
+function MarketedProductsSkeleton() {
   return (
     <>
-      <PageHeader title="Marketed Products" backText="Back" backHref={`/${lang}#marketed-products-section`} />
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4 mt-1 sm:mt-1.5">
         {[...Array(10)].map((_, i) => (
           <div key={i} className="flex flex-col rounded-2xl bg-card border border-border overflow-hidden shadow-xs">
@@ -136,11 +137,13 @@ async function MarketedProductsContent({ lang, page }: { lang: string; page: num
 
   const assetsUrl = getAssetsUrl(); const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`
 
+  if (page > 1 && Array.isArray(data?.products) && data.products.length === 0) notFound()
+
   if (!data || data.products.length === 0) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center bg-background text-foreground">
         <div className="text-center">
-          <h1 className="text-2xl font-bold mb-4">No products found</h1>
+          <h2 className="text-2xl font-bold mb-4">{commonDict.no_products_found || "No products found"}</h2>
           <Link href={`/${lang}`} className="text-brand-blue hover:underline">
             Return to Home
           </Link>
@@ -153,7 +156,6 @@ async function MarketedProductsContent({ lang, page }: { lang: string; page: num
 
   return (
     <>
-      <PageHeader title={common.marketedProducts} backText={common.back} backHref={`/${lang}#marketed-products-section`} />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4 mt-1 sm:mt-1.5">
         {data.products.map((product, index) => {

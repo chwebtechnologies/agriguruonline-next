@@ -1,6 +1,8 @@
+import { getCmsMetadata } from '@/lib/cms-metadata';
+import { formatSeoTitle } from '@/lib/seo-text';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import DOMPurify from 'isomorphic-dompurify';
+import { sanitizePageContent } from '@/lib/content-html';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { getDictionary } from '@/app/[lang]/dictionaries';
 import { cmsService } from '@/lib/api/cms.service';
@@ -23,24 +25,8 @@ export async function generateMetadata(
 
   const data = await cmsService.getContentBySlug('career', lang);
 
-  // Prioritize page title from backend API (page_title -> title -> meta_title -> name)
-  const pageTitle =
-    (data as any)?.page_title ||
-    data?.title ||
-    (data as any)?.meta_title ||
-    (data as any)?.name ||
-    'Career';
-
-  const fullTitle = pageTitle.includes('AgriGuru')
-    ? pageTitle
-    : `${pageTitle} | AgriGuru Online`;
-
-  // Prioritize meta description from backend API (meta_description -> meta_desc -> description)
-  const metaDescription =
-    data?.meta_description ||
-    (data as any)?.meta_desc ||
-    (data as any)?.description ||
-    'Explore career opportunities and open positions at AgriGuru Online.';
+  const { pageTitle, title, description: metaDescription } = getCmsMetadata(data, 'career', lang);
+  const fullTitle = formatSeoTitle(title, lang);
 
   // Keywords
   const keywords =
@@ -71,7 +57,7 @@ export async function generateMetadata(
   });
 
   return {
-    title: pageTitle,
+    title: { absolute: fullTitle },
     description: metaDescription,
     keywords,
     openGraph: {
@@ -150,7 +136,7 @@ export default async function CareerPage(props: {
               const cleanedHtml = rawHtml
                 .replace(/<p>\s*(?:<br\s*\/?>|&nbsp;|\s)*<\/p>/gi, '')
                 .trim();
-              const sanitizedHtml = DOMPurify.sanitize(cleanedHtml);
+              const sanitizedHtml = sanitizePageContent(cleanedHtml, item.header || pageTitle, item.header ? 'h3' : 'h2');
 
               return (
                 <div

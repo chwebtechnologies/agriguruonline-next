@@ -1,5 +1,6 @@
 'use client'
 
+import { getCanonicalPublicSlug } from '@/lib/seo-policy'
 import { useState, useEffect, useMemo, type ReactNode } from 'react'
 import Link from '@/components/ui/FastLink'
 import { usePathname } from 'next/navigation'
@@ -175,7 +176,7 @@ export default function FooterClient({ dict, activeLang, footerData, downloadPro
   }
 
   const getLinkHref = (item: FooterLinkItem): { href: string; isExternal: boolean } => {
-    const slug = (item.slug || '').trim()
+    const slug = getCanonicalPublicSlug((item.slug || '').trim())
     const url = (item.url || '').trim()
 
     // 1. Dedicated custom pages always route cleanly
@@ -208,8 +209,9 @@ export default function FooterClient({ dict, activeLang, footerData, downloadPro
         }
         try {
           const parsed = new URL(url)
-          const path = parsed.pathname.replace(/^\/(en|ar|zh|fr)/, '')
-          return { href: `/${activeLang}${path}`, isExternal: false }
+          const path = parsed.pathname.replace(/^\/(en|ar|zh|fr)(?=\/|$)/, '')
+          const canonicalPath = /^\/[^/]+$/.test(path) ? `/${getCanonicalPublicSlug(path.slice(1))}` : path
+          return { href: `/${activeLang}${canonicalPath}${parsed.search}${parsed.hash}`, isExternal: false }
         } catch {
           return { href: url.startsWith('/') ? `/${activeLang}${url}` : url, isExternal: false }
         }

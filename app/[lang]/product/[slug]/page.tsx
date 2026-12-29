@@ -1,13 +1,15 @@
+import Image from 'next/image'
+import { formatSeoDescription, formatSeoTitle } from '@/lib/seo-text'
 import { cache, Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/FastLink'
-import DOMPurify from 'isomorphic-dompurify'
+import { sanitizePageContent } from '@/lib/content-html'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import type { Metadata } from 'next'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
-import { tradingService } from '@/lib/api/trading.service'
+import { tradingService, type ProductDetail } from '@/lib/api/trading.service'
 import { ProductActionButtons } from '@/components/marketed-products/ProductActionButtons'
 
 import { cookies } from 'next/headers'
@@ -18,7 +20,7 @@ import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, type Suppo
 import { getProductDescriptionText, parseProductSpecifications } from '@/lib/product-content'
 
 const getProduct = cache((slug: string, lang: SupportedLanguage) =>
-  withTimeout(tradingService.getProduct(slug, lang, 60), 3500, null),
+  tradingService.getProduct(slug, lang, 60, true),
 )
 
 const getProductDescription = cache((
@@ -28,7 +30,7 @@ const getProductDescription = cache((
   category?: string,
   origin?: string,
 ) => {
-  const html = DOMPurify.sanitize(source)
+  const html = sanitizePageContent(source, name)
   const text = getProductDescriptionText(html)
   if (text) return { html, text }
 
@@ -61,18 +63,28 @@ export async function generateMetadata(
   const slug = params?.slug || '';
 
   const data = await getProduct(slug, lang)
+  if (!data) notFound()
 
   const siteUrl = getSiteUrl()
-  const alternates = getAlternates(`product/${params.slug}`, lang)
+  const alternates = getAlternates(`product/${encodeURIComponent(data.slug || slug)}`, lang)
 
   const productName = data?.name || slug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
-  const title = productName
-  
-  const { text } = getProductDescription(data?.description || '', productName, lang, data?.category?.name, data?.country?.name)
-  const characters = Array.from(text)
-  const description = characters.length > 160
-    ? `${characters.slice(0, 159).join('').trimEnd()}…`
-    : text
+  const origin = data.country?.name
+  const nameWithOrigin = origin && !productName.toLowerCase().includes(origin.toLowerCase())
+    ? `${productName} (${origin})`
+    : productName
+  const fullTitle = formatSeoTitle(nameWithOrigin, lang)
+  const fallback = {
+    en: `Explore ${nameWithOrigin} on AgriGuru Online. View product specifications and send a buying or selling inquiry for this commodity.`,
+    ar: `تعرّف على ${nameWithOrigin} عبر AgriGuru Online. راجع مواصفات المنتج وقدّم طلب شراء أو عرض بيع لهذه السلعة الزراعية.`,
+    zh: `在 AgriGuru Online 查看${nameWithOrigin}的产品详情和技术规格，并提交这类农产品的采购或销售询盘。`,
+    fr: `Découvrez ${nameWithOrigin} sur AgriGuru Online. Consultez la fiche produit et déposez une demande d’achat ou une offre de vente.`,
+  }[lang]
+  const description = formatSeoDescription(lang, {
+    content: data.description,
+    fallback,
+    subject: nameWithOrigin,
+  })
 
   const rawImage = data?.thumbnail || data?.image
   const imageUrl = rawImage 
@@ -80,7 +92,7 @@ export async function generateMetadata(
     : `${siteUrl}/social-preview/marketed-products.png`
 
   return {
-    title,
+    title: { absolute: fullTitle },
     description,
     keywords: [
       productName,
@@ -90,7 +102,7 @@ export async function generateMetadata(
       'Agricultural Commodities'
     ],
     openGraph: {
-      title: `${productName} | AgriGuru Online`,
+      title: fullTitle,
       description,
       url: alternates.canonical,
       siteName: 'AgriGuru Online',
@@ -107,7 +119,7 @@ export async function generateMetadata(
     },
     twitter: {
       card: 'summary_large_image',
-      title: `${productName} | AgriGuru Online`,
+      title: fullTitle,
       description,
       images: [imageUrl],
       site: '@AgriGuruOnline',
@@ -121,13 +133,15 @@ export default async function ProductDetailPage(props: { params: Promise<{ lang:
   const params = await props.params;
   const lang = getSafeLanguage(params?.lang)
   const slug = params?.slug || ''
+  const product = await getProduct(slug, lang)
+  if (!product) notFound()
 
   return (
     <div className="bg-background text-foreground">
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <Suspense fallback={<ProductDetailSkeleton slug={slug} lang={lang} />}>
-            <ProductDetailContent lang={lang} slug={slug} />
+            <ProductDetailContent product={product} lang={lang} slug={slug} />
           </Suspense>
         </div>
       </div>
@@ -180,11 +194,8 @@ function ProductDetailSkeleton({ slug, lang = 'en' }: { slug: string, lang?: str
   )
 }
 
-async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; slug: string }) {
-  const [product, dict] = await Promise.all([
-    getProduct(slug, lang),
-    getDictionary(lang).catch(() => ({})),
-  ])
+async function ProductDetailContent({ product, lang, slug }: { product: ProductDetail; lang: SupportedLanguage; slug: string }) {
+  const dict = await getDictionary(lang).catch(() => ({}))
   
   let userType: string | null = null;
   try {
@@ -231,10 +242,6 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
   const assetsUrl = getAssetsUrl(); 
   const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`
 
-  if (!product) {
-    notFound()
-  }
-
   const productName = product.name || 'Product Detail'
   const description = getProductDescription(product.description || '', productName, lang, product.category?.name, product.country?.name)
   const { rows, notes } = parseProductSpecifications(product.quality_specification, product.specifications)
@@ -243,7 +250,7 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
     .find((price) => Number.isFinite(price) && price > 0)
   const fobCurrency = 'USD'
   const siteUrl = getSiteUrl()
-  const productUrl = getAlternates(`product/${slug}`, lang).canonical
+  const productUrl = getAlternates(`product/${encodeURIComponent(product.slug || slug)}`, lang).canonical
   const rawImg = product.image || product.thumbnail;
   const productImage = rawImg
     ? (rawImg.startsWith('http') ? rawImg : `${imageBaseUrl}${rawImg.replace(/^\/+/, '')}`)
@@ -256,7 +263,7 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
 
   return (
     <>
-      <PageHeader title={productName} backText={common.back} backHref={productBackHref} headingTag="div" />
+      <PageHeader title={productName} backText={common.back} backHref={productBackHref} />
 
       <div className="mt-1 sm:mt-1.5 bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6 p-4 sm:p-5 md:p-6">
@@ -278,7 +285,7 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
             
             {/* Mobile Title & Tags */}
             <div className="flex flex-col md:hidden justify-start pt-1 flex-1 space-y-2.5">
-              <h2 className="text-lg sm:text-xl font-bold text-foreground leading-tight">{productName}</h2>
+              <p className="text-lg sm:text-xl font-bold text-foreground leading-tight">{productName}</p>
               <p className="text-muted-foreground text-sm font-semibold">Product Code: {product.product_code}</p>
               
               <div className="flex flex-col gap-1.5 pt-1">
@@ -290,10 +297,12 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
                 {product.country && (
                   <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-muted text-foreground text-sm font-medium border border-border w-max">
                     {product.country.flag && (
-                      <img 
+                      <Image
                         src={product.country.flag.startsWith('http') ? product.country.flag : `${imageBaseUrl}${product.country.flag}`} 
-                        alt={product.country.name}
-                        title={product.country.name}
+                        alt=""
+                        width={16}
+                        height={16}
+                        unoptimized
                         className="w-4 h-4 object-cover rounded-full shadow-sm"
                       />
                     )}
@@ -327,7 +336,7 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
           <div className="flex flex-col space-y-6 md:col-span-7 lg:col-span-8">
             {/* Desktop Title & Tags */}
             <div className="hidden md:block">
-              <h1 className="text-2xl md:text-3xl font-bold text-foreground mb-2">{productName}</h1>
+              <p className="text-2xl md:text-3xl font-bold text-foreground mb-2">{productName}</p>
               <p className="text-muted-foreground text-sm mb-4 font-semibold">Product Code: {product.product_code}</p>
               
               <div className="flex flex-wrap gap-2 mb-4">
@@ -339,10 +348,12 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
                 {product.country && (
                   <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-muted text-foreground text-sm font-medium border border-border">
                     {product.country.flag && (
-                      <img 
+                      <Image
                         src={product.country.flag.startsWith('http') ? product.country.flag : `${imageBaseUrl}${product.country.flag}`} 
-                        alt={product.country.name}
-                        title={product.country.name}
+                        alt=""
+                        width={16}
+                        height={16}
+                        unoptimized
                         className="w-5 h-5 object-cover rounded-full shadow-sm"
                       />
                     )}

@@ -3,6 +3,8 @@ import MarketUpdateCard from '@/components/marketUpdates/MarketUpdateCard'
 import { Pagination } from '@/components/ui/Pagination'
 import ListingFilters from '@/components/shared/ListingFilters'
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
+import type { MarketUpdatesResponse } from '@/types/marketUpdates'
 import { Suspense } from 'react'
 import MarketUpdatesGridSkeleton from './MarketUpdatesGridSkeleton'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils';
@@ -44,6 +46,15 @@ export default async function MarketUpdatesPage(props: {
   const limit = MARKET_UPDATES_PAGE_SIZE
   const searchQuery = typeof searchParams.search === 'string' ? searchParams.search : undefined
 
+  const data = withTimeout(cmsService.getMarketUpdates(lang, currentPage, limit, searchQuery).catch(() => null), 2500, null)
+
+  // Validate indexable pagination before sending the listing shell.
+  if (currentPage > 1 && !searchQuery) {
+    const result = await data
+    const items = result?.data?.flyers
+    if (Array.isArray(items) && items.length === 0) notFound()
+  }
+
   const dict = await getDictionary(lang)
 
   return (
@@ -54,7 +65,7 @@ export default async function MarketUpdatesPage(props: {
           <ListingFilters categories={[]} />
 
           <Suspense key={JSON.stringify([currentPage, searchQuery])} fallback={<MarketUpdatesGridSkeleton />}>
-            <MarketUpdatesFeed lang={lang} currentPage={currentPage} limit={limit} searchQuery={searchQuery} dict={dict} />
+            <MarketUpdatesFeed lang={lang} currentPage={currentPage} limit={limit} data={data} dict={dict} />
           </Suspense>
         </div>
       </div>
@@ -62,18 +73,14 @@ export default async function MarketUpdatesPage(props: {
   )
 }
 
-async function MarketUpdatesFeed({ lang, currentPage, limit, searchQuery, dict }: {
+async function MarketUpdatesFeed({ lang, currentPage, limit, data, dict }: {
   lang: string
   currentPage: number
   limit: number
-  searchQuery?: string
+  data: Promise<MarketUpdatesResponse | null>
   dict: Awaited<ReturnType<typeof getDictionary>>
 }) {
-  const updatesData = await withTimeout(
-    cmsService.getMarketUpdates(lang, currentPage, limit, searchQuery).catch(() => null),
-    2500,
-    null
-  )
+  const updatesData = await data
   const flyers = updatesData?.data?.flyers || []
   const totalItems = updatesData?.data?.total || 0
   const totalPages = Math.ceil(totalItems / limit)

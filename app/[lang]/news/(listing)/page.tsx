@@ -3,9 +3,10 @@ import NewsCard from '@/components/news/NewsCard'
 import { Pagination } from '@/components/ui/Pagination'
 import ListingCategoryFilters from '@/components/shared/ListingCategoryFilters'
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import type { NewsResponse } from '@/types/news'
 import { getCategories } from '@/lib/category'
-import { cache, Suspense } from 'react'
+import { Suspense } from 'react'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { cmsService, EDITORIAL_PAGE_SIZE } from '@/lib/api/cms.service'
 import { getNewsContent } from '@/lib/news-article'
@@ -50,22 +51,15 @@ import { withTimeout } from '@/lib/api-utils'
 import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry'
 
 /* ---------- News Feed Component ---------- */
-async function NewsFeed({ lang, currentPage, limit, searchQuery, categorySlug, categories, dict }: {
+async function NewsFeed({ lang, currentPage, limit, category, data, dict }: {
   lang: string
   currentPage: number
   limit: number
-  searchQuery?: string
-  categorySlug?: string
-  categories: ReturnType<typeof getCategories>
+  category: Promise<Awaited<ReturnType<typeof getCategories>>[number] | undefined>
+  data: Promise<NewsResponse | null>
   dict: Awaited<ReturnType<typeof getDictionary>>
 }) {
-  const matchedCategory = categorySlug ? (await categories).find(cat => cat.slug === categorySlug) : undefined
-  const categoryId = matchedCategory?.id
-  const newsData = await withTimeout(
-    cmsService.getLatestNews({ lang, page: currentPage, limit, search: searchQuery, categoryId }).catch(() => null),
-    2500,
-    null
-  )
+  const [matchedCategory, newsData] = await Promise.all([category, data])
 
   if (!newsData) {
     return (
@@ -171,6 +165,16 @@ export default async function LatestNewsPage(props: {
   const categorySlug = typeof searchParams.category === 'string' ? searchParams.category : undefined
   
   const categories = getCategories(lang).catch(() => [])
+  const category = categorySlug ? categories.then((list) => list.find((item) => item.slug === categorySlug)) : Promise.resolve(undefined)
+  const data = withTimeout(category.then((match) => cmsService.getLatestNews({ lang, page: currentPage, limit, search: searchQuery, categoryId: match?.id })).catch(() => null), 2500, null)
+
+  // Validate indexable pagination before sending the listing shell.
+  if (currentPage > 1 && !searchQuery && !categorySlug) {
+    const result = await data
+    const items = result?.data?.news
+    if (Array.isArray(items) && items.length === 0) notFound()
+  }
+
   const dict = await getDictionary(lang)
 
   const pageTitle = dict.header?.latest_news || "Latest News"
@@ -191,9 +195,8 @@ export default async function LatestNewsPage(props: {
               lang={lang}
               currentPage={currentPage}
               limit={limit}
-              searchQuery={searchQuery}
-              categorySlug={categorySlug}
-              categories={categories}
+              category={category}
+              data={data}
               dict={dict}
             />
           </Suspense>

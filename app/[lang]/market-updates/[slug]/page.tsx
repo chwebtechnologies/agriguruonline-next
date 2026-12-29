@@ -1,10 +1,12 @@
+import { getEditorialAlternates, getEditorialDescription, getEditorialLanguages, getEditorialVariant, hasEditorialTranslation } from '@/lib/editorial-metadata'
+import { formatSeoTitle } from '@/lib/seo-text'
 import type { Metadata } from 'next'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { Suspense } from 'react'
 import RelatedContentSkeleton from '@/components/ui/RelatedContentSkeleton'
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/FastLink'
-import DOMPurify from 'isomorphic-dompurify'
+import { sanitizePageContent } from '@/lib/content-html'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
 import { getAssetsUrl } from '@/lib/api-utils'
@@ -17,7 +19,8 @@ import { cmsService } from '@/lib/api/cms.service'
 
 export const revalidate = 60;
 
-import { getAlternates, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd } from '@/lib/seo'
+import { getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd } from '@/lib/seo'
+import { getArticleDates } from '@/lib/news-article'
 import { withTimeout } from '@/lib/api-utils'
 
 export async function generateMetadata(
@@ -27,59 +30,32 @@ export async function generateMetadata(
   const lang = getSafeLanguage(params.lang)
   const slug = params.slug
   
-  const article = await cmsService.getMarketUpdateDetail(slug, lang)
-  const alternates = getAlternates(`market-updates/${slug}`, lang)
-  
-  if (!article) {
-    const notFoundTitles: Record<string, string> = {
-      en: 'Market Update Not Found',
-      ar: 'تحديث السوق غير موجود',
-      zh: '未找到市场快讯',
-      fr: 'Mise à Jour Non Trouvée',
-    }
-    const notFoundDescs: Record<string, string> = {
-      en: 'The requested market update could not be found on AgriGuru Online.',
-      ar: 'تعذر العثور على تحديث السوق المطلوب على AgriGuru Online.',
-      zh: '在 AgriGuru Online 上未找到所请求的市场动态。',
-      fr: 'La mise à jour de marché demandée est introuvable sur AgriGuru Online.',
-    }
-    return {
-      title: notFoundTitles[lang] || notFoundTitles.en,
-      description: notFoundDescs[lang] || notFoundDescs.en,
-      robots: {
-        index: false,
-        follow: false,
-        googleBot: {
-          index: false,
-          follow: false,
-        },
-      },
-      alternates,
-    }
+  const [article, english] = await Promise.all([
+    cmsService.getMarketUpdateDetail(slug, lang),
+    lang === 'en' ? null : cmsService.getMarketUpdateDetail(slug, 'en').catch(() => null),
+  ])
+  if (!article || article.is_active === false) notFound()
+  const sameEnglishArticle = english && english.is_active !== false && english.id === article.id
+  const languages = getEditorialLanguages(sameEnglishArticle ? english : article)
+  if (lang !== 'en' && (!sameEnglishArticle || hasEditorialTranslation(article, english, lang)) && !languages.includes(lang)) {
+    languages.push(lang)
   }
+  const language = languages.includes(lang) ? lang : 'en'
+  const alternates = getEditorialAlternates(`market-updates/${encodeURIComponent(slug)}`, lang, languages)
+  const translation = getEditorialVariant(language === 'en' && sameEnglishArticle ? english : article, language)
+  const title = translation.title || slug.replace(/-/g, ' ')
+  const rawDescription = translation.description
+  const cleanDescription = getEditorialDescription('market-updates', language, title, rawDescription)
 
-  const translation = article.translations?.find((t: any) => t.lang_code === lang)
-  const title = translation?.title || article.title || 'AgriGuru Online Market Updates'
-  
-  const rawDescription = translation?.description || article.description || ''
-  const cleanDescription = rawDescription.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 160)
-  
-  const assetsUrl = getAssetsUrl()
-  const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`
-  
   const sourceImage = article.thumbnail || article.image
-  const imagePath = sourceImage?.startsWith('/') ? sourceImage.slice(1) : sourceImage
-  const imageUrl = sourceImage?.startsWith('http') 
-    ? sourceImage 
-    : (sourceImage ? `${imageBaseUrl}${imagePath}` : `${getSiteUrl()}/social-preview/updates.png`)
+  const imageUrl = sourceImage
+    ? sourceImage.startsWith('http') ? sourceImage : `${getAssetsUrl()}/${sourceImage.replace(/^\/+/, '')}`
+    : `${getSiteUrl()}/social-preview/updates.png`
 
-  const rawPublished = article.created_at || (article as any).posting_date
-  const rawModified = (article as any).updated_at || rawPublished
-  const publishedTime = rawPublished ? new Date(rawPublished).toISOString() : new Date().toISOString()
-  const modifiedTime = rawModified ? new Date(rawModified).toISOString() : publishedTime
+  const { published: publishedTime, modified: modifiedTime } = getArticleDates(article)
 
   return {
-    title: { absolute: title },
+    title: { absolute: formatSeoTitle(title, language, false) },
     description: cleanDescription,
     keywords: [title, 'AgriGuru', 'Market Updates', 'Agriculture', 'Commodities'],
     authors: [{ name: 'AgriGuru Market Research', url: alternates.canonical }],
@@ -98,7 +74,7 @@ export async function generateMetadata(
           alt: title,
         },
       ],
-      locale: lang,
+      locale: language,
       type: 'article',
       publishedTime,
       modifiedTime,
@@ -233,9 +209,7 @@ export default async function MarketUpdateDetailPage(props: { params: Promise<{ 
     getDictionary(lang as any).catch(() => ({} as any))
   ]);
   
-  if (!article) {
-    notFound()
-  }
+  if (!article || article.is_active === false) notFound()
 
 
   const translation = article.translations?.find((t: any) => t.lang_code === lang)
@@ -271,10 +245,7 @@ export default async function MarketUpdateDetailPage(props: { params: Promise<{ 
       })
     : null
 
-  const rawPublished = article.created_at || (article as any).posting_date
-  const rawModified = (article as any).updated_at || rawPublished
-  const publishedIso = rawPublished ? new Date(rawPublished).toISOString() : new Date().toISOString()
-  const modifiedIso = rawModified ? new Date(rawModified).toISOString() : publishedIso
+  const { published: publishedIso, modified: modifiedIso } = getArticleDates(article)
   
   const plainText = rawContent?.replace(/<[^>]+>/g, '') || ''
   const wordCount = plainText.trim().split(/\s+/).length
@@ -373,7 +344,7 @@ export default async function MarketUpdateDetailPage(props: { params: Promise<{ 
 
                 <div 
                   className="editorial-body text-justify text-foreground flex-1 w-full max-w-full overflow-hidden"
-                  dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(formattedContent) }}
+                  dangerouslySetInnerHTML={{ __html: sanitizePageContent(formattedContent, title) }}
                 />
 
                 <style dangerouslySetInnerHTML={{ __html: `

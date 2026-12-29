@@ -27,11 +27,11 @@ export async function generateMetadata(
     fr: 'Produits',
   }
 
-  const descriptions: Record<string, string> = {
-    en: `Explore all products and categories available on AgriGuru Online.`,
-    ar: `استكشف جميع المنتجات والفئات المتاحة على AgriGuru Online.`,
-    zh: `探索 AgriGuru Online 提供的所有产品和类别。`,
-    fr: `Explorez tous les produits et catégories disponibles sur AgriGuru Online.`,
+  const descriptions = {
+    en: 'Browse the AgriGuru Online product catalog by crop and category. Find agricultural commodities by origin and explore the products available for trade.',
+    ar: 'تصفّح دليل المنتجات على AgriGuru Online حسب المحصول والفئة. تعرّف على بلدان المنشأ واستكشف السلع الزراعية المتاحة للتجارة الدولية.',
+    zh: '按作物和类别浏览 AgriGuru Online 的农产品目录，了解不同产地的大宗农产品，查找可交易的品种及其详细资料。',
+    fr: 'Parcourez le catalogue AgriGuru Online par culture et par catégorie. Consultez les origines et découvrez les produits agricoles disponibles au négoce.',
   }
 
   const title = titles[lang] || titles.en
@@ -91,7 +91,8 @@ export default async function ProductsPage(props: { params: Promise<{ lang: stri
     <div className="bg-background text-foreground">
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
-          <Suspense fallback={<ProductsSkeleton dict={common} navigationDict={navigation} lang={lang} />}>
+          <PageHeader title={navigation.products || "Products"} backText={common.back || "Back"} backHref={`/${lang}`} />
+          <Suspense fallback={<ProductsSkeleton />}>
             <ProductsContent lang={lang} />
           </Suspense>
         </div>
@@ -100,11 +101,9 @@ export default async function ProductsPage(props: { params: Promise<{ lang: stri
   )
 }
 
-function ProductsSkeleton({ dict, navigationDict, lang = 'en' }: { dict?: any, navigationDict?: any, lang?: string }) {
-  const title = navigationDict?.products || 'Products';
+function ProductsSkeleton() {
   return (
     <>
-      <PageHeader title={title} backText={dict?.back || "Back"} backHref={`/${lang}`} />
       <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
         {[...Array(8)].map((_, i) => (
           <div key={i} className="flex flex-col rounded-2xl bg-card border border-border overflow-hidden shadow-xs">
@@ -154,7 +153,6 @@ async function ProductsContent({ lang }: { lang: string }) {
 
   return (
     <>
-      <PageHeader title={title} backText={common.back} backHref={`/${lang}`} />
 
       {activeCategories.length > 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">

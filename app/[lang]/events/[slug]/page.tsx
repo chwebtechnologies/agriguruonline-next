@@ -1,8 +1,10 @@
+import { getEditorialAlternates, getEditorialDescription, getEditorialLanguages, getEditorialVariant, hasEditorialTranslation } from '@/lib/editorial-metadata'
+import { formatSeoTitle } from '@/lib/seo-text'
 import type { Metadata } from 'next'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/FastLink'
-import DOMPurify from 'isomorphic-dompurify'
+import { sanitizePageContent } from '@/lib/content-html'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
 import { getAssetsUrl } from '@/lib/api-utils'
@@ -15,7 +17,8 @@ import { cmsService } from '@/lib/api/cms.service'
 
 export const revalidate = 60;
 
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getArticleDates } from '@/lib/news-article'
 import { withTimeout } from '@/lib/api-utils'
 
 export async function generateMetadata(
@@ -25,43 +28,22 @@ export async function generateMetadata(
   const lang = getSafeLanguage(params.lang)
   const slug = params.slug
 
-  const event = await cmsService.getEventDetail(slug, lang)
-  const alternates = getAlternates(`events/${slug}`, lang)
-
-  if (!event) {
-    const notFoundTitles: Record<string, string> = {
-      en: 'Event Not Found',
-      ar: 'الفعالية غير موجودة',
-      zh: '未找到展会活动',
-      fr: 'Événement Non Trouvé',
-    }
-    const notFoundDescs: Record<string, string> = {
-      en: 'The requested event could not be found on AgriGuru Online.',
-      ar: 'تعذر العثور على الفعالية المطلوبة على AgriGuru Online.',
-      zh: '在 AgriGuru Online 上未找到所请求的展会活动。',
-      fr: 'L’événement demandé est introuvable sur AgriGuru Online.',
-    }
-    return {
-      title: notFoundTitles[lang] || notFoundTitles.en,
-      description: notFoundDescs[lang] || notFoundDescs.en,
-      robots: {
-        index: false,
-        follow: false,
-        googleBot: {
-          index: false,
-          follow: false,
-        },
-      },
-      alternates,
-    }
+  const [event, english] = await Promise.all([
+    cmsService.getEventDetail(slug, lang),
+    lang === 'en' ? null : cmsService.getEventDetail(slug, 'en').catch(() => null),
+  ])
+  if (!event || event.is_active === false) notFound()
+  const sameEnglishArticle = english && english.is_active !== false && english.id === event.id
+  const languages = getEditorialLanguages(sameEnglishArticle ? english : event)
+  if (lang !== 'en' && (!sameEnglishArticle || hasEditorialTranslation(event, english, lang)) && !languages.includes(lang)) {
+    languages.push(lang)
   }
-
-  const translation = event.translations?.find(t => t.lang_code === lang)
-  const title = translation?.title || event.title || 'AgriGuru Online Event'
-
-  const rawDescription = translation?.description || event.description || ''
-  const cleanDescription = event.meta_description
-    || rawDescription.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 160)
+  const language = languages.includes(lang) ? lang : 'en'
+  const alternates = getEditorialAlternates(`events/${encodeURIComponent(slug)}`, lang, languages)
+  const translation = getEditorialVariant(language === 'en' && sameEnglishArticle ? english : event, language)
+  const title = translation.title || slug.replace(/-/g, ' ')
+  const rawDescription = translation.description
+  const cleanDescription = getEditorialDescription('events', language, title, rawDescription, language === 'en' ? (sameEnglishArticle ? english : event).meta_description : undefined, translation.location || event.location)
 
   const assetsUrl = getAssetsUrl()
   const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`
@@ -73,7 +55,7 @@ export async function generateMetadata(
     : (sourceImage ? `${imageBaseUrl}${imagePath}` : `${getSiteUrl()}/social-preview/events.png`)
 
   return {
-    title: { absolute: title },
+    title: { absolute: formatSeoTitle(title, language, false) },
     description: cleanDescription,
     keywords: event.meta_keywords
       ? event.meta_keywords.split(',').map(k => k.trim())
@@ -101,7 +83,7 @@ export async function generateMetadata(
           alt: title,
         },
       ],
-      locale: lang,
+      locale: language,
       type: 'article',
       publishedTime: event.posting_date || event.created_at,
       modifiedTime: event.created_at || event.posting_date,
@@ -282,9 +264,7 @@ async function EventDetailContent({ lang, slug }: { lang: string, slug: string }
     getDictionary(lang as any).catch(() => ({} as any))
   ])
 
-  if (!event) {
-    notFound()
-  }
+  if (!event || event.is_active === false) notFound()
 
   const translation = event.translations?.find(t => t.lang_code === lang)
   const title = translation?.title || event.title
@@ -443,7 +423,7 @@ async function EventDetailContent({ lang, slug }: { lang: string, slug: string }
                 {formattedContent ? (
                   <div 
                     className="editorial-body prose prose-sm sm:prose-base dark:prose-invert max-w-none prose-img:rounded-xl prose-img:shadow-sm prose-a:text-brand-blue hover:prose-a:text-blue-500 prose-headings:text-foreground prose-p:text-foreground/80 prose-p:text-justify leading-relaxed tracking-wide"
-                    dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(formattedContent) }}
+                    dangerouslySetInnerHTML={{ __html: sanitizePageContent(formattedContent, title) }}
                   />
                 ) : (
                   <p className="text-foreground/80 text-sm leading-relaxed flex-1 text-justify">
@@ -549,7 +529,7 @@ async function EventDetailContent({ lang, slug }: { lang: string, slug: string }
                   "image": [imageUrl],
                   "startDate": event.start_date,
                   "endDate": event.end_date,
-                  "dateModified": event.updated_at ? new Date(event.updated_at).toISOString() : (event.start_date ? new Date(event.start_date).toISOString() : new Date().toISOString()),
+                  "dateModified": getArticleDates(event).modified,
                   "eventStatus": `https://schema.org/EventScheduled`,
                   "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
                   "location": {

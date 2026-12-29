@@ -269,22 +269,32 @@ export const tradingService = {
   /**
    * Fetch single product detail.
    */
-  getProduct: cache(async (slugOrId: string, lang: string = 'en', cacheMode?: 'no-store' | number): Promise<ProductDetail | null> => {
+  getProduct: cache(async (
+    slugOrId: string,
+    lang: string = 'en',
+    cacheMode?: 'no-store' | number,
+    throwOnFailure = false,
+  ): Promise<ProductDetail | null> => {
     const tradingApiUrl = getTradingApiUrl();
     const url = `${tradingApiUrl}/product/${encodeURIComponent(slugOrId)}`;
 
     try {
-      const json = await customFetchJSON<any>(url, {
+      const response = await customFetch(url, {
         params: { lang_code: lang, source: 'web' },
         ...(cacheMode === 'no-store'
           ? { cache: 'no-store' }
           : { revalidate: typeof cacheMode === 'number' ? cacheMode : 3600 }),
+        ...(throwOnFailure ? { signal: AbortSignal.timeout(5000), retryTransientErrors: false } : {}),
       });
-      if (json?.success && json.data) {
-        return json.data;
-      }
-      return null;
+      if (response.status === 404 || response.status === 410) return null;
+      if (!response.ok) throw new Error(`Product request failed (HTTP ${response.status})`);
+
+      const result: { success?: boolean | number; data?: ProductDetail } = await response.json();
+      if (result.success && result.data) return result.data;
+      if (result.success === false || result.success === 0) return null;
+      throw new Error('Invalid product detail response');
     } catch (error) {
+      if (throwOnFailure) throw error;
       console.error('[tradingService.getProduct] error:', error);
       return null;
     }

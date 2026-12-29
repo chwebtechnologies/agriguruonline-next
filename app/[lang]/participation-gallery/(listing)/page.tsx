@@ -3,6 +3,7 @@ import ParticipationGalleryCard from '@/components/participation-gallery/Partici
 import ParticipationGalleryGridSkeleton from '@/components/participation-gallery/ParticipationGalleryGridSkeleton'
 import { Pagination } from '@/components/ui/Pagination'
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import type { ParticipationCategoriesResponse } from '@/types/participationGallery'
 import { cache, Suspense } from 'react'
@@ -17,17 +18,17 @@ export async function generateStaticParams() {
 
 export const revalidate = 60;
 
-import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
+import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(
-  props: { params: Promise<{ lang: string }> }
+  props: { params: Promise<{ lang: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }
 ): Promise<Metadata> {
   const params = await props.params;
   const lang = getSafeLanguage(params?.lang);
 
   return getStandardMetadata({
     pageKey: 'participation_gallery',
-    pathname: 'participation-gallery',
+    pathname: getListingCanonicalPath('participation-gallery', await props.searchParams ?? {}),
     lang,
   });
 }
@@ -45,7 +46,10 @@ async function ParticipationGalleryGrid({
     2500,
     null
   )
-  const categories = data?.data?.categories || []
+  const pageCategories = data?.data?.categories
+  if (page > 1 && Array.isArray(pageCategories) && pageCategories.length === 0) notFound()
+
+  const categories = pageCategories || []
   const totalCategories = data?.data?.total_categories || 0
   const totalPages = Math.ceil(totalCategories / PAGE_LIMIT)
 
@@ -97,7 +101,7 @@ export default async function ParticipationGalleryPage(props: {
   const params = await props.params
   const searchParams = props.searchParams ? await props.searchParams : {}
   const lang = params.lang || 'en'
-  const page = parseInt(searchParams?.page || '1', 10) || 1
+  const page = getListingPageNumber(searchParams.page)
   const siteUrl = getSiteUrl()
   const dict = await getDictionary(lang as any)
   const pageTitle = dict.header?.participation_gallery || 'Participation Gallery'

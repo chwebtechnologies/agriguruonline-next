@@ -1,5 +1,8 @@
+import { getEditorialAlternates, getEditorialDescription, getEditorialLanguages, getEditorialVariant } from '@/lib/editorial-metadata'
+import { formatSeoTitle } from '@/lib/seo-text'
 import { getGalleryVideo } from '@/lib/video-gallery'
 import type { Metadata } from 'next'
+import type { MediaVideoItem } from '@/types/videoGallery'
 import { notFound } from 'next/navigation'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
@@ -7,7 +10,7 @@ import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import { cmsService } from '@/lib/api/cms.service'
 import { Suspense } from 'react'
 import { getDictionary } from '../../dictionaries'
-import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 import YouTubeEmbedPlayer from '@/components/ui/YouTubeEmbedPlayer'
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard'
 import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient'
@@ -22,11 +25,15 @@ export async function generateMetadata(
   const lang = getSafeLanguage(params.lang)
   const slug = params.slug
 
-  const video = await withTimeout(cmsService.getMediaVideoDetail(slug).catch(() => null), 2500, null)
-  const title = video?.title || 'Agri Video'
-  const fullTitle = `${title} | AgriGuru Online`
-  const description = video?.description || `Watch expert agricultural video insights and market updates on AgriGuru Online.`
-  const alternates = getAlternates(`video-gallery/${slug}`, lang)
+  const video = await cmsService.getMediaVideoDetail(slug)
+  if (!video) notFound()
+  const languages = getEditorialLanguages(video)
+  const language = languages.includes(lang) ? lang : 'en'
+  const variant = getEditorialVariant(video, language)
+  const title = variant.title || slug.replace(/-/g, ' ')
+  const fullTitle = formatSeoTitle(title, language)
+  const description = getEditorialDescription('video-gallery', language, title, variant.description)
+  const alternates = getEditorialAlternates(`video-gallery/${encodeURIComponent(video.slug || slug)}`, lang, languages)
   const siteUrl = getSiteUrl()
   const { thumbnail: imageUrl, youtubeId } = getGalleryVideo(
     video || {},
@@ -35,7 +42,7 @@ export async function generateMetadata(
   )
 
   return {
-    title,
+    title: { absolute: fullTitle },
     description,
     openGraph: {
       title: fullTitle,
@@ -50,7 +57,7 @@ export async function generateMetadata(
           alt: title,
         },
       ],
-      locale: lang,
+      locale: language,
       type: 'video.other',
     },
     twitter: {
@@ -65,23 +72,19 @@ export async function generateMetadata(
   }
 }
 
-async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }) {
+async function VideoDetailContent({ video, slug, lang }: { video: MediaVideoItem; slug: string; lang: string }) {
   const moreVideos = withTimeout(cmsService.getMediaVideos({ lang, page: 1, limit: 5 }).catch(() => null), 2500, null)
-  const [video, dict] = await Promise.all([
-    withTimeout(cmsService.getMediaVideoDetail(slug).catch(() => null), 3000, null),
-    getDictionary(lang).catch(() => ({} as any))
-  ]);
+  const dict = await getDictionary(lang)
 
   const siteUrl = getSiteUrl();
   const assetsUrl = getAssetsUrl();
   const defaultBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`;
 
-  if (!video) notFound();
-
   const { videoUrl: rawVideoUrl, youtubeId, isShort, thumbnail: thumbUrl } = getGalleryVideo(
     video, defaultBaseUrl, `${siteUrl}/logo.png`,
   );
   const embedUrl = youtubeId ? `https://www.youtube.com/embed/${youtubeId}` : undefined;
+  const title = getEditorialVariant(video, getSafeLanguage(lang)).title || slug.replace(/-/g, ' ')
   const shareUrl = `/${lang}/video-gallery/${video.slug}`;
   const uploadIso = video.created_at
     ? (!isNaN(new Date(video.created_at).getTime()) ? new Date(video.created_at).toISOString() : new Date().toISOString())
@@ -90,9 +93,10 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
   return (
     <>
       <PageHeader 
-        title={video.title} 
+        title={title}
         backText={dict?.header?.video_gallery || "Video Gallery"} 
         backHref={`/${lang}/video-gallery`}
+        headingTag="div"
         reserveBackSpace
       />
 
@@ -100,7 +104,7 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
         {/* Video Player Display */}
         <div className={`w-full overflow-hidden rounded-2xl bg-black border border-border shadow-lg ${isShort ? 'max-w-sm aspect-[9/16]' : 'max-w-4xl aspect-video'}`}>
           {youtubeId ? (
-            <YouTubeEmbedPlayer videoId={youtubeId} title={video.title} mutedAutoplay />
+            <YouTubeEmbedPlayer videoId={youtubeId} title={title} mutedAutoplay />
           ) : (
             <video
               className="w-full h-full object-contain"
@@ -118,10 +122,10 @@ async function VideoDetailContent({ slug, lang }: { slug: string; lang: string }
         <div className="w-full max-w-4xl mt-5 bg-card border border-border rounded-2xl p-4 sm:p-6 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
             <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
-              {video.title}
+              {title}
             </h1>
             <div className="shrink-0">
-              <ShareButton title={video.title} url={shareUrl} />
+              <ShareButton title={title} url={shareUrl} />
             </div>
           </div>
 
@@ -256,13 +260,15 @@ export default async function VideoDetailPage(props: {
   const params = await props.params;
   const lang = params.lang || 'en';
   const slug = params.slug;
+  const video = await cmsService.getMediaVideoDetail(slug);
+  if (!video) notFound();
 
   return (
     <div className="bg-background text-foreground">
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
           <Suspense fallback={<VideoDetailSkeleton />}>
-            <VideoDetailContent slug={slug} lang={lang} />
+            <VideoDetailContent video={video} slug={slug} lang={lang} />
           </Suspense>
         </div>
       </div>

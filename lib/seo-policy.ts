@@ -3,6 +3,8 @@ const productionHostname = `www.${PRODUCTION_APEX_HOSTNAME}`
 const productionSiteUrl = `https://${productionHostname}`
 
 export const SUPPORTED_LANGUAGES = ['en', 'ar', 'zh', 'fr'] as const
+export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number]
+
 export const NO_INDEX_HEADER = 'noindex, nofollow, noarchive, nosnippet'
 
 export const PRIVATE_SEO_ROUTES = [
@@ -20,6 +22,32 @@ export const PRIVATE_SEO_ROUTES = [
   'register',
   'smart-docs',
 ] as const
+
+export const CMS_PAGE_SLUGS = [
+  'our-team', 'founder-profile', 'privacy-policy', 'refund-cancellation-policy',
+  'disclaimer', 'terms-conditions', 'user-manual', 'user-guide',
+] as const
+
+export const LEGACY_PUBLIC_SLUGS = {
+  about: 'about-us',
+  contact: 'contact-us',
+  'membership-plan': 'membership',
+  'membership-plans': 'membership',
+  pricing: 'membership',
+  'pricing-plan': 'membership',
+  'photo-gallery': 'participation-gallery',
+  'download-app': 'download-application',
+  'agriguru-user-guide': 'user-guide',
+  'refund-cancellation': 'refund-cancellation-policy',
+  privacy: 'privacy-policy',
+  terms: 'terms-conditions',
+} as const
+
+export function getCanonicalPublicSlug(slug: string): string {
+  return Object.hasOwn(LEGACY_PUBLIC_SLUGS, slug)
+    ? LEGACY_PUBLIC_SLUGS[slug as keyof typeof LEGACY_PUBLIC_SLUGS]
+    : slug
+}
 
 export function getSiteUrl(): string {
   const configuredUrl = (process.env.NEXT_PUBLIC_SITE_URL?.trim() || productionSiteUrl).replace(/\/+$/, '')

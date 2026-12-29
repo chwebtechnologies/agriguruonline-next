@@ -4,6 +4,7 @@ import MarketReportCard from '@/components/marketReports/MarketReportCard'
 import { Pagination } from '@/components/ui/Pagination'
 import ListingFilters from '@/components/shared/ListingFilters'
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import { getMarketReportCard, getMarketReportCatalog, parseMarketReports } from '@/lib/market-reports'
 import { Suspense } from 'react'
 import { getCategories } from '@/lib/category'
@@ -13,17 +14,17 @@ export async function generateStaticParams() {
   return [{ lang: 'en' }, { lang: 'ar' }, { lang: 'zh' }, { lang: 'fr' }]
 }
 
-import { getStandardMetadata, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd } from '@/lib/seo';
+import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(
-  props: { params: Promise<{ lang: string }> }
+  props: { params: Promise<{ lang: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }
 ): Promise<Metadata> {
   const params = await props.params;
   const lang = getSafeLanguage(params?.lang);
 
   return getStandardMetadata({
     pageKey: 'market_reports',
-    pathname: 'market-reports',
+    pathname: getListingCanonicalPath('market-reports', await props.searchParams ?? {}),
     lang,
   });
 }
@@ -78,6 +79,7 @@ async function MarketReportsGrid({ lang, page, limit, search, categoryId, readLa
     withTimeout(getMarketReportCatalog(lang), 2500, null),
   ])
   const result = parseMarketReports(response)
+  if (page > 1 && !search && !categoryId && result?.reports.length === 0) notFound()
   if (!result || !catalog) return <ServerTimeoutRetry lang={lang} className="my-4" />
 
   const reports = result.reports.flatMap((report) => {
@@ -170,8 +172,7 @@ export default async function MarketReportsPage(props: {
 
   const searchParams = await props.searchParams;
   
-  const page = typeof searchParams.page === 'string' ? parseInt(searchParams.page, 10) : 1
-  const currentPage = !isNaN(page) && page > 0 ? page : 1
+  const currentPage = getListingPageNumber(searchParams.page)
   const limit = 20
   const searchQuery = typeof searchParams.search === 'string' ? searchParams.search : undefined
   const categoryQuery = typeof searchParams.category === 'string' ? searchParams.category : undefined

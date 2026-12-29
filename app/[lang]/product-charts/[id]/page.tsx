@@ -1,7 +1,6 @@
 import React, { cache } from 'react';
 import { getDictionary } from '@/app/[lang]/dictionaries';
 import type { Metadata } from 'next';
-import { PageHeader } from '@/components/ui/PageHeader';
 import DedicatedChartClient from './DedicatedChartClient';
 import { cookies } from 'next/headers';
 import { getSafeLang, getAssetsUrl, withTimeout } from '@/lib/api-utils';
@@ -11,6 +10,7 @@ import { getValidAuthToken } from '@/lib/auth-token';
 import { decryptData } from '@/lib/crypto-utils';
 import { formatHistoryItem } from '@/components/product-charts/MobileCommodityChart';
 
+import { formatSeoTitle } from '@/lib/seo-text';
 import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(
@@ -45,7 +45,7 @@ export async function generateMetadata(
   };
 
   const title = titles[lang] || titles.en;
-  const fullTitle = `${title} | AgriGuru Online`;
+  const fullTitle = formatSeoTitle(title, lang);
   const description = descriptions[lang] || descriptions.en;
 
   const siteUrl = getSiteUrl();
@@ -60,7 +60,7 @@ export async function generateMetadata(
   const alternates = getAlternates(`product-charts/${params.id}`, lang);
 
   return {
-    title,
+    title: { absolute: fullTitle },
     description,
     keywords: [
       `${productName} Price Chart`,
@@ -229,7 +229,7 @@ export default async function DedicatedChartPage(props: { params: Promise<{ lang
   }
   
   const siteUrl = getSiteUrl();
-  const productName = itemData?.name || 'Commodity Price Chart';
+  const productName = itemData?.product || dict.common?.commodity_details || 'Commodity Price Chart';
   const schema = {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',

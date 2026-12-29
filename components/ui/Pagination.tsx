@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
-import Link from '@/components/ui/FastLink';
+import Link, { notifyNavigationStart } from '@/components/ui/FastLink';
 
 interface PaginationProps {
   currentPage: number;
@@ -31,10 +31,12 @@ export function Pagination({ currentPage, totalPages, baseUrl }: PaginationProps
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (isPending || pageNumber === currentPage) return;
+    const href = pageHref(pageNumber);
+    if (!notifyNavigationStart(href)) return;
     // Scroll instantly to top so user is not stuck at the bottom during page switch
     window.scrollTo({ top: 0, behavior: 'instant' });
     startTransition(() => {
-      router.push(pageHref(pageNumber), { scroll: false });
+      router.push(href, { scroll: false });
     });
   };
 

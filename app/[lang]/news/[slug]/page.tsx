@@ -1,10 +1,12 @@
+import { getEditorialDescription } from '@/lib/editorial-metadata'
+import { formatSeoTitle } from '@/lib/seo-text'
 import type { Metadata } from 'next'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { cache, Suspense } from 'react'
 import RelatedContentSkeleton from '@/components/ui/RelatedContentSkeleton'
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/FastLink'
-import DOMPurify from 'isomorphic-dompurify'
+import { sanitizePageContent } from '@/lib/content-html'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ShareButton } from '@/components/ui/ShareButton'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
@@ -80,17 +82,15 @@ export async function generateMetadata(
   const slug = params.slug
   
   const { article, language, canonical } = await getArticlePage(slug, lang)
-  const { title, description: rawDescription } = getNewsContent(article, lang)
+  const { title, description: rawDescription } = getNewsContent(article, language)
 
-  const cleanDescription = article.meta_description 
-    || rawDescription.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 160)
-  
+  const cleanDescription = getEditorialDescription('news', language, title, rawDescription, language === 'en' ? article.meta_description : undefined)
   const imageUrl = getArticleImage(article) ?? `${getSiteUrl()}/social-preview/news.png`
   const { published: publishedTime, modified: modifiedTime } = getArticleDates(article)
   const author = articleAuthor(article, language)
 
   return {
-    title: { absolute: title },
+    title: { absolute: formatSeoTitle(title, language, false) },
     description: cleanDescription,
     keywords: article.meta_keywords ? article.meta_keywords.split(',').map(k => k.trim()) : [title, 'AgriGuru', 'Agriculture News', 'Commodities'],
     authors: author ? [{ name: author.name, url: author.url }] : [],
@@ -483,7 +483,7 @@ async function NewsDetailContent({ lang, slug, page }: {
 
                 <div 
                   className="editorial-body prose prose-sm sm:prose-base dark:prose-invert max-w-none prose-img:rounded-xl prose-img:shadow-sm prose-a:text-brand-blue hover:prose-a:text-blue-500 prose-headings:text-foreground prose-p:text-foreground/80 prose-p:text-justify leading-relaxed tracking-wide"
-                  dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(formattedContent) }}
+                  dangerouslySetInnerHTML={{ __html: sanitizePageContent(formattedContent, title) }}
                 />
 
                 {(sourceName || sourceUrl) && (

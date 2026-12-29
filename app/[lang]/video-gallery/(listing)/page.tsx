@@ -3,12 +3,13 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard'
 import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient'
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
 import { cmsService } from '@/lib/api/cms.service'
-import { getDictionary } from '../dictionaries'
+import { getDictionary } from '@/app/[lang]/dictionaries'
 import { Pagination } from '@/components/ui/Pagination'
 import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry'
-import { getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
+import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 import { withTimeout, getAssetsUrl } from '@/lib/api-utils'
 
 export async function generateStaticParams() {
@@ -18,14 +19,14 @@ export async function generateStaticParams() {
 export const revalidate = 60;
 
 export async function generateMetadata(
-  props: { params: Promise<{ lang: string }> }
+  props: { params: Promise<{ lang: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }
 ): Promise<Metadata> {
   const params = await props.params;
   const lang = getSafeLanguage(params?.lang);
 
   return getStandardMetadata({
     pageKey: 'video_gallery',
-    pathname: 'video-gallery',
+    pathname: getListingCanonicalPath('video-gallery', await props.searchParams ?? {}),
     lang,
   });
 }
@@ -50,7 +51,10 @@ async function VideoGalleryGrid({ lang, currentPage, dict }: { lang: string; cur
     );
   }
 
-  const videos = data?.data?.media_videos || [];
+  const pageVideos = data.data?.media_videos;
+  if (validPage > 1 && Array.isArray(pageVideos) && pageVideos.length === 0) notFound();
+
+  const videos = pageVideos || [];
   const total = data?.data?.total || 0;
   const totalPages = Math.ceil(total / ITEMS_PER_PAGE);
 
@@ -140,8 +144,7 @@ export default async function VideoGalleryPage(props: {
   const params = await props.params
   const searchParams = props.searchParams ? await props.searchParams : {}
   const lang = params.lang || 'en'
-  const pageStr = searchParams.page as string | undefined;
-  const currentPage = pageStr ? parseInt(pageStr, 10) : 1;
+  const currentPage = getListingPageNumber(searchParams.page);
   const dict = await getDictionary(lang)
   
   return (

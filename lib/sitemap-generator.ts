@@ -1,6 +1,7 @@
+import { getEditorialLanguages, getEditorialVariant } from '@/lib/editorial-metadata'
 import { getMarketReportAlternatePaths, getMarketReportCatalogs, getMarketReportPath, getReportDate } from '@/lib/market-reports'
 import { getSiteUrl, SUPPORTED_LANGUAGES, SupportedLanguage } from '@/lib/seo'
-import { PRIVATE_SEO_ROUTES } from '@/lib/seo-policy'
+import { CMS_PAGE_SLUGS, LEGACY_PUBLIC_SLUGS, PRIVATE_SEO_ROUTES } from '@/lib/seo-policy'
 import { cmsService } from '@/lib/api/cms.service'
 import { tradingService } from '@/lib/api/trading.service'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
@@ -163,10 +164,7 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
   const entries: SitemapUrlEntry[] = []
 
   // CMS pages can be unpublished independently of the application.
-  const cmsPaths = new Set([
-    '/our-team', '/founder-profile', '/privacy-policy', '/refund-cancellation-policy',
-    '/disclaimer', '/terms-conditions', '/user-manual', '/user-guide',
-  ])
+  const cmsPaths = new Set(CMS_PAGE_SLUGS.map((slug) => `/${slug}`))
   const cmsEntries = new Map<string, SitemapUrlEntry>()
 
   // 1. Static Routes
@@ -186,8 +184,7 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
       ...STATIC_ROUTES_CONFIG.map(({ path }) => path.slice(1)),
       ...PRIVATE_SEO_ROUTES,
       'news', 'events',
-      'about', 'contact', 'membership-plan', 'membership-plans', 'pricing', 'pricing-plan',
-      'photo-gallery', 'download-app', 'agriguru-user-guide', 'refund-cancellation', 'privacy', 'terms',
+      ...Object.keys(LEGACY_PUBLIC_SLUGS),
     ])
 
     for (const items of Object.values(data.footerData)) {
@@ -248,7 +245,7 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
     const slug = prod.slug || prod.id
     if (!slug) continue
     entries.push({
-      path: `/product/${slug}`,
+      path: `/product/${encodeURIComponent(slug)}`,
       lastModified: toIsoSafe(prod.updated_at as string),
       changeFrequency: 'weekly',
       priority: 0.85,
@@ -267,9 +264,12 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
 
   // 6. Market Updates
   for (const item of data.marketUpdates) {
-    if (!item.slug) continue
+    if (item.is_active === false || !item.slug) continue
+    const languages = getEditorialLanguages(item)
+    if (!languages.includes(targetLang)) continue
     entries.push({
-      path: `/market-updates/${item.slug}`,
+      languages,
+      path: `/market-updates/${encodeURIComponent(item.slug)}`,
       lastModified: toIsoSafe(item.created_at),
       changeFrequency: 'daily',
       priority: 0.8,
@@ -290,8 +290,11 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
   // 7. Video Gallery Videos
   for (const video of (data.mediaVideos || [])) {
     if (!video.slug) continue
+    const languages = getEditorialLanguages(video)
+    if (!languages.includes(targetLang)) continue
     entries.push({
-      path: `/video-gallery/${video.slug}`,
+      languages,
+      path: `/video-gallery/${encodeURIComponent(video.slug)}`,
       changeFrequency: 'weekly',
       priority: 0.75,
     })
@@ -383,16 +386,14 @@ export async function generateVideoSitemapXml(): Promise<string> {
 
       seenSlugs.add(normalizedSlug)
 
-      for (const lang of SUPPORTED_LANGUAGES) {
-        const pageLoc = `${siteUrl}/${lang}/video-gallery/${normalizedSlug}`
+      for (const lang of getEditorialLanguages(video)) {
+        const pageLoc = `${siteUrl}/${lang}/video-gallery/${encodeURIComponent(normalizedSlug)}`
         if (seenUrls.has(pageLoc)) continue
         seenUrls.add(pageLoc)
 
-        const title = video.translations?.find((t: any) => t.lang_code === lang)?.title 
-          || video.title 
-          || 'AgriGuru Online Video'
-
-        const description = video.description || `Watch expert insights and market analysis: ${title} on AgriGuru Online.`
+        const variant = getEditorialVariant(video, lang)
+        const title = variant.title || normalizedSlug.replace(/-/g, ' ')
+        const description = variant.description || `Watch ${title} on AgriGuru Online.`
         const pubDate = toIsoSafe(video.created_at)
 
         xml += `

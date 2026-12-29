@@ -1,3 +1,4 @@
+import { formatSeoDescription, formatSeoTitle } from '@/lib/seo-text'
 import { notFound } from 'next/navigation'
 import { PageHeader } from '@/components/ui/PageHeader'
 import ParticipationAlbumClient from '@/components/participation-gallery/ParticipationAlbumClient'
@@ -77,14 +78,15 @@ export async function generateMetadata(
   }
 
   const title = albumTitle
-  const fullTitle = `${albumTitle} - Exhibition Memories | AgriGuru Online`
-  const description = albumDescriptions[lang] || albumDescriptions.en
+  const fullTitle = formatSeoTitle(title, lang)
+  const description = formatSeoDescription(lang, { fallback: albumDescriptions[lang] || albumDescriptions.en })
 
-  const pathWithParam = photoParam ? `participation-gallery/${slug}?photo=${encodeURIComponent(photoParam)}` : `participation-gallery/${slug}`
-  const alternates = getAlternates(pathWithParam, lang)
+  const path = `participation-gallery/${encodeURIComponent(slug)}`
+  const alternates = getAlternates(path, lang)
+  const shareUrl = targetPhoto && photoParam ? `${alternates.canonical}?photo=${encodeURIComponent(photoParam)}` : alternates.canonical
 
   return {
-    title,
+    title: { absolute: fullTitle },
     description,
     keywords: [
       photoTitle,
@@ -98,7 +100,7 @@ export async function generateMetadata(
     openGraph: {
       title: fullTitle,
       description,
-      url: alternates.canonical,
+      url: shareUrl,
       siteName: 'AgriGuru Online',
       images: [
         {

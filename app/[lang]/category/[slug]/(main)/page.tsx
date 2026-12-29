@@ -1,3 +1,4 @@
+import { formatSeoTitle } from '@/lib/seo-text'
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/FastLink'
 import Image from 'next/image'
@@ -47,6 +48,7 @@ export async function generateMetadata(
   const slug = decodeURIComponent(params?.slug || '')
 
   const data = await withTimeout(tradingService.getSubCategories(slug, lang).catch(() => null), 3500, null)
+  if (!data) notFound()
   const matchedCategory = data?.category
 
   const siteUrl = getSiteUrl()
@@ -72,12 +74,12 @@ export async function generateMetadata(
   }
 
   const title = titles[lang] || titles.en
-  const fullTitle = `${title} | AgriGuru Online`
+  const fullTitle = formatSeoTitle(title, lang)
   const description = descriptions[lang] || descriptions.en
   const imageUrl = `${siteUrl}/social-preview/marketed-products.png`
 
   return {
-    title,
+    title: { absolute: fullTitle },
     description,
     keywords: [
       `${categoryName} Trading`,
@@ -117,59 +119,34 @@ export async function generateMetadata(
 
 
 
-import { Suspense } from 'react'
 
 export default async function CategoryPage(props: { params: Promise<{ lang: string; slug: string }> }) {
   const params = await props.params;
   const lang = params.lang || 'en'
   const slug = params.slug
-  const dict = await getDictionary(lang as any).catch(() => ({}))
-  const common = (dict as any)?.common || {}
+  const [data, dict] = await Promise.all([
+    withTimeout(tradingService.getSubCategories(slug, lang).catch(() => null), 2500, null),
+    getDictionary(lang).catch(() => ({})),
+  ])
+  if (!data) notFound()
 
   return (
     <div className="bg-background text-foreground">
-      {/* Main Content */}
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
-          <Suspense fallback={<CategorySkeleton slug={slug} dict={common} lang={lang} />}>
-            <CategoryContent lang={lang} slug={slug} />
-          </Suspense>
+          <CategoryContent lang={lang} slug={slug} data={data} dict={dict} />
         </div>
       </div>
     </div>
   )
 }
 
-function CategorySkeleton({ slug, dict, lang = 'en' }: { slug: string, dict?: any, lang?: string }) {
-  // Format slug for a temporary title before data loads
-  const categoryName = slug.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-  const title = `${categoryName} (${dict?.all_country_origins || 'All Country Origins'})`;
-  return (
-    <>
-      <PageHeader title={title} backText={dict?.back || "Back"} backHref={`/${lang}`} />
-      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
-        {[...Array(8)].map((_, i) => (
-          <div key={i} className="flex flex-col rounded-2xl bg-card border border-border overflow-hidden shadow-xs">
-            <div className="relative w-full aspect-[16/10] bg-muted animate-pulse border-b border-border"></div>
-            <div className="px-3 py-2.5 sm:px-4 sm:py-3 flex flex-col gap-2">
-              <div className="h-4 sm:h-5 bg-muted animate-pulse rounded w-3/4"></div>
-              <div className="flex items-center justify-between mt-1">
-                <div className="h-3 sm:h-4 bg-muted animate-pulse rounded w-1/3"></div>
-                <div className="w-6 h-6 rounded-full bg-muted animate-pulse"></div>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </>
-  )
-}
-
-async function CategoryContent({ lang, slug }: { lang: string; slug: string }) {
-  const [data, dict] = await Promise.all([
-    withTimeout(tradingService.getSubCategories(slug, lang).catch(() => null), 2500, null),
-    getDictionary(lang).catch(() => ({}))
-  ])
+function CategoryContent({ lang, slug, data, dict }: {
+  lang: string
+  slug: string
+  data: NonNullable<Awaited<ReturnType<typeof tradingService.getSubCategories>>>
+  dict: Awaited<ReturnType<typeof getDictionary>> | Record<string, never>
+}) {
   const commonDict = (dict as Record<string, any>).common || {}
   const common = {
     coming_soon: commonDict.coming_soon || "Coming Soon!",
@@ -177,10 +154,6 @@ async function CategoryContent({ lang, slug }: { lang: string; slug: string }) {
     back: commonDict.back || "Back",
     all_country_origins: commonDict.all_country_origins || "All Country Origins",
     explore: commonDict.explore || "Explore"
-  }
-
-  if (!data) {
-    notFound()
   }
 
   const siteUrl = getSiteUrl()

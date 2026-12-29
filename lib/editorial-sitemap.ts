@@ -1,8 +1,10 @@
+import { getEditorialVariant, hasEditorialTranslation } from '@/lib/editorial-metadata'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import { cmsService } from '@/lib/api/cms.service'
 import { getSiteUrl, SUPPORTED_LANGUAGES, type SupportedLanguage } from '@/lib/seo'
 import { renderSitemapAlternates } from '@/lib/sitemap-generator'
 import { escapeXml } from '@/lib/xml'
+import { getMetadataText } from '@/lib/seo-text'
 import { getArticleDates, getNewsContent, isLocalizedNews } from '@/lib/news-article'
 import type { NewsArticle } from '@/types/news'
 import type { EventItem } from '@/types/events'
@@ -82,17 +84,30 @@ async function getEditorialEntries(section: Section, languages: readonly Support
 
   return [...itemsBySlug].flatMap(([slug, variants]) => {
     const path = `/${section}/${encodeURIComponent(slug)}`
-    const english = variants.get('en') as NewsArticle | undefined
-    const canonicalVariants = [...variants].filter(([lang, item]) =>
-      section !== 'news' || lang === 'en' || !english ||
-      item.id !== english.id || isLocalizedNews(item as NewsArticle, english, lang)
-    )
+    const english = variants.get('en')
+    const canonicalVariants = [...variants].filter(([lang, item]) => {
+      if (lang === 'en' || !english || item.id !== english.id) return true
+      if (section === 'news') return isLocalizedNews(item as NewsArticle, english as NewsArticle, lang)
+
+      const original = getEditorialVariant(english, 'en')
+      const localized = getEditorialVariant(item, lang)
+      // The English event list can omit the body. When only the body differs,
+      // preserve the possible translation unless the same text is reused by other locales.
+      if (!original.description && localized.description &&
+          original.title === localized.title && original.location === localized.location) {
+        const text = getMetadataText(localized.description)
+        return text !== '' && ![...variants].some(([locale, variant]) =>
+          locale !== 'en' && locale !== lang && variant.id === item.id &&
+          getMetadataText(getEditorialVariant(variant, locale).description) === text)
+      }
+      return hasEditorialTranslation(item, english, lang)
+    })
     return canonicalVariants.map(([lang, item]) => {
       const { published, modified } = getArticleDates(item)
       return {
         path, lang, item,
         languages: canonicalVariants
-          .filter(([, variant]) => section !== 'news' || variant.id === item.id)
+          .filter(([, variant]) => variant.id === item.id)
           .map(([language]) => language),
         lastModified: section === 'news' ? modified : isoDate(item.updated_at) ?? published,
       }

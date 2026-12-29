@@ -12,7 +12,7 @@ import type {
   ParticipationCategory,
 } from '@/types/participationGallery';
 import type { AssociatePartnersResponse } from '@/types/associatePartners';
-import type { CmsPageData, CmsContentResponse, FooterSections, FooterResponse } from '@/types/cms';
+import type { CmsPageData, FooterSections, FooterResponse } from '@/types/cms';
 import type { AuthorDetail, AuthorNewsData } from '@/types/author';
 
 export const EDITORIAL_PAGE_SIZE = 12;
@@ -74,7 +74,7 @@ export interface NewsDetail {
   translations?: import('@/types/news').NewsTranslation[];
 }
 
-async function getEditorialDetail<T>(resource: 'latestnews' | 'latestevents' | 'flyer', slug: string, lang: string): Promise<T | null> {
+async function getCmsDetail<T>(resource: string, slug: string, lang?: string): Promise<T | null> {
   const url = `${getCmsApiUrl()}/${resource}/${encodeURIComponent(slug)}`;
   const response = await customFetch(url, {
     params: { lang_code: lang, source: 'web' },
@@ -162,7 +162,7 @@ export const cmsService = {
   /**
    * Single News Detail
    */
-  getNewsDetail: cache((slug: string, lang: string) => getEditorialDetail<NewsDetail>('latestnews', slug, lang)),
+  getNewsDetail: cache((slug: string, lang: string) => getCmsDetail<NewsDetail>('latestnews', slug, lang)),
 
   /**
    * Other related news
@@ -223,7 +223,7 @@ export const cmsService = {
   /**
    * Single Event Detail
    */
-  getEventDetail: cache((slug: string, lang: string) => getEditorialDetail<EventDetail>('latestevents', slug, lang)),
+  getEventDetail: cache((slug: string, lang: string) => getCmsDetail<EventDetail>('latestevents', slug, lang)),
 
   /**
    * Other related events
@@ -289,20 +289,7 @@ export const cmsService = {
   /**
    * Single Media Video Detail
    */
-  getMediaVideoDetail: cache(async (slug: string): Promise<MediaVideoItem | null> => {
-    const cmsApiUrl = getCmsApiUrl();
-    const url = `${cmsApiUrl}/mediavideo/public/${encodeURIComponent(slug)}`;
-    try {
-      const json = await customFetchJSON<{ success: number; data?: MediaVideoItem }>(url);
-      if (json?.success === 1 && json.data) {
-        return json.data;
-      }
-      return null;
-    } catch (err) {
-      console.error(`[cmsService.getMediaVideoDetail] error for slug '${slug}':`, err);
-      return null;
-    }
-  }),
+  getMediaVideoDetail: cache((slug: string) => getCmsDetail<MediaVideoItem>('mediavideo/public', slug)),
 
   /**
    * Video Categories
@@ -392,7 +379,7 @@ export const cmsService = {
   /**
    * Single Market Update Detail
    */
-  getMarketUpdateDetail: cache((slug: string, lang: string) => getEditorialDetail<MarketUpdateItem>('flyer', slug, lang)),
+  getMarketUpdateDetail: cache((slug: string, lang: string) => getCmsDetail<MarketUpdateItem>('flyer', slug, lang)),
 
   /**
    * Other Market Updates
@@ -467,44 +454,22 @@ export const cmsService = {
   /**
    * Generic CMS Page Content by Slug (e.g. founder-profile, user-guide, etc.)
    */
-  getContentBySlug: cache(async (slug: string, lang: string = 'en'): Promise<CmsPageData | null> => {
-    const cmsApiUrl = getCmsApiUrl();
-    const url = `${cmsApiUrl}/content/${slug}`;
-    try {
-      const json = await customFetchJSON<CmsContentResponse>(url, {
-        params: { lang_code: lang, source: 'web' },
-      });
-      if (json?.success === 1 && json.data) {
-        return json.data;
-      }
-    } catch (err) {
-      console.error(`[cmsService.getContentBySlug] error for slug '${slug}':`, err);
-    }
-
-    // Fallback alias lookup if backend has different naming across environments
-    const fallbackSlugMap: Record<string, string> = {
+  getContentBySlug: cache(async (slug: string, lang: string = 'en', throwOnFailure = false): Promise<CmsPageData | null> => {
+    const fallbackSlugs: Record<string, string> = {
       'user-guide': 'agriguru-user-guide',
       'agriguru-user-guide': 'user-guide',
       'refund-cancellation': 'refund-cancellation-policy',
       'refund-cancellation-policy': 'refund-cancellation',
     };
 
-    const fallbackSlug = fallbackSlugMap[slug];
-    if (fallbackSlug) {
-      try {
-        const fallbackUrl = `${cmsApiUrl}/content/${fallbackSlug}`;
-        const fallbackJson = await customFetchJSON<CmsContentResponse>(fallbackUrl, {
-          params: { lang_code: lang, source: 'web' },
-        });
-        if (fallbackJson?.success === 1 && fallbackJson.data) {
-          return fallbackJson.data;
-        }
-      } catch (fallbackErr) {
-        // ignore fallback error
-      }
-    }
+    const loadContent = (slug: string) => {
+      const request = getCmsDetail<CmsPageData>('content', slug, lang);
+      return throwOnFailure ? request : request.catch(() => null);
+    };
 
-    return null;
+    const content = await loadContent(slug);
+    const fallbackSlug = Object.hasOwn(fallbackSlugs, slug) ? fallbackSlugs[slug] : undefined;
+    return content ?? (fallbackSlug ? loadContent(fallbackSlug) : null);
   }),
 
   /**

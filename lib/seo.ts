@@ -1,11 +1,12 @@
 import type { Metadata } from 'next'
 import { resolveImageUrl } from './image-utils'
 import { getNewsRssAlternateTypes } from './news-rss-links'
-import { getSiteUrl, SUPPORTED_LANGUAGES } from './seo-policy'
+import { getSiteUrl, SUPPORTED_LANGUAGES, type SupportedLanguage } from './seo-policy'
+import { formatSeoDescription, formatSeoTitle } from './seo-text'
 
 export { getSiteUrl, SUPPORTED_LANGUAGES } from './seo-policy'
 
-export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number]
+export type { SupportedLanguage } from './seo-policy'
 
 export const DEFAULT_LANGUAGE: SupportedLanguage = 'en'
 
@@ -338,7 +339,7 @@ export const SEO_DICTIONARY: Record<
     },
     zh: {
       title: '全球农业与大宗商品贸易快讯',
-      description: '阅读最新的全球农业新闻、国际大宗商品市场动态、各国进出口政策法规以及前沿价格预测分析。',
+      description: '阅读全球农业新闻和大宗农产品市场动态，关注主要产区的供应变化、各国进出口政策，以及影响采购和销售的价格趋势。',
       keywords: [
         '全球农业新闻',
         '大宗商品市场行情',
@@ -404,7 +405,7 @@ export const SEO_DICTIONARY: Record<
     },
     zh: {
       title: '全球农业展会、商贸博览会与高端峰会',
-      description: '探索全球最新的国际农业展览会、大宗农产品展销会、行业峰会与商业洽谈展贸盛会。',
+      description: '查找全球农业展览会、大宗农产品展销会和行业峰会，查看活动日期和地点，提前安排参展、参会及商务洽谈行程。',
       keywords: [
         '农业展会',
         '大宗商品博览会',
@@ -448,7 +449,7 @@ export const SEO_DICTIONARY: Record<
     },
     zh: {
       title: '每日农业市场快报与交易简报',
-      description: '及时获取每日大宗农产品市场简讯、收成报告、实时价格波动和一手商业动态分析。',
+      description: '及时获取每日大宗农产品市场简讯，跟踪主要作物的收成与供应变化、国际价格波动和贸易动态，了解影响买卖双方的市场消息。',
       keywords: [
         '农业市场快报',
         '农产品每日简报',
@@ -492,7 +493,7 @@ export const SEO_DICTIONARY: Record<
     },
     zh: {
       title: '农产品行业深度研究报告与商贸情报',
-      description: '查阅权威独家的农产品大宗市场报告、作物产销深度剖析、供需平衡预测及全球商业情报。',
+      description: '查阅农产品大宗市场研究报告，了解主要作物的生产与销售状况、供需变化、价格趋势和全球贸易动态，并查看完整报告的获取方式。',
       keywords: [
         '农业市场报告',
         '大宗商品研究研报',
@@ -535,7 +536,7 @@ export const SEO_DICTIONARY: Record<
     },
     zh: {
       title: '农业大宗视频中心与专家行情视界',
-      description: '观看农产品大宗商品深度视频分析、前沿行情播报、行业操作指南以及全球专家解读。',
+      description: '观看农产品市场分析视频和行情简报，了解价格走势、采购与出口动态，并通过操作指南学习使用 AgriGuru Online 的贸易工具。',
       keywords: [
         '农产品行情视频',
         '农业市场专家解析',
@@ -617,7 +618,7 @@ export const SEO_DICTIONARY: Record<
     },
     ar: {
       title: 'معرض المشاركات والفعاليات الدولية',
-      description: 'استكشف مشاركات AgriGuru Online في أبرز المؤتمرات والمعارض الزراعية الدولية وقمم التجارة العالمية.',
+      description: 'استكشف صور مشاركة AgriGuru Online في المؤتمرات والمعارض الزراعية الدولية، وتصفّح ألبومات اللقاءات والفعاليات التجارية حول العالم.',
       keywords: [
         'معرض مشاركات AgriGuru',
         'معارض التجارة الزراعية الدولية',
@@ -670,7 +671,7 @@ export const SEO_DICTIONARY: Record<
     },
     zh: {
       title: '农产品大宗价格走势图表与历史行情走势',
-      description: '实时追踪全球农产品即时及历史价格图表、全球主要港口FOB离岸价格走势及周期趋势。',
+      description: '通过图表追踪全球主要农产品的即时与历史价格，查看不同产地及港口的 FOB 离岸价走势，并比较各时间段的市场变化。',
       keywords: [
         '农产品价格图表',
         '大宗商品价格走势',
@@ -757,7 +758,7 @@ export const SEO_DICTIONARY: Record<
     },
     zh: {
       title: '在售农产品大宗商品展厅与商机目录',
-      description: '浏览当季热销的进出口大宗农产品、产地详情、技术规格指标及离岸FOB指导价，快速对接全球商机。',
+      description: '浏览在售的进出口大宗农产品，查看产地、技术规格及 FOB 离岸参考价格，按产品查找供应信息并发起采购或销售询盘。',
       keywords: [
         '热销农产品',
         '大宗农产品目录',
@@ -780,15 +781,15 @@ export const SEO_DICTIONARY: Record<
   latest_offers: {
     en: {
       title: 'Latest Offers for Buyers',
-      description: 'Explore the latest selling offers from global verified agricultural suppliers and exporters on AgriGuru Online.',
+      description: 'Browse recent offers from verified agricultural suppliers and exporters. Check the commodities available and find offers that match your buying needs.',
     },
     ar: {
       title: 'أحدث عروض البيع للمشترين',
-      description: 'استكشف أحدث عروض البيع المباشرة المقدمة من كبار الموردين والمصدرين الزراعيين المعتمدين دولياً على AgriGuru Online.',
+      description: 'استكشف أحدث عروض البيع من الموردين والمصدرين الزراعيين المعتمدين على AgriGuru Online، وابحث عن السلع المتاحة التي تناسب احتياجات الشراء.',
     },
     zh: {
       title: '买家最新供应报价信息',
-      description: '查看全球认证优质农产品供应商及出口商发布的最新现货与期货供应报价，尊享一手实惠货源。',
+      description: '查看经验证的农产品供应商和出口商发布的最新销售报价，了解在售品种和供应条件，查找符合采购需求的国际货源。',
     },
     fr: {
       title: 'Dernières Offres de Vente pour Acheteurs',
@@ -802,11 +803,11 @@ export const SEO_DICTIONARY: Record<
     },
     ar: {
       title: 'أحدث طلبات الشراء للبائعين والمصدرين',
-      description: 'استكشف أحدث طلبات الشراء المؤكدة وعروض الشراء الواردة من المستوردين والمشترين الدوليين على AgriGuru Online.',
+      description: 'اطّلع على أحدث طلبات شراء السلع الزراعية من المستوردين والمشترين الدوليين على AgriGuru Online، وابحث عن الطلبات التي تتوافق مع منتجاتك.',
     },
     zh: {
       title: '卖家最新采购询盘需求',
-      description: '浏览来自全球国际买家的最新农产品真实采购订单与寻源询盘，直接对接高质量海外大买家。',
+      description: '浏览全球进口商和采购商发布的最新农产品采购询盘，查看所需品种和采购条件，查找与自身供应能力相符的贸易机会。',
     },
     fr: {
       title: 'Dernières Demandes d’Achat pour Vendeurs',
@@ -902,6 +903,66 @@ export const SEO_DICTIONARY: Record<
       title: 'Alertes de Prix & Configuration Marché',
       description: 'Configurez et gérez vos alertes de cours personnalisées, vos seuils de fret et vos configurations de marché sur AgriGuru Online.',
     },
+  },
+  membership: {
+    en: {
+      title: 'Membership Plans for Agricultural Traders',
+      description: 'Compare AgriGuru Online membership plans for agricultural buyers, sellers and traders. Review access to commodity prices, freight rates and market reports.',
+    },
+    ar: {
+      title: 'خطط العضوية للتجار الزراعيين',
+      description: 'قارن خطط العضوية في AgriGuru Online للمشترين والبائعين والتجار الزراعيين، واطّلع على مزايا الوصول إلى أسعار السلع والشحن وتقارير السوق.',
+    },
+    zh: {
+      title: '农产品贸易会员方案',
+      description: '比较 AgriGuru Online 为农产品采购商、供应商和贸易商提供的会员方案，查看大宗商品价格、海运费与市场报告的访问权限。',
+    },
+    fr: {
+      title: 'Abonnements pour le négoce agricole',
+      description: 'Comparez les abonnements AgriGuru Online pour les acheteurs, vendeurs et négociants agricoles. Consultez les options d’accès aux cours, au fret et aux rapports.',
+    },
+  },
+  'user-guide': {
+    en: { title: 'User Guide', description: 'Get started with AgriGuru Online. Learn how to check commodity prices and freight rates, find trading opportunities and follow agricultural market updates.' },
+    ar: { title: 'دليل البدء', description: 'ابدأ باستخدام AgriGuru Online وتعرّف على كيفية متابعة أسعار السلع الزراعية وأسعار الشحن والعثور على فرص التداول ومتابعة أخبار السوق.' },
+    zh: { title: '快速入门指南', description: '通过 AgriGuru Online 快速入门指南，了解如何查询农产品价格和运费、寻找贸易机会，以及及时跟进农业市场动态。' },
+    fr: { title: 'Guide de démarrage', description: 'Découvrez comment débuter sur AgriGuru Online, consulter les cours agricoles et les tarifs de fret, trouver des opportunités et suivre les marchés.' },
+  },
+  'user-manual': {
+    en: { title: 'User Manual', description: 'Follow the AgriGuru Online user manual for instructions on account setup, managing your company details, posting trade listings and using market tools.' },
+    ar: { title: 'دليل استخدام المنصة', description: 'اتبع دليل استخدام AgriGuru Online لإعداد حسابك وإدارة بيانات شركتك ونشر طلبات الشراء وعروض البيع واستخدام أدوات متابعة الأسواق.' },
+    zh: { title: '平台使用手册', description: '查阅 AgriGuru Online 平台使用手册，了解如何设置账号、管理企业资料、发布采购和销售商机，以及使用市场行情工具。' },
+    fr: { title: 'Manuel d’utilisation', description: 'Consultez le manuel AgriGuru Online pour configurer un compte, gérer les coordonnées de votre entreprise, publier des annonces et utiliser les outils de marché.' },
+  },
+  'founder-profile': {
+    en: { title: 'Founder Profile', description: 'Meet AgriGuru Online’s founder and learn about their background, work in agricultural markets and role in developing the platform for global commodity traders.' },
+    ar: { title: 'نبذة عن المؤسس', description: 'تعرّف على مؤسس AgriGuru Online ومسيرته المهنية في الأسواق الزراعية، ودوره في تطوير المنصة لخدمة المتعاملين في تجارة السلع العالمية.' },
+    zh: { title: '创始人简介', description: '认识 AgriGuru Online 的创始人，了解其在农业市场的职业背景，以及为全球农产品贸易商打造和发展数字化平台的经历。' },
+    fr: { title: 'Profil du fondateur', description: 'Découvrez le parcours du fondateur d’AgriGuru Online, son expérience des marchés agricoles et son rôle dans le développement de la plateforme de négoce.' },
+  },
+  'privacy-policy': {
+    en: { title: 'Privacy Policy', description: 'Read the AgriGuru Online privacy policy for information on the handling of personal data and how to contact the team about privacy questions.' },
+    ar: { title: 'سياسة الخصوصية', description: 'اقرأ سياسة الخصوصية على AgriGuru Online للاطّلاع على كيفية التعامل مع البيانات الشخصية وطرق التواصل بشأن الاستفسارات المتعلقة بالخصوصية.' },
+    zh: { title: '隐私政策', description: '阅读 AgriGuru Online 的隐私政策，了解平台如何处理个人信息，并查询有隐私问题时与团队取得联系的方式。' },
+    fr: { title: 'Politique de confidentialité', description: 'Consultez la politique de confidentialité d’AgriGuru Online pour en savoir plus sur le traitement des données personnelles et les modalités de contact.' },
+  },
+  'refund-cancellation-policy': {
+    en: { title: 'Refund and Cancellation Policy', description: 'Review the AgriGuru Online refund and cancellation policy for information about payments, subscription cancellations and refund requests.' },
+    ar: { title: 'سياسة الاسترداد والإلغاء', description: 'راجع سياسة الاسترداد والإلغاء في AgriGuru Online للاطّلاع على المعلومات المتعلقة بالمدفوعات وإلغاء الاشتراكات وتقديم طلبات استرداد المبالغ.' },
+    zh: { title: '退款与取消政策', description: '查阅 AgriGuru Online 的退款与取消政策，了解付款、取消平台订阅和提出退款申请时适用的条款与说明。' },
+    fr: { title: 'Politique de remboursement et d’annulation', description: 'Consultez la politique AgriGuru Online sur les paiements, les annulations d’abonnement et les demandes de remboursement.' },
+  },
+  disclaimer: {
+    en: { title: 'Disclaimer', description: 'Read the AgriGuru Online disclaimer for information about the use of market data, analysis and other materials published on the agricultural trade platform.' },
+    ar: { title: 'إخلاء المسؤولية', description: 'اقرأ إخلاء المسؤولية لدى AgriGuru Online للاطّلاع على المعلومات المتعلقة باستخدام بيانات السوق والتحليلات والمواد المنشورة على منصة التجارة الزراعية.' },
+    zh: { title: '免责声明', description: '查阅 AgriGuru Online 的免责声明，了解使用平台发布的农业市场数据、市场分析及其他内容时应注意的事项。' },
+    fr: { title: 'Avis de non-responsabilité', description: 'Consultez l’avis de non-responsabilité d’AgriGuru Online concernant l’utilisation des données de marché, des analyses et des autres contenus publiés.' },
+  },
+  'terms-conditions': {
+    en: { title: 'Terms and Conditions', description: 'Read the terms and conditions for using AgriGuru Online, including the rules applicable to accounts and access to services on the agricultural trade platform.' },
+    ar: { title: 'الشروط والأحكام', description: 'اطّلع على شروط وأحكام استخدام AgriGuru Online، بما في ذلك القواعد المتعلقة بحسابات المستخدمين والوصول إلى خدمات منصة التجارة الزراعية.' },
+    zh: { title: '条款与条件', description: '查看 AgriGuru Online 农产品贸易平台的使用条款与条件，了解有关用户账号、平台访问和使用相关服务的规定。' },
+    fr: { title: 'Conditions générales d’utilisation', description: 'Consultez les conditions d’utilisation d’AgriGuru Online, notamment les règles relatives aux comptes et à l’accès aux services de la plateforme.' },
   },
   career: {
     en: {
@@ -1064,12 +1125,23 @@ export function getStandardMetadata({
   const siteUrl = getSiteUrl()
   const content = pageKey && SEO_DICTIONARY[pageKey] ? SEO_DICTIONARY[pageKey][safeLang] : undefined
 
-  const title = overrideTitle || content?.title || SEO_DICTIONARY.root[safeLang].title
-  const description = overrideDescription || content?.description || SEO_DICTIONARY.root[safeLang].description
+  const baseTitle = overrideTitle || content?.title || SEO_DICTIONARY.root[safeLang].title
+  const page = new URLSearchParams(pathname.split('?')[1]).get('page')
+  const pageLabel = page && Number(page) > 1 ? {
+    en: `Page ${page}`,
+    ar: `الصفحة ${page}`,
+    zh: `第 ${page} 页`,
+    fr: `Page ${page}`,
+  }[safeLang] : ''
+  const title = pageLabel ? `${pageLabel} | ${baseTitle}` : baseTitle
+  const description = formatSeoDescription(safeLang, {
+    fallback: [pageLabel && `${pageLabel}.`, overrideDescription || content?.description || SEO_DICTIONARY.root[safeLang].description]
+      .filter(Boolean).join(' '),
+  })
   const keywords = overrideKeywords || content?.keywords || SEO_DICTIONARY.root[safeLang].keywords
 
   const alternates = getAlternates(pathname, safeLang)
-  const fullTitle = `${title} | AgriGuru Online`
+  const fullTitle = formatSeoTitle(title, safeLang)
   
   // Resolve social preview image & dimensions
   const socialConfig = pageKey ? SOCIAL_PREVIEW_PAGE_IMAGES[pageKey] : undefined
@@ -1086,7 +1158,7 @@ export function getStandardMetadata({
     : undefined
 
   return {
-    title,
+    title: { absolute: fullTitle },
     description,
     keywords,
     robots: noIndex ? {

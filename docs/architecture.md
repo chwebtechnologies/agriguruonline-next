@@ -24,6 +24,12 @@ AgriGuru Online serves localized public market and editorial content alongside a
 | Analytics | `components/analytics/`, `lib/site-analytics.ts`, `lib/market-analytics.ts` | [Analytics runbook](website-analytics.md), [watchlist events](ga4-market-watchlist.md) |
 | Offline and push | `components/ui/ServiceWorkerRegister.tsx`, `app/~offline/`, `components/providers/NotificationProvider.tsx` | `public/sw.js`, `public/firebase-messaging-sw.js`, `lib/firebase.ts` |
 
+## Search indexing
+
+Public sitemaps list canonical locale URLs. Add legacy single-segment aliases to `LEGACY_PUBLIC_SLUGS` in [seo-policy.ts](../lib/seo-policy.ts) so redirects, sitemap exclusions and footer links agree. Public routes keep their route-level loading skeletons for slow navigation. Missing pages render the not-found UI with a noindex directive. When a loading response has already started streaming, its HTTP status can remain 200.
+
+After deploying an indexing fix, check the affected URLs on the canonical production host, including the initial HTTP status, canonical, robots directives and sitemap entry. Use the affected URL examples in Search Console to validate the fix. Private routes, equivalent redirects and canonical alternates can appear in the exclusion report by design.
+
 ## Download and share controls
 
 - The guest app promotion shows a store banner on Android and iOS. Desktop browsers show a dialog with QR codes and links to both stores.
@@ -32,7 +38,7 @@ AgriGuru Online serves localized public market and editorial content alongside a
 ## Sessions and caching
 
 - Shared navigation links start Next.js prefetching on hover, focus or touch by default. Selected links can opt in to viewport prefetching. Save-Data and 2G connections skip speculative prefetching.
-- News, events and market updates prefetch the full destination on link intent and use the App Router cache on return navigation. Clicks show the destination skeleton while navigation is pending.
+- News, events and market updates prefetch the full destination on link intent and use the App Router cache on return navigation. The shared navigation progress component shows destination skeletons before server data arrives. Editorial pagination uses the same feedback while the server checks the requested page.
 
 - Auth actions set session cookies. Server code resolves the session with `getValidAuthToken()`, then the protected service call uses the bearer token. Keep entitlement checks next to the protected operation, including direct file requests and mutations.
 - Public catalog and editorial fetches use the feature's existing revalidation strategy. Slugs for CMS and catalog detail pages are resolved at request time. React request memoization, HTTP fetch caching and feature-level caches have separate lifetimes.

@@ -1,4 +1,4 @@
-import { cache, Suspense } from 'react'
+import { formatSeoTitle } from '@/lib/seo-text'
 import { notFound } from 'next/navigation'
 import Link from '@/components/ui/FastLink'
 import Image from 'next/image'
@@ -46,6 +46,7 @@ export async function generateMetadata(
   const subSlug = params?.subSlug ? decodeURIComponent(params.subSlug) : '';
 
   const data = await withTimeout(tradingService.getProductsForSubcategory(slug, subSlug, lang).catch(() => null), 3500, null);
+  if (!data) notFound()
 
   const siteUrl = getSiteUrl();
   const alternates = getAlternates(`category/${params.slug}/${params.subSlug}`, lang);
@@ -69,18 +70,18 @@ export async function generateMetadata(
 
   const descriptions: Record<string, string> = {
     en: `Looking to trade ${formattedName}? View active ${categoryName} listings and check live market prices. Explore global B2B trade opportunities on AgriGuru Online.`,
-    ar: `هل تبحث عن تداول ${formattedName}؟ تصفح عروض ${categoryName} النشطة وتحقق من أسعار السوق اللحظية على AgriGuru Online.`,
+    ar: `هل تبحث عن تداول ${formattedName}؟ تصفح عروض ${categoryName} النشطة وتحقق من أسعار السوق اللحظية على AgriGuru Online. قارن المنتجات المتاحة ضمن هذه الفئة.`,
     zh: `想要采购或供应 ${formattedName}？浏览当前 ${categoryName} 活跃外贸现货信息，掌握实时国际报价，在 AgriGuru Online 拓展商机。`,
     fr: `Vous cherchez à négocier ${formattedName} ? Consultez les offres actives de ${categoryName} et les cours en direct sur AgriGuru Online.`,
   };
 
   const title = titles[lang] || titles.en;
-  const fullTitle = `${title} | AgriGuru Online`;
+  const fullTitle = formatSeoTitle(title, lang);
   const description = descriptions[lang] || descriptions.en;
   const imageUrl = `${siteUrl}/social-preview/marketed-products.png`;
 
   return {
-    title,
+    title: { absolute: fullTitle },
     description,
     keywords: [
       `${formattedName} Trading`,
@@ -126,57 +127,29 @@ export default async function SubCategoryProductsPage(
   const lang = params?.lang || 'en'
   const slug = params?.slug || ''
   const subSlug = params?.subSlug || ''
-  const dict = await getDictionary(lang as any).catch(() => ({}))
-  const common = (dict as any)?.common || {}
+  const [data, dict] = await Promise.all([
+    withTimeout(tradingService.getProductsForSubcategory(slug, subSlug, lang).catch(() => null), 2500, null),
+    getDictionary(lang).catch(() => ({})),
+  ])
+  if (!data) notFound()
 
   return (
     <div className="bg-background text-foreground">
       <div className="w-full pad-for-badges">
         <div className="max-w-7xl mx-auto pt-3 pb-5">
-          <Suspense fallback={<SubCategoryProductsSkeleton subSlug={subSlug} slug={slug} lang={lang} dict={common} />}>
-            <SubCategoryProductsContent lang={lang} slug={slug} subSlug={subSlug} />
-          </Suspense>
+          <SubCategoryProductsContent lang={lang} slug={slug} subSlug={subSlug} data={data} dict={dict} />
         </div>
       </div>
     </div>
   )
 }
 
-function SubCategoryProductsSkeleton({ subSlug, slug, lang, dict }: { subSlug: string, slug: string, lang: string, dict?: any }) {
-  const productListText = dict?.product_list || 'Product List';
-  const pageTitle = subSlug ? `${subSlug.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')} ${productListText}` : productListText;
-
-  return (
-    <>
-      <PageHeader title={pageTitle} backText={dict?.back || "Back"} backHref={`/${lang}/category/${slug}`} />
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3 lg:gap-4 mt-1 sm:mt-1.5">
-        {[...Array(10)].map((_, i) => (
-          <div key={i} className="flex flex-col rounded-2xl bg-card border border-border overflow-hidden shadow-xs">
-            <div className="relative w-full aspect-square bg-muted animate-pulse border-b border-border"></div>
-            <div className="p-2 sm:p-3 flex flex-col flex-1 gap-2">
-              <div className="h-4 bg-muted animate-pulse rounded w-3/4 mx-auto mb-2"></div>
-              <div className="mt-auto space-y-1.5">
-                <div className="h-8 bg-muted animate-pulse rounded-lg w-full"></div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <div className="h-8 bg-muted animate-pulse rounded-lg"></div>
-                  <div className="h-8 bg-muted animate-pulse rounded-lg"></div>
-                </div>
-                <div className="h-8 bg-muted animate-pulse rounded-lg w-full mt-0.5"></div>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </>
-  )
-}
-
-async function SubCategoryProductsContent({ lang, slug, subSlug }: { lang: string; slug: string; subSlug: string }) {
-  const [data, dict] = await Promise.all([
-    withTimeout(tradingService.getProductsForSubcategory(slug, subSlug, lang).catch(() => null), 2500, null),
-    getDictionary(lang).catch(() => ({})),
-  ])
-  if (!data) notFound()
+function SubCategoryProductsContent({ lang, slug, subSlug, data, dict }: {
+  lang: string
+  slug: string
+  subSlug: string; data: NonNullable<Awaited<ReturnType<typeof tradingService.getProductsForSubcategory>>>
+  dict: Awaited<ReturnType<typeof getDictionary>> | Record<string, never>
+}) {
   const userType = null;
   const commonDict = (dict as Record<string, any>)?.common || {}
   const common = {

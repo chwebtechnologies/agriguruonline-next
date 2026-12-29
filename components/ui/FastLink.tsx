@@ -7,6 +7,13 @@ import { getEditorialRoute } from '@/lib/navigation-utils'
 
 export const NAVIGATION_START_EVENT = 'agriguru:navigation-start'
 
+export function notifyNavigationStart(href: string): boolean {
+  return window.dispatchEvent(new CustomEvent<string>(NAVIGATION_START_EVENT, {
+    detail: href,
+    cancelable: true,
+  }))
+}
+
 export default function FastLink({
   onClick, onFocus, onMouseEnter, onNavigate, onTouchStart, prefetch, ...props
 }: ComponentProps<typeof Link>) {
@@ -53,11 +60,7 @@ export default function FastLink({
 
         if (cancelled || !destination.current) return
 
-        const shouldNavigate = window.dispatchEvent(new CustomEvent<string>(NAVIGATION_START_EVENT, {
-          detail: destination.current,
-          cancelable: true,
-        }))
-        if (!shouldNavigate) event.preventDefault()
+        if (!notifyNavigationStart(destination.current)) event.preventDefault()
       }}
     />
   )

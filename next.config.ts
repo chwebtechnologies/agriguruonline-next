@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 import path from "path";
-import { getIndexableHostname, getSiteUrl, NO_INDEX_HEADER, PRIVATE_SEO_ROUTES, PRODUCTION_APEX_HOSTNAME, SUPPORTED_LANGUAGES } from "./lib/seo-policy";
+import { getIndexableHostname, getSiteUrl, LEGACY_PUBLIC_SLUGS, NO_INDEX_HEADER, PRIVATE_SEO_ROUTES, PRODUCTION_APEX_HOSTNAME, SUPPORTED_LANGUAGES } from "./lib/seo-policy";
 
+const englishLegacySlugs = ['about', 'contact', 'membership-plan', 'photo-gallery', 'download-app'];
 const apexHostnamePattern = PRODUCTION_APEX_HOSTNAME.replace(/\./g, '\\.');
 
 const nextConfig: NextConfig = {
@@ -248,56 +249,18 @@ const nextConfig: NextConfig = {
         destination: '/en/news/rss.xml',
         permanent: true,
       },
-      {
-        source: '/:lang/about',
-        destination: '/:lang/about-us',
-        permanent: true,
-      },
-      {
-        source: '/about',
-        destination: '/en/about-us',
-        permanent: true,
-      },
-      {
-        source: '/:lang/contact',
-        destination: '/:lang/contact-us',
-        permanent: true,
-      },
-      {
-        source: '/contact',
-        destination: '/en/contact-us',
-        permanent: true,
-      },
-      {
-        source: '/:lang/membership-plan',
-        destination: '/:lang/membership',
-        permanent: true,
-      },
-      {
-        source: '/membership-plan',
-        destination: '/en/membership',
-        permanent: true,
-      },
-      {
-        source: '/:lang/photo-gallery',
-        destination: '/:lang/participation-gallery',
-        permanent: true,
-      },
-      {
-        source: '/photo-gallery',
-        destination: '/en/participation-gallery',
-        permanent: true,
-      },
-      {
-        source: '/:lang/download-app',
-        destination: '/:lang/download-application',
-        permanent: true,
-      },
-      {
-        source: '/download-app',
-        destination: '/en/download-application',
-        permanent: true,
-      },
+      ...Object.entries(LEGACY_PUBLIC_SLUGS).flatMap(([alias, slug]) => [
+        {
+          source: `/:lang(${SUPPORTED_LANGUAGES.join('|')})/${alias}`,
+          destination: `/:lang/${slug}`,
+          permanent: true,
+        },
+        ...(englishLegacySlugs.includes(alias) ? [{
+          source: `/${alias}`,
+          destination: `/en/${slug}`,
+          permanent: true,
+        }] : []),
+      ]),
       {
         source: '/download-application',
         destination: '/en/download-application',

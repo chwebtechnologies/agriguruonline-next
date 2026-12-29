@@ -1,6 +1,8 @@
+import { getCmsMetadata } from '@/lib/cms-metadata';
+import { formatSeoTitle } from '@/lib/seo-text';
 import type { Metadata } from 'next';
-import { notFound, redirect } from 'next/navigation';
-import DOMPurify from 'isomorphic-dompurify';
+import { notFound } from 'next/navigation';
+import { sanitizePageContent } from '@/lib/content-html';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { getDictionary } from '@/app/[lang]/dictionaries';
 import { cmsService } from '@/lib/api/cms.service';
@@ -11,70 +13,23 @@ import type { CmsContentItem } from '@/types/cms';
 
 export const revalidate = 3600;
 
-const SLUG_ALIASES: Record<string, string> = {
-  'agriguru-user-guide': 'user-guide',
-  'refund-cancellation': 'refund-cancellation-policy',
-  'privacy': 'privacy-policy',
-  'terms': 'terms-conditions',
-};
-
-const resolveSlug = (rawSlug: string): string => {
-  return SLUG_ALIASES[rawSlug] || rawSlug;
-};
+async function getPublishedPage(segments: string[], lang: string) {
+  if (segments.length !== 1) notFound();
+  const [slug] = segments;
+  const data = await cmsService.getContentBySlug(slug, lang, true);
+  if (!data || data.is_active === false) notFound();
+  return { slug, data };
+}
 
 export async function generateMetadata(props: {
   params: Promise<{ lang: string; catchAll: string[] }>;
 }): Promise<Metadata> {
-  const params = await props.params;
-  const lang = getSafeLanguage(params?.lang);
-  const segments = params?.catchAll || [];
+  const { lang: requestedLang, catchAll } = await props.params;
+  const lang = getSafeLanguage(requestedLang);
+  const { slug, data } = await getPublishedPage(catchAll, lang);
 
-  if (segments.length !== 1) {
-    return {
-      title: 'Not Found',
-      robots: {
-        index: false,
-        follow: false,
-      },
-    };
-  }
-
-  const slug = resolveSlug(segments[0]);
-
-  // If pointing to dedicated routes, fallback gracefully
-  if (['about-us', 'contact-us', 'membership', 'career', 'pricing', 'become-member', 'membership-plans'].includes(slug)) {
-    return { title: 'AgriGuru Online' };
-  }
-
-  const data = await cmsService.getContentBySlug(slug, lang);
-  if (!data || data.is_active === false) {
-    return {
-      title: 'Page Not Found',
-      robots: {
-        index: false,
-        follow: false,
-      },
-    };
-  }
-
-  // Prioritize page title from backend API (page_title -> title -> meta_title -> name)
-  const pageTitle =
-    (data as any).page_title ||
-    data.title ||
-    (data as any).meta_title ||
-    data.name ||
-    'AgriGuru Online';
-
-  const fullTitle = pageTitle.includes('AgriGuru')
-    ? pageTitle
-    : `${pageTitle} | AgriGuru Online`;
-
-  // Prioritize meta description from backend API (meta_description -> meta_desc -> description)
-  const metaDescription =
-    data.meta_description ||
-    (data as any).meta_desc ||
-    (data as any).description ||
-    `${pageTitle} - Learn more on AgriGuru Online.`;
+  const { pageTitle, title, description: metaDescription } = getCmsMetadata(data, slug, lang);
+  const fullTitle = formatSeoTitle(title, lang);
 
   // Keywords from backend API
   const keywords =
@@ -82,7 +37,7 @@ export async function generateMetadata(props: {
     (data as any).keywords ||
     `${pageTitle.toLowerCase()}, agriguru online`;
 
-  const alternates = getAlternates(slug, lang);
+  const alternates = getAlternates(encodeURIComponent(slug), lang);
 
   // Check top-level image fields first, then section images
   const backendImage =
@@ -106,7 +61,7 @@ export async function generateMetadata(props: {
   });
 
   return {
-    title: pageTitle,
+    title: { absolute: fullTitle },
     description: metaDescription,
     keywords,
     openGraph: {
@@ -142,58 +97,14 @@ export default async function DynamicCmsCatchAllPage(props: {
 }) {
   const params = await props.params;
   const lang = getSafeLanguage(params?.lang);
-  const segments = params?.catchAll || [];
-
-  // Multi-segment unknown routes immediately 404
-  if (segments.length !== 1) {
-    notFound();
-  }
-
-  const rawSlug = segments[0];
-
-  if (rawSlug === 'agriguru-user-guide') {
-    redirect(`/${lang}/user-guide`);
-  }
-
-  const slug = resolveSlug(rawSlug);
-
-  // Dedicated routes safety check
-  if (slug === 'about' || slug === 'about-us') {
-    redirect(`/${lang}/about-us`);
-  }
-  if (slug === 'contact-us') {
-    redirect(`/${lang}/contact-us`);
-  }
-  if (['membership', 'become-member', 'pricing', 'pricing-plan', 'membership-plans', 'membership-plan'].includes(slug)) {
-    redirect(`/${lang}/membership`);
-  }
-  if (slug === 'career') {
-    redirect(`/${lang}/career`);
-  }
-
-  const [content, dict] = await Promise.all([
-    cmsService.getContentBySlug(slug, lang),
+  const [{ slug, data: content }, dict] = await Promise.all([
+    getPublishedPage(params.catchAll, lang),
     getDictionary(lang).catch(() => ({})),
   ]);
 
-  if (!content || content.is_active === false) {
-    notFound();
-  }
-
   const commonDict = (dict as Record<string, any>).common || {};
   const backText = commonDict.back || 'Back';
-  const pageTitle =
-    (content as any).page_title ||
-    content.title ||
-    (content as any).meta_title ||
-    content.name ||
-    'AgriGuru Online';
-
-  const metaDescription =
-    content.meta_description ||
-    (content as any).meta_desc ||
-    (content as any).description ||
-    `${pageTitle} - AgriGuru Online`;
+  const { pageTitle, description: metaDescription } = getCmsMetadata(content, slug, lang);
 
   const sortedSections = [...(content.page_description || [])].sort(
     (a, b) => (a.index ?? 0) - (b.index ?? 0)
@@ -212,7 +123,7 @@ export default async function DynamicCmsCatchAllPage(props: {
               const cleanedHtml = rawHtml
                 .replace(/<p>\s*(?:<br\s*\/?>|&nbsp;|\s)*<\/p>/gi, '')
                 .trim();
-              const sanitizedHtml = DOMPurify.sanitize(cleanedHtml);
+              const sanitizedHtml = sanitizePageContent(cleanedHtml, item.header || pageTitle, item.header ? 'h3' : 'h2');
 
               const hasImage = Boolean(item.image_url && item.image_url.trim());
               const itemType = (item.type || '').toUpperCase();
@@ -339,7 +250,7 @@ export default async function DynamicCmsCatchAllPage(props: {
                   "@type": "ListItem",
                   "position": 2,
                   "name": pageTitle,
-                  "item": `${getSiteUrl()}/${lang}/${slug}`
+                  "item": `${getSiteUrl()}/${lang}/${encodeURIComponent(slug)}`
                 }
               ]
             },
@@ -348,7 +259,7 @@ export default async function DynamicCmsCatchAllPage(props: {
               "@type": "WebPage",
               "name": pageTitle,
               "description": metaDescription,
-              "url": `${getSiteUrl()}/${lang}/${slug}`,
+              "url": `${getSiteUrl()}/${lang}/${encodeURIComponent(slug)}`,
               "publisher": {
                 "@type": "Organization",
                 "name": "AgriGuru Online",

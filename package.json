@@ -6,7 +6,8 @@
     "dev": "next dev -H 0.0.0.0 --webpack",
     "build": "RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-2} UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-2} next build --webpack",
     "start": "next start -p 3001",
-    "lint": "eslint"
+    "lint": "eslint",
+    "indexnow": "node scripts/indexnow.mjs"
   },
   "dependencies": {
     "@fortawesome/fontawesome-free": "^7.3.1",

@@ -1,3 +1,4 @@
+import { formatSeoDescription, formatSeoTitle } from '@/lib/seo-text'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
@@ -8,7 +9,7 @@ import { getDictionary } from '@/app/[lang]/dictionaries'
 import { cmsService } from '@/lib/api/cms.service'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
-import DOMPurify from 'isomorphic-dompurify'
+import { sanitizePageContent } from '@/lib/content-html'
 import { getAuthorInitials } from '@/components/news/NewsAuthorCard'
 
 export const revalidate = 60
@@ -62,7 +63,7 @@ export async function generateMetadata(
   }
 
   const title = titles[lang] || titles.en
-  const metaDescription = defaultMetaDesc[lang] || defaultMetaDesc.en
+  const metaDescription = formatSeoDescription(lang, { fallback: defaultMetaDesc[lang] || defaultMetaDesc.en })
 
   const assetsUrl = getAssetsUrl()
   const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`
@@ -74,7 +75,7 @@ export async function generateMetadata(
     : `${siteUrl}/logo.png`
 
   return {
-    title,
+    title: { absolute: formatSeoTitle(title, lang) },
     description: metaDescription,
     keywords: [
       author.name,
@@ -158,10 +159,10 @@ export default async function AuthorPage(props: AuthorPageProps) {
     : `${siteUrl}/logo.png`
 
   const sanitizedShortBio = author.short_description
-    ? DOMPurify.sanitize(author.short_description)
+    ? sanitizePageContent(author.short_description, author.name)
     : ''
   const sanitizedLongBio = author.long_description
-    ? DOMPurify.sanitize(author.long_description)
+    ? sanitizePageContent(author.long_description, author.name)
     : ''
 
   const plainShortBio = cleanHtmlText(author.short_description)

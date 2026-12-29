@@ -3,9 +3,10 @@ import EventCard from '@/components/events/EventCard'
 import { Pagination } from '@/components/ui/Pagination'
 import ListingCategoryFilters from '@/components/shared/ListingCategoryFilters'
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import type { EventsResponse } from '@/types/events'
 import { getCategories } from '@/lib/category'
-import { cache, Suspense } from 'react'
+import { Suspense } from 'react'
 import { getDictionary } from '@/app/[lang]/dictionaries'
 import { cmsService, EDITORIAL_PAGE_SIZE } from '@/lib/api/cms.service';
 import { getAssetsUrl } from '@/lib/api-utils';
@@ -51,22 +52,15 @@ import { withTimeout } from '@/lib/api-utils'
 import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry'
 
 /* ---------- Events Feed Component ---------- */
-async function EventsFeed({ lang, currentPage, limit, searchQuery, categorySlug, categories, dict }: {
+async function EventsFeed({ lang, currentPage, limit, category, data, dict }: {
   lang: string
   currentPage: number
   limit: number
-  searchQuery?: string
-  categorySlug?: string
-  categories: ReturnType<typeof getCategories>
+  category: Promise<Awaited<ReturnType<typeof getCategories>>[number] | undefined>
+  data: Promise<EventsResponse | null>
   dict: Awaited<ReturnType<typeof getDictionary>>
 }) {
-  const matchedCategory = categorySlug ? (await categories).find(cat => cat.slug === categorySlug) : undefined
-  const categoryId = matchedCategory?.id
-  const eventsData = await withTimeout(
-    cmsService.getLatestEvents({ lang, page: currentPage, limit, search: searchQuery, categoryId }).catch(() => null),
-    2500,
-    null
-  )
+  const [matchedCategory, eventsData] = await Promise.all([category, data])
 
   if (!eventsData) {
     return (
@@ -200,6 +194,16 @@ export default async function LatestEventsPage(props: {
   const categorySlug = typeof searchParams.category === 'string' ? searchParams.category : undefined
   
   const categories = getCategories(lang).catch(() => [])
+  const category = categorySlug ? categories.then((list) => list.find((item) => item.slug === categorySlug)) : Promise.resolve(undefined)
+  const data = withTimeout(category.then((match) => cmsService.getLatestEvents({ lang, page: currentPage, limit, search: searchQuery, categoryId: match?.id })).catch(() => null), 2500, null)
+
+  // Validate indexable pagination before sending the listing shell.
+  if (currentPage > 1 && !searchQuery && !categorySlug) {
+    const result = await data
+    const items = result?.data?.events
+    if (Array.isArray(items) && items.length === 0) notFound()
+  }
+
   const dict = await getDictionary(lang)
 
   const pageTitle = dict.header?.latest_events || "Latest Events"
@@ -220,9 +224,8 @@ export default async function LatestEventsPage(props: {
               lang={lang}
               currentPage={currentPage}
               limit={limit}
-              searchQuery={searchQuery}
-              categorySlug={categorySlug}
-              categories={categories}
+              category={category}
+              data={data}
               dict={dict}
             />
           </Suspense>

@@ -18,6 +18,18 @@ For the VPS, build from a clean checkout in CI or on a separate Linux builder wi
 
 Start the new release on a separate port with `npm start -- --port 3002` and check `/en` before switching the reverse proxy to it. Keep the previous release available until the new one passes the check.
 
+### IndexNow
+
+Set `INDEXNOW_KEY` on the production web service and in the publishing job. Generate the key with `node -e "console.log(require('node:crypto').randomBytes(16).toString('hex'))"`. With indexing enabled, the canonical host serves the key at `/indexnow-key.txt`.
+
+After publishing, use the command below with the exact canonical paths for pages that were added, updated, or removed. The release or CMS publishing job can run the same command with its changed paths. Set `INDEXNOW_SITE_URL` only when submitting for a different indexable canonical host.
+
+```sh
+npm run indexnow -- /en/path-to-updated-page /fr/chemin-de-la-page-mise-a-jour
+```
+
+For an existing Bing Webmaster Tools recommendation, open its details to get the affected URLs. Check the IndexNow submission history after the release. A summary CSV with issue counts does not identify which URLs to submit.
+
 ## Integration runbooks
 
 - [Website analytics and Clarity](docs/website-analytics.md)

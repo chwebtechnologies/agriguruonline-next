@@ -8,6 +8,47 @@ import { NAVIGATION_START_EVENT } from './FastLink'
 import EditorialDetailSkeleton, { AuthorDetailSkeleton } from './EditorialDetailSkeleton'
 import EditorialListingSkeleton from './EditorialListingSkeleton'
 
+import { CMS_PAGE_SLUGS, getCanonicalPublicSlug, SUPPORTED_LANGUAGES } from '@/lib/seo-policy'
+import CategorySkeleton from '@/app/[lang]/category/[slug]/(main)/CategorySkeleton'
+import SubcategorySkeleton from '@/app/[lang]/category/[slug]/[subSlug]/SubcategorySkeleton'
+import MarketReportSkeleton from '@/app/[lang]/market-reports/[slug]/MarketReportSkeleton'
+import ParticipationAlbumSkeleton from '@/app/[lang]/participation-gallery/[slug]/ParticipationAlbumSkeleton'
+import ProductPageSkeleton from '@/app/[lang]/product/[slug]/ProductPageSkeleton'
+import VideoPageSkeleton from '@/app/[lang]/video-gallery/[slug]/VideoPageSkeleton'
+
+const cmsSlugs = new Set<string>(CMS_PAGE_SLUGS)
+
+const detailSkeletons = {
+  author: AuthorDetailSkeleton,
+  'market-reports': MarketReportSkeleton,
+  'participation-gallery': ParticipationAlbumSkeleton,
+  product: ProductPageSkeleton,
+  'video-gallery': VideoPageSkeleton,
+} as const
+
+function getDestinationSkeleton(path: string) {
+  const editorial = getEditorialRoute(path)
+  if (editorial) {
+    return {
+      section: editorial.section,
+      Skeleton: editorial.slug ? EditorialDetailSkeleton : EditorialListingSkeleton,
+      portrait: editorial.section === 'market-updates',
+    }
+  }
+
+  const [, lang, section, slug, subSlug] = path.split('/')
+  if (!SUPPORTED_LANGUAGES.some((locale) => locale === lang) || !section) return
+  if (!slug && cmsSlugs.has(getCanonicalPublicSlug(section))) {
+    return { section: 'cms', Skeleton: EditorialDetailSkeleton }
+  }
+  if (section === 'category' && slug) {
+    return { section, Skeleton: subSlug ? SubcategorySkeleton : CategorySkeleton }
+  }
+  if (slug && !subSlug && Object.hasOwn(detailSkeletons, section)) {
+    return { section, Skeleton: detailSkeletons[section as keyof typeof detailSkeletons] }
+  }
+}
+
 function getPageDestination(href: string) {
   const url = new URL(href, window.location.href)
   const { pathname, search } = url
@@ -131,24 +172,24 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
 
   if (!pendingUrl) return null
 
-  const pendingPath = pendingUrl.split('?')[0]
-  const editorialRoute = getEditorialRoute(pendingPath)
-  const isAuthor = /^\/(?:en|ar|zh|fr)\/author\/[^/]+$/.test(pendingPath)
-  const destinationSection = isAuthor ? 'author' : editorialRoute?.section
-  const portrait = destinationSection === 'market-updates'
-  const isListing = editorialRoute && !editorialRoute.slug
-  const EditorialSkeleton = isListing ? EditorialListingSkeleton : EditorialDetailSkeleton
+  const [pendingPath, pendingQuery] = pendingUrl.split('?')
+  const destination = getDestinationSkeleton(pendingPath)
+  const editorial = getEditorialRoute(pendingPath)
+  const pendingPage = new URLSearchParams(pendingQuery).get('page') || '1'
+  const currentPage = searchParams.get('page') || '1'
+  const isEditorialPagination = editorial && !editorial.slug && pendingPage !== currentPage
+  const showSkeleton = destination && (pendingPath !== pathname || isEditorialPagination)
 
   return (
     <>
-      {destinationSection && pendingPath !== pathname && (
+      {showSkeleton && (
         <div
           aria-hidden="true"
-          data-navigation-skeleton={destinationSection}
+          data-navigation-skeleton={destination.section}
           className="absolute inset-0 z-30 min-h-[60vh] bg-background"
         >
           <div className="sticky top-[var(--site-header-height)] overflow-clip max-h-[calc(100dvh-var(--site-header-height))]">
-            {isAuthor ? <AuthorDetailSkeleton /> : <EditorialSkeleton portrait={portrait} />}
+            <destination.Skeleton portrait={destination.portrait} />
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { executeRefreshToken } from '@/lib/auth-token';
+import { getCanonicalPublicSlug } from '@/lib/seo-policy';
 import { parseJwtPayload, sessionCookieNames } from '@/lib/auth-cookie';
 
 const locales = ['en', 'ar', 'zh', 'fr'];
@@ -289,7 +290,8 @@ export async function proxy(request: NextRequest) {
   if (isInternalOrStatic) return applyNewCookies(NextResponse.next({ request: { headers: request.headers } }));
 
   // Redirect to correct locale
-  request.nextUrl.pathname = `/${locale}${pathname}`;
+  const localizedPath = /^\/[^/]+$/.test(pathname) ? `/${getCanonicalPublicSlug(pathname.slice(1))}` : pathname;
+  request.nextUrl.pathname = `/${locale}${localizedPath}`;
   const localizedRedirect = NextResponse.redirect(request.nextUrl);
   localizedRedirect.headers.append('Vary', 'Accept-Language');
   return applyNewCookies(localizedRedirect);
