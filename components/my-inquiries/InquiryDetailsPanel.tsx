@@ -162,13 +162,13 @@ function UserAvatar({
 function AdminAvatar({ className = 'w-9 h-9' }: { className?: string }) {
   return (
     <div
-      className={`${className} rounded-full bg-black flex items-center justify-center shrink-0 border border-border/60 p-1 shadow-2xs`}
+      className={`${className} rounded-full overflow-hidden flex items-center justify-center shrink-0 shadow-2xs`}
       title="AgriGuru Desk"
     >
       <img
-        src="/logo.png"
+        src="/logo.webp"
         alt="AgriGuru"
-        className="w-full h-full object-contain"
+        className="w-full h-full object-cover"
       />
     </div>
   );

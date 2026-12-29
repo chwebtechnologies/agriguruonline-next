@@ -210,6 +210,7 @@
     "product_specifications": "Spécifications du produit",
     "full_view": "Vue complète",
     "available_packing_types": "Types d'emballage disponibles",
+    "origin_country": "Pays d'origine",
     "incoterm_basis": "Base Incoterm",
     "inspection_agency": "Agence d'inspection",
     "set_target_price": "Définir le prix cible",
@@ -410,7 +411,7 @@
   "header": {
     "about_us": "À Propos de Nous",
     "ai_predicts": "Prédictions IA",
-    "alerts": "Alertes",
+    "alerts": "Configurations d'alertes",
     "announcement": "Téléchargez Notre Application Mobile Maintenant ! Cliquez Ici",
     "categories": {
       "edible_oil": "Huile Comestible",
@@ -838,5 +839,12 @@
     "loading": "Chargement du rapport…",
     "load_error": "Impossible de charger l’aperçu du PDF.",
     "retry": "Réessayer"
+  },
+  "my_contracts": {
+    "title": "Mes contrats",
+    "empty_title": "Aucun contrat trouvé avec AgriGuru Online",
+    "empty_description": "Vous n’avez pas encore de contrats actifs ou passés avec AgriGuru Online. Dès qu’un accord commercial est confirmé, vos contrats apparaîtront ici.",
+    "back_to_dashboard": "Retour au tableau de bord",
+    "explore_products": "Explorer les produits"
   }
 }

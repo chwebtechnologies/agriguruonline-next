@@ -17,7 +17,7 @@ import { getUserProfile } from '@/lib/user-data'
 import { getValidAuthToken } from '@/lib/auth-token'
 
 import { getAlternates, getSafeLanguage, getSiteUrl, serializeJsonLd, type SupportedLanguage } from '@/lib/seo'
-import { getProductDescriptionText, parseProductSpecifications } from '@/lib/product-content'
+import { getProductDescriptionText, normalizeProductPackingTypes, parseProductSpecifications } from '@/lib/product-content'
 
 const getProduct = cache((slug: string, lang: SupportedLanguage) =>
   tradingService.getProduct(slug, lang, 60, true),
@@ -235,6 +235,7 @@ async function ProductDetailContent({ product, lang, slug }: { product: ProductD
     description: commonDict.description || "Description",
     category: commonDict.category || "Category",
     origin: commonDict.origin || "Origin",
+    availablePackingTypes: commonDict.available_packing_types || "Available Packing Types",
     relatedProducts: commonDict.related_products || "Similar Products",
     viewDetails: commonDict.view_details || "View Details",
   }
@@ -245,6 +246,8 @@ async function ProductDetailContent({ product, lang, slug }: { product: ProductD
   const productName = product.name || 'Product Detail'
   const description = getProductDescription(product.description || '', productName, lang, product.category?.name, product.country?.name)
   const { rows, notes } = parseProductSpecifications(product.quality_specification, product.specifications)
+  const packingTypes = normalizeProductPackingTypes(product.packing_types)
+  const hasPackingTypes = packingTypes.length > 0
   const fobPrice = product.loading_ports
     ?.map(({ price }) => typeof price === 'number' || typeof price === 'string' ? Number(price) : NaN)
     .find((price) => Number.isFinite(price) && price > 0)
@@ -366,7 +369,22 @@ async function ProductDetailContent({ product, lang, slug }: { product: ProductD
                  </span>
                 )}
               </div>
+              {hasPackingTypes && (
+                <p className="text-muted-foreground text-sm font-semibold flex flex-wrap items-center gap-1.5">
+                  <i className="fa-solid fa-box-open text-brand-blue text-xs shrink-0" aria-hidden="true"></i>
+                  <span>{common.availablePackingTypes}:</span>
+                  <span className="text-foreground">{packingTypes.map((pt) => pt.name).join(', ')}</span>
+                </p>
+              )}
             </div>
+
+            {hasPackingTypes && (
+              <p className="md:hidden text-muted-foreground text-sm font-semibold flex flex-wrap items-center gap-1.5">
+                <i className="fa-solid fa-box-open text-brand-blue text-xs shrink-0" aria-hidden="true"></i>
+                <span>{common.availablePackingTypes}:</span>
+                <span className="text-foreground">{packingTypes.map((pt) => pt.name).join(', ')}</span>
+              </p>
+            )}
 
             {fobPrice !== undefined && (
               <p className="flex flex-wrap items-baseline gap-x-2 text-foreground">

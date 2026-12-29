@@ -1,5 +1,5 @@
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes } from 'parse5'
-import type { ProductSpecification } from './api/trading.service'
+import type { PackingType, ProductSpecification } from './api/trading.service'
 
 const blockTags = new Set([
   'address', 'article', 'blockquote', 'br', 'dd', 'div', 'dl', 'dt', 'h1', 'h2', 'h3',
@@ -82,4 +82,63 @@ export function parseProductSpecifications(html?: string, specifications?: Produ
   }
 
   return { rows, notes }
+}
+
+export interface NormalizedPackingType {
+  id: string
+  name: string
+  isDefault: boolean
+}
+
+export function normalizeProductPackingTypes(packingTypes?: Array<PackingType | string>): NormalizedPackingType[] {
+  if (!Array.isArray(packingTypes) || packingTypes.length === 0) return []
+
+  const byKey = new Map<string, NormalizedPackingType>()
+
+  for (const item of packingTypes) {
+    if (!item) continue
+
+    if (typeof item === 'string') {
+      const name = cleanText(item)
+      if (!name) continue
+      const key = name.toLowerCase()
+      if (!byKey.has(key)) {
+        byKey.set(key, { id: name, name, isDefault: false })
+      }
+      continue
+    }
+
+    const nested = typeof item.packing_type === 'object' && item.packing_type !== null ? item.packing_type : null
+    const rawName =
+      nested?.title ||
+      nested?.name ||
+      item.title ||
+      item.name ||
+      item.label ||
+      (typeof item.packing_type === 'string' ? item.packing_type : '')
+    const name = typeof rawName === 'string' ? cleanText(rawName) : ''
+    if (!name) continue
+
+    const rawId = nested?.id || item.packing_type_id || item.id || item.value || name
+    const id = String(rawId)
+    const isDefault = Boolean(
+      item.is_default === true ||
+      item.is_default === 1 ||
+      item.is_default === 'true' ||
+      item.is_default === '1' ||
+      nested?.is_default === true ||
+      nested?.is_default === 1 ||
+      item.isDefault === true,
+    )
+
+    const key = name.toLowerCase()
+    const existing = byKey.get(key)
+    if (existing) {
+      if (isDefault && !existing.isDefault) existing.isDefault = true
+    } else {
+      byKey.set(key, { id, name, isDefault })
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
 }

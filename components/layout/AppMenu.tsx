@@ -153,12 +153,12 @@ export function AppMenu({
       { label: dict?.header?.freight_charts || 'Freight Rate', icon: 'fa-solid fa-chart-area', href: `/${lang}/freight-charts`, iconBg: 'bg-amber-500' },
     ],
     [
-      { label: dict?.header?.alerts || 'Alerts Setups', icon: 'fa-solid fa-bell', href: `/${lang}/alerts`, iconBg: 'bg-rose-500' },
+      { label: dict?.header?.alerts || 'Alert Setups', icon: 'fa-solid fa-bell', href: `/${lang}/alerts`, iconBg: 'bg-rose-500' },
       { label: dict?.header?.ai_predicts || 'AI Predicts', icon: 'fa-solid fa-microchip', href: `/${lang}/ai-predict`, iconBg: 'bg-purple-500' },
     ],
     [
       { label: dict?.header?.smart_docs || 'Smart Docs', icon: 'fa-solid fa-file-pen', href: `/${lang}/smart-docs`, iconBg: 'bg-cyan-500' },
-      { label: dict?.header?.instructions || 'My Contracts', icon: 'fa-solid fa-person-chalkboard', href: '#', iconBg: 'bg-teal-500' },
+      { label: dict?.my_contracts?.title || dict?.header?.instructions || 'My Contracts', icon: 'fa-solid fa-person-chalkboard', href: `/${lang}/my-contracts`, iconBg: 'bg-teal-500' },
       { label: dict?.header?.market_reports || 'Market Reports', icon: 'fa-solid fa-file-contract', href: `/${lang}/market-reports`, iconBg: 'bg-sky-500' },
     ],
     [

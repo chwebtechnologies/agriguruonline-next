@@ -220,6 +220,7 @@
     "product_specifications": "Product Specifications",
     "full_view": "Full View",
     "available_packing_types": "Available Packing Types",
+    "origin_country": "Origin Country",
     "incoterm_basis": "Incoterm Basis",
     "inspection_agency": "Inspection Agency",
     "set_target_price": "Set Target Price",
@@ -420,7 +421,7 @@
   "header": {
     "about_us": "About Us",
     "ai_predicts": "AI Predicts",
-    "alerts": "Alerts",
+    "alerts": "Alert Setups",
     "announcement": "Download Our Mobile App Now ! Click Here",
     "categories": {
       "edible_oil": "Edible Oil",
@@ -877,5 +878,12 @@
     "loading": "Loading report…",
     "load_error": "Unable to load the PDF preview.",
     "retry": "Retry"
+  },
+  "my_contracts": {
+    "title": "My Contracts",
+    "empty_title": "No contracts found with AgriGuru Online",
+    "empty_description": "You don't have any active or past contracts with AgriGuru Online yet. Once a trade agreement is confirmed, your contracts will appear here.",
+    "back_to_dashboard": "Back to Dashboard",
+    "explore_products": "Explore Products"
   }
 }

@@ -20,11 +20,13 @@ export function ShareButton({
   url,
   label,
   className,
+  dialogTitle = 'Share this article',
 }: {
   title: string
   url: string
   label?: string
   className?: string
+  dialogTitle?: string
 }) {
   const [shareUrl, setShareUrl] = useState<string | null>(null)
   const shareHintId = useId()
@@ -95,6 +97,7 @@ export function ShareButton({
         <ShareDialog
           title={title}
           shareUrl={shareUrl}
+          dialogTitle={dialogTitle}
           onClose={() => {
             setShareUrl(null)
             triggerRef.current?.focus()
@@ -106,9 +109,10 @@ export function ShareButton({
   )
 }
 
-function ShareDialog({ title, shareUrl, onClose }: {
+function ShareDialog({ title, shareUrl, dialogTitle, onClose }: {
   title: string
   shareUrl: string
+  dialogTitle: string
   onClose: () => void
 }) {
   const [copied, setCopied] = useState(false)
@@ -192,7 +196,7 @@ function ShareDialog({ title, shareUrl, onClose }: {
       <div className="rounded-t-[32px] border-t border-border bg-card p-6 text-foreground shadow-2xl sm:rounded-3xl sm:border sm:p-7">
         <div className="mx-auto mb-6 h-1.5 w-12 rounded-full bg-border/60 sm:hidden" />
         <div className="mb-6 flex items-center justify-between">
-          <h3 id={dialogTitleId} className="text-xl font-bold tracking-tight">Share this article</h3>
+          <h3 id={dialogTitleId} className="text-xl font-bold tracking-tight">{dialogTitle}</h3>
           <button
             type="button"
             onClick={(event) => event.currentTarget.closest('dialog')?.close()}

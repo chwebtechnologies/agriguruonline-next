@@ -1,6 +1,9 @@
 import { OfferCard } from '@/components/shared/OfferCard';
 import YouTubeFacade from '@/components/ui/YouTubeFacade';
+import { ShareButton } from '@/components/ui/ShareButton';
 import { HomeSectionViewAllButton } from '@/components/home/HomeSectionViewAllButton';
+
+const BUYER_TUTORIAL_VIDEO_ID = 'vi0fcb-IjLA';
 
 interface LatestOffersForBuyerSectionProps {
   offers: any[];
@@ -15,6 +18,9 @@ export default function LatestOffersForBuyerSection({
   offers, lang, imageBaseUrl, userType, isLoggedIn, dict = {} 
 }: LatestOffersForBuyerSectionProps) {
   const hasListings = offers.length > 0;
+  const videoTitle = dict?.common?.latest_offers_for_buyer || 'Latest Offers for Buyer';
+  const videoShareUrl = `https://www.youtube.com/watch?v=${BUYER_TUTORIAL_VIDEO_ID}`;
+  const shareLabel = dict?.common?.share || 'Share';
 
   return (
     <section data-analytics-section="buyer_offers" id="buyer-offers-section" aria-labelledby="buyer-offers-section-title" className="w-full pt-6 pb-8 scroll-mt-14 md:scroll-mt-24">
@@ -43,11 +49,27 @@ export default function LatestOffersForBuyerSection({
             </div>
             
             {/* YouTube Video Tutorial */}
-            <div className="mt-auto">
+            <div className="mt-auto rounded-xl overflow-hidden border border-border bg-card shadow-lg">
               <YouTubeFacade
-                videoId="vi0fcb-IjLA"
-                title={dict?.common?.agriguru_online_tutorial || "AgriGuru Online Tutorial"}
+                videoId={BUYER_TUTORIAL_VIDEO_ID}
+                title={videoTitle}
+                className="rounded-none border-0 shadow-none"
               />
+              <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-3.5 sm:py-2.5 bg-muted/40 border-t border-border">
+                <div className="flex items-center gap-2 min-w-0">
+                  <i aria-hidden="true" className="fa-brands fa-youtube text-red-600 text-base sm:text-lg shrink-0"></i>
+                  <span className="text-xs sm:text-sm font-semibold text-foreground truncate">
+                    {videoTitle}
+                  </span>
+                </div>
+                <ShareButton
+                  title={videoTitle}
+                  url={videoShareUrl}
+                  label={shareLabel}
+                  dialogTitle="Share this video"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-card hover:bg-muted border border-border text-xs font-semibold text-foreground hover:text-brand-blue transition-colors shrink-0 cursor-pointer"
+                />
+              </div>
             </div>
           </div>
 

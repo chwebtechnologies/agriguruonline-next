@@ -1193,8 +1193,11 @@ export default function FreightChartClient({
                         </div>
 
                         {/* 4. Total Freight */}
-                        <div className="w-full text-center font-bold text-foreground min-w-0" title={`$${item.freight}`}>
-                          ${item.freight}
+                        <div
+                          className="w-full text-center font-bold text-foreground min-w-0"
+                          title={isVesselOrBulk ? '-' : `$${item.freight}`}
+                        >
+                          {isVesselOrBulk ? '-' : `$${item.freight}`}
                         </div>
 
                         {/* 5. Freight PMT */}

@@ -210,6 +210,7 @@
     "product_specifications": "产品规格",
     "full_view": "全图",
     "available_packing_types": "可用包装类型",
+    "origin_country": "原产国",
     "incoterm_basis": "国际贸易术语基础",
     "inspection_agency": "检验机构",
     "set_target_price": "设定目标价格",
@@ -410,7 +411,7 @@
   "header": {
     "about_us": "关于我们",
     "ai_predicts": "AI 预测",
-    "alerts": "警报",
+    "alerts": "警报设置",
     "announcement": "立即下载我们的移动应用！点击这里",
     "categories": {
       "edible_oil": "食用油",
@@ -838,5 +839,12 @@
     "loading": "正在加载报告…",
     "load_error": "无法加载 PDF 预览。",
     "retry": "重试"
+  },
+  "my_contracts": {
+    "title": "我的合同",
+    "empty_title": "未找到与 AgriGuru Online 的合同",
+    "empty_description": "您目前还没有与 AgriGuru Online 的有效或历史合同。贸易协议确认后，您的合同将显示在此处。",
+    "back_to_dashboard": "返回仪表盘",
+    "explore_products": "浏览产品"
   }
 }

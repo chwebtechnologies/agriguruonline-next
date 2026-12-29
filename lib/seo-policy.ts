@@ -16,6 +16,7 @@ export const PRIVATE_SEO_ROUTES = [
   'ai-predict',
   'my-inquiries',
   'my-offers',
+  'my-contracts',
   'my-settings',
   'become-member',
   'login',

@@ -246,11 +246,11 @@ export function InquiryNegotiationModal({
               </label>
               <div className="w-full bg-foreground/[0.04] dark:bg-card border border-border/80 rounded-2xl p-2.5 sm:p-3 flex items-center gap-3 shadow-2xs">
                 {/* AgriGuru Brand Avatar */}
-                <div className="w-8 h-8 rounded-full bg-black flex items-center justify-center shrink-0 border border-border/60 p-1 shadow-2xs">
+                <div className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center shrink-0 shadow-2xs">
                   <img
-                    src="/logo.png"
+                    src="/logo.webp"
                     alt="AgriGuru"
-                    className="w-full h-full object-contain"
+                    className="w-full h-full object-cover"
                   />
                 </div>
                 <div className="flex-1 flex items-center gap-1.5 flex-wrap">

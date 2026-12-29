@@ -210,6 +210,7 @@
     "product_specifications": "مواصفات المنتج",
     "full_view": "عرض كامل",
     "available_packing_types": "أنواع التعبئة المتاحة",
+    "origin_country": "بلد المنشأ",
     "incoterm_basis": "أساس الإنكوترمز",
     "inspection_agency": "وكالة التفتيش",
     "set_target_price": "تحديد السعر المستهدف",
@@ -410,7 +411,7 @@
   "header": {
     "about_us": "من نحن",
     "ai_predicts": "تنبؤات الذكاء الاصطناعي",
-    "alerts": "التنبيهات",
+    "alerts": "إعدادات التنبيهات",
     "announcement": "قم بتنزيل تطبيق الهاتف المحمول الخاص بنا الآن! انقر هنا",
     "categories": {
       "edible_oil": "زيوت صالح للأكل",
@@ -839,5 +840,12 @@
     "loading": "جارٍ تحميل التقرير…",
     "load_error": "تعذّر تحميل معاينة ملف PDF.",
     "retry": "إعادة المحاولة"
+  },
+  "my_contracts": {
+    "title": "عقودي",
+    "empty_title": "لم يتم العثور على عقود مع AgriGuru Online",
+    "empty_description": "ليس لديك أي عقود نشطة أو سابقة مع AgriGuru Online حتى الآن. بمجرد تأكيد اتفاقية تجارية، ستظهر عقودك هنا.",
+    "back_to_dashboard": "العودة إلى لوحة التحكم",
+    "explore_products": "استكشاف المنتجات"
   }
 }

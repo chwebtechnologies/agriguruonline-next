@@ -15,7 +15,7 @@ const detailRoutes = new Set([
 ])
 const accountRoutes = new Set([
   'ai-predict', 'alerts', 'alerts-setups', 'author', 'become-member', 'dashboard',
-  'login', 'register', 'my-inquiries', 'my-offers', 'my-profile', 'my-settings', 'profile',
+  'login', 'register', 'my-inquiries', 'my-offers', 'my-contracts', 'my-profile', 'my-settings', 'profile',
 ])
 const smartDocsPages = new Set(['buyers', 'sellers', 'products', 'payment-terms', 'draft'])
 
