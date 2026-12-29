@@ -11,10 +11,12 @@ interface MarketUpdateCardProps {
 }
 
 export default function MarketUpdateCard({ update, lang, dict = {}, priority = false }: MarketUpdateCardProps) {
-  const assetsUrl = getAssetsUrl();const imageUrl = update.thumbnail?.startsWith('http') 
-    ? update.thumbnail 
-    : update.thumbnail 
-      ? `${assetsUrl}/${update.thumbnail}`
+  const assetsUrl = getAssetsUrl()
+  const sourceImage = update.image?.trim() || update.thumbnail?.trim()
+  const imageUrl = sourceImage?.startsWith('http')
+    ? sourceImage
+    : sourceImage
+      ? `${assetsUrl}/${sourceImage.replace(/^\/+/, '')}`
       : '/logo.webp'
 
   // Use title directly since translations object is removed from API

@@ -135,7 +135,7 @@ export default function ImageWithSkeleton({
         loading={priority ? 'eager' : 'lazy'}
         decoding={priority ? 'sync' : 'async'}
         unoptimized={shouldBeUnoptimized}
-        quality={shouldBeUnoptimized ? undefined : optimizeCdnImage ? 65 : 75}
+        quality={shouldBeUnoptimized ? undefined : 90}
         onLoad={handleLoad}
         onError={handleError}
         style={{ objectFit: 'cover', ...style }}

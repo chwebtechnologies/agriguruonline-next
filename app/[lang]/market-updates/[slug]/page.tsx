@@ -219,7 +219,12 @@ export default async function MarketUpdateDetailPage(props: { params: Promise<{ 
 
   const assetsUrl = getAssetsUrl()
   const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`
-  const imageUrl = article.image?.startsWith('http') ? article.image : `${imageBaseUrl}${article.image}`
+  const sourceImage = article.image?.trim() || article.thumbnail?.trim()
+  const imageUrl = sourceImage?.startsWith('http')
+    ? sourceImage
+    : sourceImage
+      ? `${imageBaseUrl}${sourceImage.replace(/^\/+/, '')}`
+      : `${getSiteUrl()}/logo.webp`
   
   const postDateObj = article.created_at ? new Date(article.created_at) : new Date()
   const formattedDate = !isNaN(postDateObj.getTime())
