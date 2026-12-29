@@ -7,7 +7,7 @@ import type { NewsResponse } from '@/types/news'
 import { getCategories } from '@/lib/category'
 import { cache, Suspense } from 'react'
 import { getDictionary } from '@/app/[lang]/dictionaries'
-import { cmsService } from '@/lib/api/cms.service'
+import { cmsService, EDITORIAL_PAGE_SIZE } from '@/lib/api/cms.service'
 import { getNewsContent } from '@/lib/news-article'
 import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 
@@ -166,7 +166,7 @@ export default async function LatestNewsPage(props: {
   const lang = getSafeLanguage(params.lang)
 
   const currentPage = getListingPageNumber(searchParams.page)
-  const limit = 12
+  const limit = EDITORIAL_PAGE_SIZE
   const searchQuery = typeof searchParams.search === 'string' ? searchParams.search : undefined
   const categorySlug = typeof searchParams.category === 'string' ? searchParams.category : undefined
   

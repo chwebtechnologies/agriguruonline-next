@@ -190,6 +190,7 @@ async function RelatedMarketUpdates({ lang, slug, imageBaseUrl }: {
                     alt={itemTitle}
                     title={itemTitle}
                     fill
+                    optimizeEditorialMedia
                     sizes="(max-width: 640px) 100px, 120px"
                     style={{ objectFit: 'contain' }}
                     className="!object-contain"

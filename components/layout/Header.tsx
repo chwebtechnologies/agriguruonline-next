@@ -6,6 +6,7 @@ import { withTimeout } from '@/lib/api-utils'
 import { AnalyticsSession } from '@/components/analytics/Analytics'
 import { analyticsEnabled } from '@/lib/analytics-consent'
 import { getAnalyticsAccountId } from '@/lib/analytics-identity'
+import { HeaderGuest } from './HeaderGuest'
 
 
 interface HeaderProps {
@@ -75,9 +76,7 @@ export default async function Header(props?: HeaderProps) {
       }))
     )
 
-  const authStatePromise = loadHeaderAuth(activeLang)
-
-  const [categories, authState] = await Promise.all([categoriesPromise, authStatePromise])
+  const authState = await loadHeaderAuth(activeLang)
 
   const profile = authState?.userProfile
   const analytics = analyticsEnabled && (
@@ -88,7 +87,7 @@ export default async function Header(props?: HeaderProps) {
   )
 
   if (authState?.isAuthenticated && authState?.token) {
-    const HeaderAuth = (await import('./HeaderAuth')).HeaderAuth;
+    const [{ HeaderAuth }, categories] = await Promise.all([import('./HeaderAuth'), categoriesPromise])
     return (
       <>
         {analytics}
@@ -106,14 +105,13 @@ export default async function Header(props?: HeaderProps) {
     );
   }
 
-  const HeaderGuest = (await import('./HeaderGuest')).HeaderGuest;
   return (
     <>
       {analytics}
       <HeaderGuest
         dict={dict}
         activeLang={activeLang}
-        categories={categories}
+        pendingCategories={categoriesPromise}
       />
     </>
   )

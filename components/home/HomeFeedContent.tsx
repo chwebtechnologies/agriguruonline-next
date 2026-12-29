@@ -9,25 +9,27 @@ import LatestOffersForBuyerSection from '@/components/home/LatestOffersForBuyerS
 import LatestInquiriesForSellerSection from '@/components/home/LatestInquiriesForSellerSection'
 import { Suspense, type ReactNode } from 'react'
 import { getHomeFeed } from '@/lib/home-feed'
+import FastLink from '@/components/ui/FastLink'
 import type { getDictionary } from '@/app/[lang]/dictionaries'
 
 type Dictionary = Awaited<ReturnType<typeof getDictionary>>
 
 function BrowseSection({ href, label }: { href: string; label: string }) {
   return (
-    <a href={href} className="mt-4 inline-flex rounded-xl border border-border bg-card px-5 py-2.5 text-sm font-bold hover:bg-muted">
+    <FastLink href={href} className="mt-4 inline-flex rounded-xl border border-border bg-card px-5 py-2.5 text-sm font-bold hover:bg-muted">
       {label}
-    </a>
+    </FastLink>
   )
 }
 
-async function FeedItems<T>({ items, render, empty }: {
+async function FeedItems<T>({ items, render, empty, renderWhenEmpty = false }: {
   items: Promise<T[]>
   render: (items: T[]) => ReactNode | Promise<ReactNode>
   empty?: ReactNode
+  renderWhenEmpty?: boolean
 }) {
   const results = await items
-  return results.length ? render(results) : empty
+  return results.length || renderWhenEmpty ? render(results) : empty
 }
 
 function FeedSection<T>({ id, analytics, title, description, href, label, items, render }: {
@@ -124,6 +126,7 @@ export default function HomeFeedContent({ activeLang, dict, imageBaseUrl }: {
 
       <Suspense fallback={null}>
         <FeedItems
+          renderWhenEmpty
           items={feed.buyerOffers.then((result) => result?.data?.inquiries ?? [])}
           render={async (offers) => {
             const { userType, isLoggedIn, isMember } = await feed.viewer
@@ -139,6 +142,7 @@ export default function HomeFeedContent({ activeLang, dict, imageBaseUrl }: {
 
       <Suspense fallback={null}>
         <FeedItems
+          renderWhenEmpty
           items={feed.sellerInquiries.then((result) => result?.data?.inquiries ?? [])}
           render={async (inquiries) => {
             const { userType, isLoggedIn, isMember } = await feed.viewer

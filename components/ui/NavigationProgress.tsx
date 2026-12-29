@@ -2,10 +2,11 @@
 
 import { useEffect, useState, useRef } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { RETURN_NAVIGATION_EVENT } from '@/lib/navigation-utils'
+import { getEditorialRoute, RETURN_NAVIGATION_EVENT } from '@/lib/navigation-utils'
 import { forceUnlockScroll } from '@/lib/scroll-lock'
 import { NAVIGATION_START_EVENT } from './FastLink'
 import EditorialDetailSkeleton, { AuthorDetailSkeleton } from './EditorialDetailSkeleton'
+import EditorialListingSkeleton from './EditorialListingSkeleton'
 
 function getPageDestination(href: string) {
   const url = new URL(href, window.location.href)
@@ -34,7 +35,7 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
   useEffect(() => {
     if (currentUrl === previousUrl.current) return
 
-    const shouldRefresh = returnDestination.current === currentUrl
+    const shouldRefresh = returnDestination.current === currentUrl && !getEditorialRoute(currentUrl)
     const changedPage = previousUrl.current.split('?')[0] !== pathname
     previousUrl.current = currentUrl
     returnDestination.current = null
@@ -131,7 +132,12 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
   if (!pendingUrl) return null
 
   const pendingPath = pendingUrl.split('?')[0]
-  const destinationSection = /^\/(?:en|ar|zh|fr)\/(news|author)\/[^/]+$/.exec(pendingPath)?.[1]
+  const editorialRoute = getEditorialRoute(pendingPath)
+  const isAuthor = /^\/(?:en|ar|zh|fr)\/author\/[^/]+$/.test(pendingPath)
+  const destinationSection = isAuthor ? 'author' : editorialRoute?.section
+  const portrait = destinationSection === 'market-updates'
+  const isListing = editorialRoute && !editorialRoute.slug
+  const EditorialSkeleton = isListing ? EditorialListingSkeleton : EditorialDetailSkeleton
 
   return (
     <>
@@ -142,7 +148,7 @@ export default function NavigationProgress({ label = 'Loading…' }: { label?: s
           className="absolute inset-0 z-30 min-h-[60vh] bg-background"
         >
           <div className="sticky top-[var(--site-header-height)] overflow-clip max-h-[calc(100dvh-var(--site-header-height))]">
-            {destinationSection === 'author' ? <AuthorDetailSkeleton /> : <EditorialDetailSkeleton />}
+            {isAuthor ? <AuthorDetailSkeleton /> : <EditorialSkeleton portrait={portrait} />}
           </div>
         </div>
       )}

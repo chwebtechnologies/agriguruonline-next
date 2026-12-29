@@ -149,6 +149,10 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: '/:lang(en|ar|zh|fr)/:section(news|events|market-updates)/:path*',
+        headers: [{ key: 'X-Accel-Buffering', value: 'no' }],
+      },
+      {
         source: '/api/:path*',
         headers: noIndexHeaders,
       },

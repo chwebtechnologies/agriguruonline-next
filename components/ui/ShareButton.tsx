@@ -1,201 +1,239 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useScrollLock } from '@/lib/scroll-lock'
 
-export function ShareButton({ 
-  title, 
-  url, 
+const DOUBLE_TAP_DELAY = 220
+
+function canUseDeviceShare() {
+  return window.isSecureContext && typeof navigator.share === 'function'
+}
+
+function shareWithDevice(title: string, url: string) {
+  const shareData = { title: title || 'AgriGuru Online', url }
+  return navigator.share(navigator.canShare?.(shareData) === false ? { url } : shareData)
+}
+
+export function ShareButton({
+  title,
+  url,
   label,
-  className 
-}: { 
+  className,
+}: {
   title: string
   url: string
   label?: string
-  className?: string 
+  className?: string
 }) {
-  const [copied, setCopied] = useState(false)
-  const [showModal, setShowModal] = useState(false)
-  const [mounted, setMounted] = useState(false)
+  const [shareUrl, setShareUrl] = useState<string | null>(null)
+  const shareHintId = useId()
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const pendingShare = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  useScrollLock(showModal)
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setMounted(true)
-    }, 0)
-    return () => clearTimeout(timer)
+  useEffect(() => () => {
+    if (pendingShare.current !== null) clearTimeout(pendingShare.current)
   }, [])
 
-  const absoluteUrl = typeof window !== 'undefined' 
-    ? (url.startsWith('http') ? url : `${window.location.origin}${url}`)
-    : url
-
-  const handleShare = async (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    
-    // Only pass title and url (exclude text so social platforms treat it as a URL link attachment rather than plain text)
-    const shareData = {
-      title: title || 'AgriGuru Online',
-      url: absoluteUrl
-    }
-
-    // Always try native Web Share API first if supported and secure
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && window.isSecureContext) {
-      try {
-        if (typeof navigator.canShare === 'function' && !navigator.canShare(shareData)) {
-          await navigator.share({ url: absoluteUrl })
-        } else {
-          await navigator.share(shareData)
-        }
-        return
-      } catch (err: unknown) {
-        if (err instanceof Error && err.name === 'AbortError') return
-        console.warn('Native share failed, showing custom modal:', err)
-      }
-    }
-
-    // Fallback: Show custom share modal
-    setShowModal(true)
-  }
-
-  const copyToClipboard = () => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(absoluteUrl)
-        .then(() => showFeedback())
-        .catch(() => legacyCopy(absoluteUrl))
-    } else {
-      legacyCopy(absoluteUrl)
-    }
-  }
-
-  const legacyCopy = (text: string) => {
+  async function openDeviceShare(absoluteUrl: string) {
     try {
-      const textArea = document.createElement('textarea')
-      textArea.value = text
-      textArea.style.position = 'fixed'
-      textArea.style.left = '-999999px'
-      textArea.style.top = '-999999px'
-      textArea.setAttribute('readonly', '')
-      document.body.appendChild(textArea)
-      textArea.focus()
-      textArea.select()
-      const successful = document.execCommand('copy')
-      document.body.removeChild(textArea)
-      if (successful) {
-        showFeedback()
-      } else {
-        fallbackPrompt(text)
-      }
-    } catch {
-      fallbackPrompt(text)
+      await shareWithDevice(title, absoluteUrl)
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return
+      if (triggerRef.current?.isConnected) setShareUrl(absoluteUrl)
     }
   }
 
-  const fallbackPrompt = (text: string) => {
-    prompt('Copy article link:', text)
-  }
+  function handleShare(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    const absoluteUrl = new URL(url, window.location.href).href
 
-  const showFeedback = () => {
-    setCopied(true)
-    setTimeout(() => {
-      setCopied(false)
-      setShowModal(false)
-    }, 2000)
+    if (pendingShare.current !== null) {
+      clearTimeout(pendingShare.current)
+      pendingShare.current = null
+      setShareUrl(absoluteUrl)
+      return
+    }
+
+    if (!canUseDeviceShare()) {
+      setShareUrl(absoluteUrl)
+      return
+    }
+
+    // Once the system sheet opens, it can intercept the second tap.
+    pendingShare.current = setTimeout(() => {
+      pendingShare.current = null
+      void openDeviceShare(absoluteUrl)
+    }, DOUBLE_TAP_DELAY)
   }
 
   const defaultClasses = "inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 min-w-[32px] min-h-[32px] rounded-full bg-transparent hover:bg-muted text-foreground hover:text-brand-blue transition-colors cursor-pointer"
 
-  const shareLinks = {
-    whatsapp: `https://api.whatsapp.com/send?text=${encodeURIComponent(absoluteUrl)}`,
-    facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(absoluteUrl)}`,
-    twitter: `https://twitter.com/intent/tweet?url=${encodeURIComponent(absoluteUrl)}&text=${encodeURIComponent(title)}`,
-    linkedin: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(absoluteUrl)}`
-  }
-
-  const openPopup = (url: string) => {
-    window.open(url, 'share-popup', 'width=600,height=600')
-    setShowModal(false)
-  }
-
-  const shareModal = mounted && showModal ? createPortal(
-    <div 
-      className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto overscroll-contain" 
-      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowModal(false); }}
-    >
-      <div 
-        className="bg-card w-full sm:max-w-sm rounded-t-[32px] sm:rounded-3xl p-6 sm:p-7 shadow-2xl border-t sm:border border-border animate-in slide-in-from-bottom-full sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-300 my-auto" 
-        onClick={e => { e.preventDefault(); e.stopPropagation(); }}
-      >
-        {/* Mobile Drag Handle Pill */}
-        <div className="w-12 h-1.5 bg-border/60 rounded-full mx-auto mb-6 sm:hidden"></div>
-
-        <div className="flex justify-between items-center mb-6">
-          <h3 className="font-bold text-xl text-foreground tracking-tight">Share this article</h3>
-          <button 
-            type="button"
-            onClick={() => setShowModal(false)} 
-            aria-label="Close share dialog"
-            className="w-8 h-8 flex items-center justify-center rounded-full bg-muted hover:bg-border transition-colors text-foreground cursor-pointer"
-          >
-            <i className="fa-solid fa-xmark"></i>
-          </button>
-        </div>
-        
-        <div className="grid grid-cols-4 gap-2 mb-8">
-          <button type="button" onClick={() => openPopup(shareLinks.whatsapp)} aria-label="Share on WhatsApp" className="flex flex-col items-center gap-2.5 group cursor-pointer">
-            <div className="w-[52px] h-[52px] rounded-full bg-[#25D366]/10 text-[#25D366] flex items-center justify-center text-[26px] group-hover:bg-[#25D366] group-hover:text-white transition-all shadow-sm">
-              <i className="fa-brands fa-whatsapp"></i>
-            </div>
-            <span className="text-[11px] font-semibold text-foreground/80">WhatsApp</span>
-          </button>
-          <button type="button" onClick={() => openPopup(shareLinks.facebook)} aria-label="Share on Facebook" className="flex flex-col items-center gap-2.5 group cursor-pointer">
-            <div className="w-[52px] h-[52px] rounded-full bg-[#1877F2]/10 text-[#1877F2] flex items-center justify-center text-[26px] group-hover:bg-[#1877F2] group-hover:text-white transition-all shadow-sm">
-              <i className="fa-brands fa-facebook-f"></i>
-            </div>
-            <span className="text-[11px] font-semibold text-foreground/80">Facebook</span>
-          </button>
-          <button type="button" onClick={() => openPopup(shareLinks.twitter)} aria-label="Share on X" className="flex flex-col items-center gap-2.5 group cursor-pointer">
-            <div className="w-[52px] h-[52px] rounded-full bg-black/5 dark:bg-white/10 text-black dark:text-white flex items-center justify-center text-2xl group-hover:bg-black group-hover:dark:bg-white group-hover:text-white group-hover:dark:text-black transition-all shadow-sm">
-              <i className="fa-brands fa-x-twitter"></i>
-            </div>
-            <span className="text-[11px] font-semibold text-foreground/80">X</span>
-          </button>
-          <button type="button" onClick={() => openPopup(shareLinks.linkedin)} aria-label="Share on LinkedIn" className="flex flex-col items-center gap-2.5 group cursor-pointer">
-            <div className="w-[52px] h-[52px] rounded-full bg-[#0A66C2]/10 text-[#0A66C2] flex items-center justify-center text-[26px] group-hover:bg-[#0A66C2] group-hover:text-white transition-all shadow-sm">
-              <i className="fa-brands fa-linkedin-in"></i>
-            </div>
-            <span className="text-[11px] font-semibold text-foreground/80">LinkedIn</span>
-          </button>
-        </div>
-
-        <button type="button" onClick={copyToClipboard} className="w-full py-4 rounded-xl bg-muted hover:bg-border transition-colors font-bold flex items-center justify-center gap-2.5 text-foreground text-[15px] cursor-pointer">
-          <i className={`fa-solid ${copied ? 'fa-check text-brand-green' : 'fa-link'}`}></i>
-          {copied ? "Link Copied to Clipboard!" : "Copy Link"}
-        </button>
-        
-        {/* Extra padding at bottom for iOS home indicator on mobile */}
-        <div className="h-4 sm:h-0" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}></div>
-      </div>
-    </div>,
-    document.body
-  ) : null
-
   return (
     <>
-      <button 
+      <button
+        ref={triggerRef}
         type="button"
         onClick={handleShare}
-        className={className || defaultClasses}
-        title={copied ? "Link Copied!" : "Share"}
-        aria-label={title ? `Share ${title}` : "Share article"}
+        className={`touch-manipulation active:text-brand-blue ${className || defaultClasses}`}
+        title="Share · Press twice for more options"
+        aria-label={title ? `Share ${title}` : 'Share article'}
+        aria-describedby={shareHintId}
+        aria-haspopup="dialog"
       >
-        {label && <span>{copied ? "Copied!" : label}</span>}
-        <i className={`fa-solid ${copied ? 'fa-check text-brand-green' : 'fa-share-nodes'} text-xs sm:text-sm transition-transform ${copied ? 'scale-110' : ''}`}></i>
+        {label && <span>{label}</span>}
+        <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" className="size-3 shrink-0 sm:size-3.5">
+          <path d="m7 12 10-6M7 12l10 6" stroke="currentColor" strokeWidth="2" />
+          <circle cx="6" cy="12" r="3.5" fill="currentColor" />
+          <circle cx="18" cy="5" r="3.5" fill="currentColor" />
+          <circle cx="18" cy="19" r="3.5" fill="currentColor" />
+        </svg>
       </button>
-      {shareModal}
+      <span id={shareHintId} className="sr-only">Press twice for more sharing options.</span>
+      {shareUrl && createPortal(
+        <ShareDialog
+          title={title}
+          shareUrl={shareUrl}
+          onClose={() => {
+            setShareUrl(null)
+            triggerRef.current?.focus()
+          }}
+        />,
+        document.body
+      )}
     </>
+  )
+}
+
+function ShareDialog({ title, shareUrl, onClose }: {
+  title: string
+  shareUrl: string
+  onClose: () => void
+}) {
+  const [copied, setCopied] = useState(false)
+  const [deviceShareFailed, setDeviceShareFailed] = useState(false)
+  const dialogTitleId = useId()
+
+  useScrollLock(true)
+
+  const showDialog = useCallback((dialog: HTMLDialogElement | null) => {
+    if (dialog && !dialog.open) dialog.showModal()
+  }, [])
+
+  async function handleDeviceShare(event: MouseEvent<HTMLButtonElement>) {
+    const dialog = event.currentTarget.closest('dialog')
+
+    try {
+      await shareWithDevice(title, shareUrl)
+      if (dialog?.open) dialog.close()
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'AbortError') && dialog?.open) {
+        setDeviceShareFailed(true)
+      }
+    }
+  }
+
+  async function copyLink(event: MouseEvent<HTMLButtonElement>) {
+    const button = event.currentTarget
+    const dialog = button.closest('dialog')
+    if (!dialog) return
+
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      if (dialog.open) setCopied(true)
+      return
+    } catch {
+      if (!dialog.open) return
+    }
+
+    const input = document.createElement('textarea')
+    input.value = shareUrl
+    input.readOnly = true
+    input.style.position = 'fixed'
+    input.style.opacity = '0'
+    dialog.appendChild(input)
+    input.focus()
+    input.select()
+
+    try {
+      if (document.execCommand('copy')) {
+        setCopied(true)
+        return
+      }
+    } catch {
+      // The prompt below also works when clipboard access is unavailable.
+    } finally {
+      input.remove()
+      button.focus()
+    }
+    window.prompt('Copy article link:', shareUrl)
+  }
+
+  const encodedUrl = encodeURIComponent(shareUrl)
+  const shareLinks = [
+    { label: 'WhatsApp', href: `https://api.whatsapp.com/send?text=${encodedUrl}`, icon: 'fa-whatsapp', color: 'bg-[#25D366]/10 text-[#25D366] group-hover:bg-[#25D366] group-hover:text-white' },
+    { label: 'Facebook', href: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`, icon: 'fa-facebook-f', color: 'bg-[#1877F2]/10 text-[#1877F2] group-hover:bg-[#1877F2] group-hover:text-white' },
+    { label: 'X', href: `https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodeURIComponent(title)}`, icon: 'fa-x-twitter', color: 'bg-black/5 dark:bg-white/10 text-black dark:text-white group-hover:bg-black group-hover:text-white dark:group-hover:bg-white dark:group-hover:text-black' },
+    { label: 'LinkedIn', href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`, icon: 'fa-linkedin-in', color: 'bg-[#0A66C2]/10 text-[#0A66C2] group-hover:bg-[#0A66C2] group-hover:text-white' },
+  ]
+
+  return (
+    <dialog
+      ref={showDialog}
+      aria-labelledby={dialogTitleId}
+      onClose={onClose}
+      onClick={(event) => {
+        event.stopPropagation()
+        if (event.target === event.currentTarget) event.currentTarget.close()
+      }}
+      className="fixed inset-x-0 top-auto bottom-0 m-0 max-h-[100dvh] w-full max-w-none overflow-auto overscroll-contain bg-transparent backdrop:bg-black/80 sm:inset-0 sm:m-auto sm:h-fit sm:max-w-sm"
+    >
+      <div className="rounded-t-[32px] border-t border-border bg-card p-6 text-foreground shadow-2xl sm:rounded-3xl sm:border sm:p-7">
+        <div className="mx-auto mb-6 h-1.5 w-12 rounded-full bg-border/60 sm:hidden" />
+        <div className="mb-6 flex items-center justify-between">
+          <h3 id={dialogTitleId} className="text-xl font-bold tracking-tight">Share this article</h3>
+          <button
+            type="button"
+            onClick={(event) => event.currentTarget.closest('dialog')?.close()}
+            aria-label="Close share dialog"
+            className="flex size-8 cursor-pointer items-center justify-center rounded-full bg-muted transition-colors hover:bg-border"
+          >
+            <i aria-hidden="true" className="fa-solid fa-xmark" />
+          </button>
+        </div>
+
+        <div className="mb-8 grid grid-cols-4 gap-2">
+          {shareLinks.map(({ label, href, icon, color }) => (
+            <a
+              key={label}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Share on ${label}`}
+              onClick={(event) => event.currentTarget.closest('dialog')?.close()}
+              className="group flex flex-col items-center gap-2.5"
+            >
+              <span className={`flex size-12 items-center justify-center rounded-full text-2xl shadow-sm transition-colors min-[360px]:size-[52px] ${color}`}>
+                <i aria-hidden="true" className={`fa-brands ${icon}`} />
+              </span>
+              <span className="text-[11px] font-semibold text-foreground/80">{label}</span>
+            </a>
+          ))}
+        </div>
+
+        <button type="button" onClick={copyLink} className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl bg-muted py-4 text-[15px] font-bold transition-colors hover:bg-border">
+          <i aria-hidden="true" className={`fa-solid ${copied ? 'fa-check text-brand-green' : 'fa-link'}`} />
+          <span aria-live="polite">{copied ? 'Link Copied to Clipboard!' : 'Copy Link'}</span>
+        </button>
+        {canUseDeviceShare() && (
+          <button type="button" onClick={handleDeviceShare} className="mt-2 w-full cursor-pointer rounded-xl py-2 text-sm font-semibold hover:bg-muted">
+            More sharing options
+          </button>
+        )}
+        {deviceShareFailed && <p role="status" className="mt-2 text-center text-sm">Device sharing is unavailable. Choose a service above or copy the link.</p>}
+        <div className="h-4 sm:h-0" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }} />
+      </div>
+    </dialog>
   )
 }

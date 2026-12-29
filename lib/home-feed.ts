@@ -1,9 +1,8 @@
-import { cookies } from 'next/headers'
-import { cmsService } from '@/lib/api/cms.service'
+import { cmsService, EDITORIAL_PAGE_SIZE, MARKET_UPDATES_PAGE_SIZE } from '@/lib/api/cms.service'
 import { tradingService } from '@/lib/api/trading.service'
-import { withTimeout } from '@/lib/api-utils'
+import { getNormalizedUserType, withTimeout } from '@/lib/api-utils'
 import { getValidAuthToken } from '@/lib/auth-token'
-import { isUserMember } from '@/lib/membership-status'
+import { getActiveMembershipPlanName, isUserMember } from '@/lib/membership-status'
 import { getTextExcerpt } from '@/lib/seo'
 import { getUserProfile } from '@/lib/user-data'
 
@@ -12,9 +11,12 @@ function loadSection<T>(request: Promise<T>) {
 }
 
 export function getHomeFeed(lang: string) {
+  // Share the cached first page with the editorial listings.
+  const editorialPage = { lang, page: 1, limit: EDITORIAL_PAGE_SIZE }
+
   return {
-    articles: loadSection(cmsService.getLatestNews({ lang, page: 1, limit: 8 })).then((result) =>
-      (result?.data?.news ?? []).map((article) => {
+    articles: loadSection(cmsService.getLatestNews(editorialPage)).then((result) =>
+      (result?.data?.news ?? []).slice(0, 8).map((article) => {
         const translation = article.translations?.find((entry) => entry.lang_code === lang)
         return {
           id: article.id,
@@ -26,10 +28,10 @@ export function getHomeFeed(lang: string) {
         }
       }),
     ),
-    events: loadSection(cmsService.getLatestEvents({ lang, page: 1, limit: 8 })).then((result) => result?.data?.events ?? []),
+    events: loadSection(cmsService.getLatestEvents(editorialPage)).then((result) => (result?.data?.events ?? []).slice(0, 8)),
     products: loadSection(tradingService.getMarketedProducts(lang, 1, 8)).then((result) => result?.products ?? []),
     mediaVideos: loadSection(cmsService.getMediaVideos({ lang, page: 1, limit: 8 })).then((result) => result?.data?.media_videos ?? []),
-    marketUpdates: loadSection(cmsService.getMarketUpdates(lang, 1, 8)).then((result) => result?.data?.flyers ?? []),
+    marketUpdates: loadSection(cmsService.getMarketUpdates(lang, 1, MARKET_UPDATES_PAGE_SIZE)).then((result) => (result?.data?.flyers ?? []).slice(0, 8)),
     participationCategories: loadSection(cmsService.getParticipationCategories(lang, 1, 8)).then((result) => result?.data?.categories ?? []),
     associatePartners: loadSection(cmsService.getAssociatePartners(1, 15)).then((result) => result?.data?.logo ?? []),
     buyerOffers: loadSection(tradingService.getLatestTradingInquiries({ type: 'SELLER', page: 1, limit: 8, lang })),
@@ -38,61 +40,20 @@ export function getHomeFeed(lang: string) {
   }
 }
 
-async function getHomeFeedViewer(activeLang: string) {
-  // Resolve user authentication, membership & role securely
-  let userType: string | null = null;
-  let isLoggedIn = false;
-  let isMember = false;
+async function getHomeFeedViewer(lang: string) {
+  const guest = { userType: null, isLoggedIn: false, isMember: false }
+  const token = await getValidAuthToken()
+  if (!token) return guest
 
-  try {
-    const cookieStore = await cookies();
-    const token = await getValidAuthToken();
-    if (token) {
-      const userResult = await withTimeout(getUserProfile(token, activeLang), 2000, { userProfile: null, shouldLogout: false });
-      if (userResult.userProfile) {
-        isLoggedIn = true;
-        const u = userResult.userProfile;
-        const rawUserType = typeof u.user_type === 'object' && u.user_type !== null ? (u.user_type.name || u.user_type.title) : u.user_type;
-        const rawRole = typeof u.role === 'object' && u.role !== null ? u.role.name : u.role;
-        const normUT = String(rawUserType || '').toLowerCase();
-        const normR = String(rawRole || '').toLowerCase();
-        if (normUT === 'buyer' || normR === 'buyer') userType = 'buyer';
-        else if (normUT === 'seller' || normR === 'seller') userType = 'seller';
-        else userType = normUT || normR || null;
+  const { userProfile } = await getUserProfile(token, lang)
+  if (!userProfile) return guest
 
-        // Check membership:
-        if (isUserMember(u)) {
-          isMember = true;
-        } else {
-          const planName = String(u.membership?.plan_name || '').toLowerCase();
-          const isRegularUser = normUT === 'regular' || normR === 'regular' || planName === 'regular' || planName === 'guest';
-          if ((userType === 'buyer' || userType === 'seller') && !isRegularUser) {
-            isMember = true;
-          }
-        }
-      }
-    }
-    if (!userType) {
-      const userInfoCookie = cookieStore.get('user_info')?.value;
-      if (userInfoCookie) {
-        const u = JSON.parse(decodeURIComponent(userInfoCookie));
-        isLoggedIn = true;
-        const rawType = String(u.user_type || u.role || '').toLowerCase();
-        if (rawType.includes('buyer')) userType = 'buyer';
-        else if (rawType.includes('seller')) userType = 'seller';
+  const type = getNormalizedUserType(userProfile.user_type).trim()
+  const role = getNormalizedUserType(userProfile.role).trim()
+  const userType = [type, role].find((value) => value === 'buyer' || value === 'seller')
+    ?? (type || role || null)
+  const planName = getActiveMembershipPlanName(userProfile).toLowerCase()
+  const isNonMemberPlan = /^(guest|regular|free|none|null|undefined)$/.test(planName)
 
-        if (isUserMember(u)) {
-          isMember = true;
-        } else {
-          const planName = String(u.membership?.plan_name || '').toLowerCase();
-          const isRegularUser = rawType.includes('regular') || planName === 'regular' || planName === 'guest';
-          if ((userType === 'buyer' || userType === 'seller') && !isRegularUser) {
-            isMember = true;
-          }
-        }
-      }
-    }
-  } catch {}
-
-  return { userType, isLoggedIn, isMember };
+  return { userType, isLoggedIn: true, isMember: !isNonMemberPlan && isUserMember(userProfile) }
 }

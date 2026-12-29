@@ -15,6 +15,9 @@ import type { AssociatePartnersResponse } from '@/types/associatePartners';
 import type { CmsPageData, CmsContentResponse, FooterSections, FooterResponse } from '@/types/cms';
 import type { AuthorDetail, AuthorNewsData } from '@/types/author';
 
+export const EDITORIAL_PAGE_SIZE = 12;
+export const MARKET_UPDATES_PAGE_SIZE = 18;
+
 export interface CollectionVideoData {
   category: {
     category_name: string;

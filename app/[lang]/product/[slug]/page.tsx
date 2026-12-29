@@ -242,24 +242,6 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
     ?.map(({ price }) => typeof price === 'number' || typeof price === 'string' ? Number(price) : NaN)
     .find((price) => Number.isFinite(price) && price > 0)
   const fobCurrency = 'USD'
-  const fobProperty = fobPrice === undefined ? undefined : {
-    '@type': 'PropertyValue',
-    name: 'FOB price',
-    value: {
-      '@type': 'UnitPriceSpecification',
-      price: fobPrice,
-      priceCurrency: fobCurrency,
-      referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'TNE' },
-    },
-  }
-  const additionalProperty = [
-    ...rows.map(({ name, value }) => ({ '@type': 'PropertyValue', name, value })),
-    ...notes.map((value) => ({ '@type': 'PropertyValue', name: common.specifications, value })),
-    ...(fobProperty ? [fobProperty] : []),
-  ]
-  if (product.hsn_sac_code) {
-    additionalProperty.push({ '@type': 'PropertyValue', name: 'HSN', value: product.hsn_sac_code })
-  }
   const siteUrl = getSiteUrl()
   const productUrl = getAlternates(`product/${slug}`, lang).canonical
   const rawImg = product.image || product.thumbnail;
@@ -473,6 +455,7 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
         )}
       </article>
       
+      {/* Catalog pages accept inquiries. Google Product snippets require a real offer, review, or aggregate rating. */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -508,20 +491,6 @@ async function ProductDetailContent({ lang, slug }: { lang: SupportedLanguage; s
                   "item": productUrl
                 }
               ]
-            },
-            {
-              "@context": "https://schema.org",
-              "@type": "Product",
-              "name": productName,
-              "url": productUrl,
-              "image": productImage,
-              "description": description.text,
-              "sku": product.product_code || undefined,
-              "category": product.category?.name || undefined,
-              "countryOfOrigin": product.country?.name
-                ? { "@type": "Country", "name": product.country.name }
-                : undefined,
-              "additionalProperty": additionalProperty.length > 0 ? additionalProperty : undefined
             }
           ])
         }}

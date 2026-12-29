@@ -6,7 +6,7 @@ import type { Metadata } from 'next'
 import { Suspense } from 'react'
 import MarketUpdatesGridSkeleton from './MarketUpdatesGridSkeleton'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils';
-import { cmsService } from '@/lib/api/cms.service';
+import { cmsService, MARKET_UPDATES_PAGE_SIZE } from '@/lib/api/cms.service';
 import { getDictionary } from '@/app/[lang]/dictionaries';
 import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry';
 
@@ -41,7 +41,7 @@ export default async function MarketUpdatesPage(props: {
 
   const lang = params.lang || 'en'
   const currentPage = getListingPageNumber(searchParams.page)
-  const limit = 18 // Used 18 as per API limit in requirement
+  const limit = MARKET_UPDATES_PAGE_SIZE
   const searchQuery = typeof searchParams.search === 'string' ? searchParams.search : undefined
 
   const dict = await getDictionary(lang)

@@ -5,7 +5,7 @@ AgriGuru Online serves localized public market and editorial content alongside a
 ## Request and data flow
 
 1. [proxy.ts](../proxy.ts) handles locale negotiation, redirects and session refresh for matched requests. The supported locales are `en`, `ar`, `zh` and `fr`, with English as the default.
-2. [The localized layout](../app/%5Blang%5D/layout.tsx) sets language and direction, loads the dictionary, and renders the shared header, footer and providers. The layout gives the header a Suspense fallback while session and navigation data load. [Theme styles](../app/globals.css) and the layout's early theme script control the light and dark surfaces.
+2. [The localized layout](../app/%5Blang%5D/layout.tsx) sets language and direction, loads the dictionary, and renders the shared header, footer and providers. The layout gives the header a Suspense fallback while the session loads. The guest navigation can render before the category-dependent search and links. [Theme styles](../app/globals.css) and the layout's early theme script control the light and dark surfaces.
 3. A route under `app/[lang]/` composes its feature UI and server reads. A browser interaction can call its Server Action in `app/actions/` or a Route Handler, typically in `app/api/`. Some handlers live beside their pages, such as the market report file endpoint and news RSS.
 4. Domain services in [lib/api/](../lib/api/) map calls to the user, trading, CMS and Smart Docs APIs. [api-utils.ts](../lib/api-utils.ts) resolves service origins and the shared fetcher applies request and cache policy. Service response types live alongside the domain code or in [types/](../types/).
 
@@ -24,10 +24,19 @@ AgriGuru Online serves localized public market and editorial content alongside a
 | Analytics | `components/analytics/`, `lib/site-analytics.ts`, `lib/market-analytics.ts` | [Analytics runbook](website-analytics.md), [watchlist events](ga4-market-watchlist.md) |
 | Offline and push | `components/ui/ServiceWorkerRegister.tsx`, `app/~offline/`, `components/providers/NotificationProvider.tsx` | `public/sw.js`, `public/firebase-messaging-sw.js`, `lib/firebase.ts` |
 
+## Download and share controls
+
+- The guest app promotion shows a store banner on Android and iOS. Desktop browsers show a dialog with QR codes and links to both stores.
+- The shared Share button waits 220 ms for a second activation before opening the system share sheet. A second activation opens the custom share dialog immediately. If the Web Share API is unavailable, the first activation opens the custom dialog immediately. The custom dialog also handles system share errors. Canceling the system share sheet leaves the page as it was.
+
 ## Sessions and caching
+
+- Shared navigation links start Next.js prefetching on hover, focus or touch by default. Selected links can opt in to viewport prefetching. Save-Data and 2G connections skip speculative prefetching.
+- News, events and market updates prefetch the full destination on link intent and use the App Router cache on return navigation. Clicks show the destination skeleton while navigation is pending.
 
 - Auth actions set session cookies. Server code resolves the session with `getValidAuthToken()`, then the protected service call uses the bearer token. Keep entitlement checks next to the protected operation, including direct file requests and mutations.
 - Public catalog and editorial fetches use the feature's existing revalidation strategy. Slugs for CMS and catalog detail pages are resolved at request time. React request memoization, HTTP fetch caching and feature-level caches have separate lifetimes.
+- The homepage and the initial news, events and market updates listings share the same cached CMS requests. AgriGuru CDN images for those sections use responsive Next.js variants and fall back to the original image if resizing fails.
 - The shared fetcher defaults authenticated requests and mutations to `no-store`. Some services have their own short-lived state or memoization, so trace both layers when debugging freshness. Cache Components is disabled in the current Webpack configuration.
 
 See the [development guide](../DEVELOPMENT.md) for local checks and the [README](../README.md) for the Linux VPS release workflow.

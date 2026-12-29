@@ -24,6 +24,11 @@ interface ImageWithSkeletonProps {
   optimizeEditorialMedia?: boolean
 }
 
+function isEditorialCdnImage(src: string) {
+  const cdn = 'https://assets.agriguruonline.com/'
+  return src.startsWith(cdn) && /^[^/]+\/(news|event|flyer)\//.test(src.slice(cdn.length))
+}
+
 export default function ImageWithSkeleton({
   src,
   alt = 'Image',
@@ -37,18 +42,19 @@ export default function ImageWithSkeleton({
   skeletonClassName = '',
   style,
   unoptimized,
+  optimizeEditorialMedia = false,
 }: ImageWithSkeletonProps) {
   const resolvedSrc = resolveImageUrl(src)
   const [prevSrc, setPrevSrc] = useState<string>(resolvedSrc)
   const [isLoaded, setIsLoaded] = useState<boolean>(() => loadedImagesCache.has(resolvedSrc))
-  const [hasError, setHasError] = useState<boolean>(false)
+  const [fallback, setFallback] = useState<'original' | 'logo' | null>(null)
   const imgRef = useRef<HTMLImageElement | null>(null)
 
   // Adjust state during render when prop changes (React recommended pattern)
   if (resolvedSrc !== prevSrc) {
     setPrevSrc(resolvedSrc)
     setIsLoaded(loadedImagesCache.has(resolvedSrc))
-    setHasError(false)
+    setFallback(null)
   }
 
   const checkComplete = useCallback((img: HTMLImageElement | null) => {
@@ -89,14 +95,7 @@ export default function ImageWithSkeleton({
     setIsLoaded(true)
   }, [resolvedSrc])
 
-  const handleError = useCallback(() => {
-    if (!hasError) {
-      setHasError(true)
-    }
-    setIsLoaded(true)
-  }, [hasError])
-
-  const finalSrc = hasError ? FALLBACK_IMAGE : resolvedSrc
+  const finalSrc = fallback === 'logo' ? FALLBACK_IMAGE : resolvedSrc
 
   const isCdn =
     finalSrc.includes('assets.agriguruonline.') ||
@@ -104,7 +103,17 @@ export default function ImageWithSkeleton({
     finalSrc.includes('ytimg.com') ||
     finalSrc.startsWith('http')
 
-  const shouldBeUnoptimized = unoptimized ?? (isCdn || hasError)
+  const optimizeCdnImage = optimizeEditorialMedia && isEditorialCdnImage(resolvedSrc)
+  const shouldBeUnoptimized = fallback !== null || (unoptimized ?? (isCdn && !optimizeCdnImage))
+
+  const handleError = () => {
+    if (optimizeCdnImage && !shouldBeUnoptimized) {
+      setFallback('original')
+    } else {
+      setFallback('logo')
+      setIsLoaded(true)
+    }
+  }
 
   return (
     <div className={`relative overflow-hidden w-full h-full bg-card/40 ${skeletonClassName}`}>
@@ -114,7 +123,7 @@ export default function ImageWithSkeleton({
       )}
       <Image
         ref={setRef}
-        key={finalSrc}
+        key={`${finalSrc}:${shouldBeUnoptimized}`}
         src={finalSrc}
         alt={alt}
         title={title || alt}
@@ -126,7 +135,7 @@ export default function ImageWithSkeleton({
         loading={priority ? 'eager' : 'lazy'}
         decoding={priority ? 'sync' : 'async'}
         unoptimized={shouldBeUnoptimized}
-        quality={shouldBeUnoptimized ? undefined : 75}
+        quality={shouldBeUnoptimized ? undefined : optimizeCdnImage ? 65 : 75}
         onLoad={handleLoad}
         onError={handleError}
         style={{ objectFit: 'cover', ...style }}

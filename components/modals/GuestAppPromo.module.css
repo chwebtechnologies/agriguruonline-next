@@ -204,6 +204,24 @@
   }
 }
 
+@media (max-width: 640px) {
+  .desktopLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .desktopCopy {
+    padding-inline: 16px;
+  }
+
+  .brand {
+    padding-inline-end: 44px;
+  }
+
+  .preview {
+    display: none;
+  }
+}
+
 .close {
   position: absolute;
   z-index: 1;

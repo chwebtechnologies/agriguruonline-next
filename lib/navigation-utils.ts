@@ -1,5 +1,12 @@
 export const RETURN_NAVIGATION_EVENT = 'agriguru:return-navigation'
 
+export function getEditorialRoute(href: string) {
+  const path = href.split(/[?#]/, 1)[0]
+  const match = /^\/(?:en|ar|zh|fr)\/(news|events|market-updates)(?:\/([^/]+))?\/?$/.exec(path)
+  if (!match || match[2] === 'rss.xml') return undefined
+  return { section: match[1], slug: match[2] }
+}
+
 export function navigateToReturnPage(href: string, push: (href: string) => void) {
   window.dispatchEvent(new CustomEvent(RETURN_NAVIGATION_EVENT, { detail: href }))
   push(href)

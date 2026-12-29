@@ -83,7 +83,7 @@ export default function HeroCarousel({ slides, dict }: { slides: HomeHeroSlide[]
                   </p>
                   <Link 
                     href={slide.link}
-                    prefetch={false}
+                    prefetch={isActive ? 'auto' : false}
                     data-analytics-action={`open_banner_${slide.id}`}
                     className="group/btn inline-flex items-center justify-center px-3 py-1.5 sm:px-4 sm:py-2 md:px-4 md:py-2 xl:px-5 xl:py-2 text-[10px] sm:text-[11px] md:text-xs xl:text-sm font-bold rounded-lg bg-white text-gray-900 hover:bg-gray-50 transition-all duration-300 shadow-[0_4px_14px_0_rgba(0,0,0,0.1)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.15)] hover:-translate-y-0.5"
                     tabIndex={isActive ? 0 : -1}

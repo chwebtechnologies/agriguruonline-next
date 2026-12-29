@@ -227,6 +227,7 @@ async function RelatedEvents({ lang, slug, imageBaseUrl, dateLocale }: {
                     alt={itemTitle}
                     title={itemTitle}
                     fill
+                    optimizeEditorialMedia
                     sizes="(max-width: 640px) 110px, 125px"
                     className="object-cover"
                   />

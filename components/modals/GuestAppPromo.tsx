@@ -2,7 +2,7 @@
 
 import Image from 'next/image'
 import { usePathname } from 'next/navigation'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { appStores } from '@/lib/app-stores'
 import { isUserLoggedIn } from '@/lib/auth-client'
 import type { SupportedLanguage } from '@/lib/seo'
@@ -12,7 +12,6 @@ const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
 const VISIT_KEY = 'ag_app_promo_visit_started'
 const COOLDOWN_KEY = 'ag_app_promo_cooldown'
-const DESKTOP_QUERY = '(min-width: 1024px) and (min-height: 500px) and (hover: hover) and (pointer: fine)'
 
 const translations = {
   en: {
@@ -73,16 +72,6 @@ function readCooldown(): Cooldown | null {
     // The current tab can still enforce the cooldown if storage is unavailable.
   }
   return null
-}
-
-function subscribeToDesktop(onChange: () => void) {
-  const media = window.matchMedia(DESKTOP_QUERY)
-  media.addEventListener('change', onChange)
-  return () => media.removeEventListener('change', onChange)
-}
-
-function isDesktop() {
-  return window.matchMedia(DESKTOP_QUERY).matches
 }
 
 function getDeviceStore() {
@@ -167,9 +156,7 @@ function DesktopPromo({ copy, dismiss, download }: { copy: Copy; dismiss: () => 
   )
 }
 
-function MobilePromo({ copy, lang, dismiss, download }: { copy: Copy; lang: SupportedLanguage; dismiss: () => void; download: () => void }) {
-  const store = getDeviceStore()
-
+function MobilePromo({ copy, storeHref, dismiss, download }: { copy: Copy; storeHref: string; dismiss: () => void; download: () => void }) {
   return (
     <aside className={styles.banner} aria-labelledby="app-promo-brand">
       <CloseButton label={copy.close} onClose={dismiss} />
@@ -187,7 +174,7 @@ function MobilePromo({ copy, lang, dismiss, download }: { copy: Copy; lang: Supp
         </div>
       </div>
       <a
-        href={store?.href ?? `/${lang}/download-application`}
+        href={storeHref}
         className={styles.bannerCta}
         onClick={download}
       >
@@ -202,7 +189,6 @@ export default function GuestAppPromo({ lang }: { lang: SupportedLanguage }) {
   const pathname = usePathname()
   const page = pathname?.split('/')[2]
   const eligiblePage = page !== 'login' && page !== 'register' && page !== 'download-application'
-  const desktop = useSyncExternalStore(subscribeToDesktop, isDesktop, () => false)
   const visitStart = useRef(0)
   const [lastAction, setLastAction] = useState<Cooldown | null>(null)
   const [show, setShow] = useState(false)
@@ -276,10 +262,11 @@ export default function GuestAppPromo({ lang }: { lang: SupportedLanguage }) {
   if (!show || !eligiblePage) return null
 
   const copy = translations[lang]
+  const store = getDeviceStore()
   const dismiss = () => defer(false)
   const download = () => defer(true)
 
-  return desktop
-    ? <DesktopPromo copy={copy} dismiss={dismiss} download={download} />
-    : <MobilePromo copy={copy} lang={lang} dismiss={dismiss} download={download} />
+  return store
+    ? <MobilePromo copy={copy} storeHref={store.href} dismiss={dismiss} download={download} />
+    : <DesktopPromo copy={copy} dismiss={dismiss} download={download} />
 }

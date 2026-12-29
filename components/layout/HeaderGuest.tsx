@@ -1,13 +1,15 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { Suspense, use, useState, useEffect, useRef } from 'react'
 import Link from '@/components/ui/FastLink'
 import CategoryLink from '@/components/category/CategoryLink'
 import Image from 'next/image'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { AppMenu } from '@/components/layout/AppMenu'
 import { useCompactHeader } from './useCompactHeader'
 import { HeaderSearch } from '@/components/search/HeaderSearch'
+
+type GuestCategories = Array<{ name: string; href: string }>
 
 interface HeaderGuestProps {
   dict?: {
@@ -53,8 +55,122 @@ interface HeaderGuestProps {
     common?: any
   }
   activeLang?: string
-  categories?: Array<{ name: string; href: string }>
+  categories?: GuestCategories
+  pendingCategories?: Promise<GuestCategories>
   loading?: boolean
+}
+
+function GuestSearchSkeleton() {
+  return <div aria-hidden="true" className="w-full h-10 rounded-full bg-muted border border-border motion-safe:animate-pulse" />
+}
+
+function GuestCategorySkeleton() {
+  return (
+    <div aria-hidden="true" className="flex items-center gap-5 motion-safe:animate-pulse">
+      <div className="h-4 w-12 bg-muted rounded" />
+      <div className="h-4 w-14 bg-muted rounded" />
+      <div className="h-4 w-10 bg-muted rounded" />
+    </div>
+  )
+}
+
+function GuestSearch({ categories, pendingCategories, ...props }: Omit<React.ComponentProps<typeof HeaderSearch>, 'categories'> & {
+  categories: GuestCategories
+  pendingCategories?: Promise<GuestCategories>
+}) {
+  return <HeaderSearch {...props} categories={pendingCategories ? use(pendingCategories) : categories} />
+}
+
+function GuestCategoryLinks({ categories, pendingCategories, pathname, activeLang, othersLabel }: {
+  categories: GuestCategories
+  pendingCategories?: Promise<GuestCategories>
+  pathname: string
+  activeLang: string
+  othersLabel: string
+}) {
+  const [width, setWidth] = useState(1280)
+
+  useEffect(() => {
+    const handleResize = () => setWidth(window.innerWidth)
+    // Defer to after first paint to avoid blocking main thread (TBT)
+    const raf = requestAnimationFrame(() => {
+      setWidth(window.innerWidth)
+    })
+    window.addEventListener('resize', handleResize)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize', handleResize)
+    }
+  }, [])
+
+  const categoriesList = pendingCategories ? use(pendingCategories) : categories
+
+  // Calculate dynamic fit based on estimated text width and max layout width
+  // width defaults to 1280 (SSR-safe), so initial render = after-hydration render → no CLS
+  const layoutWidth = Math.min(width, 1280)
+  const horizontalPadding = width >= 1280 ? 160 : (width >= 1024 ? 112 : 32)
+  const otherElementsWidth = 220
+  const availableWidth = Math.max(200, layoutWidth - horizontalPadding - otherElementsWidth)
+  let accumulatedWidth = 0
+  let fitCount = 0
+  const othersWidth = 100
+
+  for (let i = 0; i < categoriesList.length; i++) {
+    const cat = categoriesList[i]
+    const estimatedWidth = cat.name.length * 7.5 + 20
+    const neededSpace = (i === categoriesList.length - 1) ? estimatedWidth : (estimatedWidth + othersWidth)
+
+    if (accumulatedWidth + neededSpace <= availableWidth) {
+      accumulatedWidth += estimatedWidth
+      fitCount++
+    } else {
+      break
+    }
+  }
+
+  const finalFitCount = categoriesList.length > 0 ? Math.max(1, fitCount) : 0
+  const displayCategories = categoriesList.slice(0, finalFitCount)
+  const dropdownCategories = categoriesList.slice(finalFitCount)
+
+  return (
+    <>
+      {displayCategories.map((category) => {
+        const isActive = pathname === category.href
+        return (
+          <CategoryLink
+            key={category.href || category.name}
+            href={category.href}
+            isActive={isActive}
+            baseClassName="transition-colors border-y-2 border-t-transparent pt-1 pb-1"
+            activeClassName="text-primary border-b-primary font-extrabold"
+            inactiveClassName="text-muted-foreground border-b-transparent hover:text-foreground hover:border-b-primary font-bold"
+          >
+            {category.name}
+          </CategoryLink>
+        )
+      })}
+
+      {dropdownCategories.length > 0 && (
+        <div className="relative group">
+          <button className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground font-bold text-[16px] focus:outline-none border-y-2 border-t-transparent border-b-transparent hover:border-b-primary pt-1 pb-1">
+            <span>{othersLabel}</span>
+            <i className="fa-solid fa-chevron-down text-[11px] ml-1 text-muted-foreground group-hover:text-foreground"></i>
+          </button>
+          <div className={`absolute ${activeLang === 'ar' ? 'left-0' : 'right-0'} mt-3.5 w-48 rounded-md bg-card border border-border p-1.5 shadow-xl invisible opacity-0 group-hover:visible group-hover:opacity-100 transition-all duration-155 z-50`}>
+            {dropdownCategories.map((category) => (
+              <Link
+                key={category.href || category.name}
+                href={category.href}
+                className="block px-3.5 py-2.5 text-sm text-foreground hover:bg-muted hover:text-foreground rounded transition-colors"
+              >
+                {category.name}
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  )
 }
 
 export function AgriGuruLogo({ size = 48, className, priority = true }: { size?: number, className?: string, priority?: boolean }) {
@@ -80,7 +196,8 @@ interface HeaderGuestBaseProps extends HeaderGuestProps {
 export function HeaderGuestBase({
   dict: rawDict,
   activeLang = 'en',
-  categories: apiCategories = [],
+  categories = [],
+  pendingCategories,
   loading = false,
   pathname,
 }: HeaderGuestBaseProps) {
@@ -181,51 +298,6 @@ export function HeaderGuestBase({
 
 
 
-  const [width, setWidth] = useState(1280)
-
-  useEffect(() => {
-    const handleResize = () => setWidth(window.innerWidth)
-    // Defer to after first paint to avoid blocking main thread (TBT)
-    const raf = requestAnimationFrame(() => {
-      setWidth(window.innerWidth)
-    })
-    window.addEventListener('resize', handleResize)
-    return () => {
-      cancelAnimationFrame(raf)
-      window.removeEventListener('resize', handleResize)
-    }
-  }, [])
-
-
-  const categoriesList = apiCategories || []
-
-  // Calculate dynamic fit based on estimated text width and max layout width
-  // width defaults to 1280 (SSR-safe), so initial render = after-hydration render → no CLS
-  const layoutWidth = Math.min(width, 1280)
-  const horizontalPadding = width >= 1280 ? 160 : (width >= 1024 ? 112 : 32)
-  const otherElementsWidth = 220
-  const availableWidth = Math.max(200, layoutWidth - horizontalPadding - otherElementsWidth)
-  let accumulatedWidth = 0
-  let fitCount = 0
-  const othersWidth = 100
-
-  for (let i = 0; i < categoriesList.length; i++) {
-    const cat = categoriesList[i]
-    const estimatedWidth = cat.name.length * 7.5 + 20
-    const neededSpace = (i === categoriesList.length - 1) ? estimatedWidth : (estimatedWidth + othersWidth)
-
-    if (accumulatedWidth + neededSpace <= availableWidth) {
-      accumulatedWidth += estimatedWidth
-      fitCount++
-    } else {
-      break
-    }
-  }
-
-  const finalFitCount = categoriesList.length > 0 ? Math.max(1, fitCount) : 0
-  const displayCategories = categoriesList.slice(0, finalFitCount)
-  const dropdownCategories = categoriesList.slice(finalFitCount)
-
   if (!showHeader) return null
 
   return (
@@ -270,15 +342,16 @@ export function HeaderGuestBase({
 
             {/* Search bar next to logo */}
             <div className="flex-1 min-w-0 max-w-sm md:max-w-md lg:max-w-lg">
-              {loading ? (
-                <div className="w-full h-10 rounded-full bg-muted border border-border animate-pulse" />
-              ) : (
-                <HeaderSearch
-                  placeholder={dict.header?.search_placeholder}
-                  lang={activeLang}
-                  categories={categoriesList}
-                  dict={dict.common}
-                />
+              {loading ? <GuestSearchSkeleton /> : (
+                <Suspense fallback={<GuestSearchSkeleton />}>
+                  <GuestSearch
+                    placeholder={dict.header.search_placeholder}
+                    lang={activeLang}
+                    categories={categories}
+                    pendingCategories={pendingCategories}
+                    dict={dict.common}
+                  />
+                </Suspense>
               )}
             </div>
           </div>
@@ -378,48 +451,16 @@ export function HeaderGuestBase({
 
           <div ref={categoriesRef} className="flex-1 flex justify-end items-center gap-6 overflow-visible">
             <nav className="flex items-center gap-5 text-[16px] font-bold tracking-wide whitespace-nowrap">
-              {loading ? (
-                <div className="flex items-center gap-5">
-                  <div className="h-4 w-12 bg-muted animate-pulse rounded" />
-                  <div className="h-4 w-14 bg-muted animate-pulse rounded" />
-                  <div className="h-4 w-10 bg-muted animate-pulse rounded" />
-                </div>
-              ) : (
-                displayCategories.map((category) => {
-                  const isActive = pathname === category.href
-                  return (
-                    <CategoryLink
-                      key={category.href || category.name}
-                      href={category.href}
-                      isActive={isActive}
-                      baseClassName="transition-colors border-y-2 border-t-transparent pt-1 pb-1"
-                      activeClassName="text-primary border-b-primary font-extrabold"
-                      inactiveClassName="text-muted-foreground border-b-transparent hover:text-foreground hover:border-b-primary font-bold"
-                    >
-                      {category.name}
-                    </CategoryLink>
-                  )
-                })
-              )}
-
-              {dropdownCategories.length > 0 && !loading && (
-                <div className="relative group">
-                  <button className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground font-bold text-[16px] focus:outline-none border-y-2 border-t-transparent border-b-transparent hover:border-b-primary pt-1 pb-1">
-                    <span>{dict.header.categories.others}</span>
-                    <i className="fa-solid fa-chevron-down text-[11px] ml-1 text-muted-foreground group-hover:text-foreground"></i>
-                  </button>
-                  <div className={`absolute ${activeLang === 'ar' ? 'left-0' : 'right-0'} mt-3.5 w-48 rounded-md bg-card border border-border p-1.5 shadow-xl invisible opacity-0 group-hover:visible group-hover:opacity-100 transition-all duration-155 z-50`}>
-                    {dropdownCategories.map((category) => (
-                      <Link
-                        key={category.href || category.name}
-                        href={category.href}
-                        className="block px-3.5 py-2.5 text-sm text-foreground hover:bg-muted hover:text-foreground rounded transition-colors"
-                      >
-                        {category.name}
-                      </Link>
-                    ))}
-                  </div>
-                </div>
+              {loading ? <GuestCategorySkeleton /> : (
+                <Suspense fallback={<GuestCategorySkeleton />}>
+                  <GuestCategoryLinks
+                    categories={categories}
+                    pendingCategories={pendingCategories}
+                    pathname={pathname}
+                    activeLang={activeLang}
+                    othersLabel={dict.header.categories.others}
+                  />
+                </Suspense>
               )}
             </nav>
           </div>

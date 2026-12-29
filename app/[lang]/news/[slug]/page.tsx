@@ -254,6 +254,7 @@ async function RelatedNews({ lang, slug, categoryId, imageBaseUrl }: {
                       alt={itemTitle}
                       title={itemTitle}
                       fill
+                      optimizeEditorialMedia
                       sizes="(max-width: 640px) 110px, 130px"
                       className="object-cover"
                     />
