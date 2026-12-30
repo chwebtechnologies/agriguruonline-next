@@ -18,6 +18,12 @@ For the VPS, build from a clean checkout in CI or on a separate Linux builder wi
 
 Start the new release on a separate port with `npm start -- --port 3002` and check `/en` before switching the reverse proxy to it. Keep the previous release available until the new one passes the check.
 
+### Search favicon and company logo
+
+The homepage declares `/logo-128.png` as its favicon and `/logo.png` as the organization logo. If Cloudflare serves a stale `X-Robots-Tag: noindex` on either asset, use [Custom Purge by URL](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/) for the affected URLs on the canonical host. Include `/favicon.ico` and `/social-preview/homepage.jpeg` if they have the stale header too. Check the exact URLs without query parameters after purging. They should return HTTP 200 with an image content type and no `noindex` directive.
+
+Once the public responses are clean, request a homepage recrawl in [Google Search Console](https://developers.google.com/search/docs/appearance/favicon-in-search). Keep the favicon URL stable between releases.
+
 ### IndexNow
 
 Set `INDEXNOW_KEY` on the production web service and in the publishing job. Generate the key with `node -e "console.log(require('node:crypto').randomBytes(16).toString('hex'))"`. With indexing enabled, the canonical host serves the key at `/indexnow-key.txt`.

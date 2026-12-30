@@ -214,7 +214,7 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
       },
       {
-        // Only apply 1-year immutable caching to static media/font assets (NOT blanket .css/.js so /sw.js and non-hashed assets never get stuck stale).
+        // Cache static media and fonts for a year. Stable search branding URLs revalidate sooner.
         // Next.js automatically sets immutable Cache-Control on content-hashed /_next/static/* CSS & JS bundles in production.
         source: '/(.*).(webp|jpg|jpeg|png|svg|ico|woff2|woff|ttf)',
         headers: [
@@ -223,6 +223,10 @@ const nextConfig: NextConfig = {
             value: 'public, max-age=31536000, immutable',
           },
         ],
+      },
+      {
+        source: '/:asset(favicon\\.ico|logo-128\\.png|logo\\.png|social-preview/homepage\\.jpeg)',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, must-revalidate' }],
       },
     ];
   },
