@@ -531,7 +531,7 @@ export function HeaderSearch({
           }}
           placeholder={placeholder}
           autoComplete="off"
-          className="w-full h-10 rounded-lg sm:rounded-xl border border-border bg-muted/80 pl-9 rtl:pl-8 sm:pl-10 pr-9 rtl:pr-9 sm:pr-20 text-xs sm:text-[13.5px] font-medium text-foreground placeholder:text-muted-foreground focus:bg-card focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all duration-200 shadow-2xs [&::-webkit-search-cancel-button]:hidden"
+          className="w-full h-10 rounded-lg sm:rounded-xl border border-border bg-muted/80 pl-9 rtl:pl-8 sm:pl-10 pr-9 rtl:pr-9 sm:pr-20 text-xs sm:text-[13.5px] any-pointer-coarse:text-[16px] font-medium text-foreground placeholder:text-muted-foreground focus:bg-card focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all duration-200 shadow-2xs [&::-webkit-search-cancel-button]:hidden"
         />
 
         {query && (
@@ -831,6 +831,7 @@ export function HeaderSearch({
                 )}
               </div>
 
+              {/* iOS Safari can zoom on focus when the input font is smaller than 16px. */}
               <input
                 ref={mobileInputRef}
                 type="text"
@@ -858,7 +859,7 @@ export function HeaderSearch({
                 placeholder={placeholder}
                 autoComplete="off"
                 autoFocus
-                className="w-full h-10 rounded-lg sm:rounded-xl border border-border bg-muted/80 pl-9 rtl:pl-8 pr-9 rtl:pr-9 text-xs sm:text-[13.5px] font-medium text-foreground placeholder:text-muted-foreground focus:bg-card focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all duration-200 shadow-2xs [&::-webkit-search-cancel-button]:hidden"
+                className="w-full h-10 rounded-lg sm:rounded-xl border border-border bg-muted/80 pl-9 rtl:pl-8 pr-9 rtl:pr-9 text-[16px] font-medium text-foreground placeholder:text-muted-foreground focus:bg-card focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all duration-200 shadow-2xs [&::-webkit-search-cancel-button]:hidden"
               />
 
               {query && (
