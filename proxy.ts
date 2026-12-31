@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { executeRefreshToken } from '@/lib/auth-token';
-import { getCanonicalPublicSlug } from '@/lib/seo-policy';
+import { getCanonicalPublicSlug, SUPPORTED_LANGUAGES } from '@/lib/seo-policy';
 import { parseJwtPayload, sessionCookieNames } from '@/lib/auth-cookie';
 
-const locales = ['en', 'ar', 'zh', 'fr'];
+const locales: readonly string[] = SUPPORTED_LANGUAGES;
 const defaultLocale = 'en';
 
 // Basic in-memory rate limiter for Edge Runtime
@@ -224,14 +224,17 @@ export async function proxy(request: NextRequest) {
     return applyNewCookies(NextResponse.redirect(alertsUrl, 308));
   }
 
-  const legacyEditorialLocale = request.nextUrl.searchParams.get('lang_code');
-  if (
-    legacyEditorialLocale &&
-    locales.includes(legacyEditorialLocale) &&
-    /^\/(news|events)\/[^/.]+$/.test(pathname)
-  ) {
+  const publicPath = pathnameHasLocale ? pathname.slice(locale.length + 1) : pathname;
+  const legacyLocale = request.nextUrl.searchParams.get('lang_code');
+  const flyer = /^\/flyer\/([^/]+)$/.exec(publicPath);
+  const hasLegacyLocale = request.nextUrl.searchParams.has('lang_code');
+  const supportsLegacyLocale = /^\/(?:(?:news|events|market-updates)(?:\/[^/]+)?|product\/[^/]+|category\/[^/]+(?:\/[^/]+)?)$/.test(publicPath);
+  if (!isServerAction && (request.method === 'GET' || request.method === 'HEAD') &&
+      (flyer || (hasLegacyLocale && supportsLegacyLocale))) {
+    const targetLocale = pathnameHasLocale ? locale
+      : legacyLocale && locales.includes(legacyLocale) ? legacyLocale : defaultLocale;
     const localizedUrl = request.nextUrl.clone();
-    localizedUrl.pathname = `/${legacyEditorialLocale}${pathname}`;
+    localizedUrl.pathname = `/${targetLocale}${flyer ? `/market-updates/${flyer[1]}` : publicPath}`;
     localizedUrl.searchParams.delete('lang_code');
     return applyNewCookies(NextResponse.redirect(localizedUrl, 308));
   }

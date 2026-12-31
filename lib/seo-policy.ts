@@ -30,6 +30,7 @@ export const CMS_PAGE_SLUGS = [
 ] as const
 
 export const LEGACY_PUBLIC_SLUGS = {
+  'all-offers': 'latest-offers-for-buyers',
   about: 'about-us',
   contact: 'contact-us',
   'membership-plan': 'membership',

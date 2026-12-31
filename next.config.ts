@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 import path from "path";
 import { getIndexableHostname, getSiteUrl, LEGACY_PUBLIC_SLUGS, NO_INDEX_HEADER, PRIVATE_SEO_ROUTES, PRODUCTION_APEX_HOSTNAME, SUPPORTED_LANGUAGES } from "./lib/seo-policy";
 
-const englishLegacySlugs = ['about', 'contact', 'membership-plan', 'photo-gallery', 'download-app'];
+const englishLegacySlugs = ['about', 'contact', 'membership-plan', 'photo-gallery', 'download-app', 'all-offers'];
 const apexHostnamePattern = PRODUCTION_APEX_HOSTNAME.replace(/\./g, '\\.');
 
 const nextConfig: NextConfig = {
@@ -238,16 +238,6 @@ const nextConfig: NextConfig = {
         destination: `${getSiteUrl()}/:path*`,
         permanent: true,
       }] : []),
-      {
-        source: `/:lang(${SUPPORTED_LANGUAGES.join('|')})/flyer/:slug`,
-        destination: '/:lang/market-updates/:slug',
-        permanent: true,
-      },
-      {
-        source: '/flyer/:slug',
-        destination: '/en/market-updates/:slug',
-        permanent: true,
-      },
       {
         source: '/news/rss.xml',
         destination: '/en/news/rss.xml',
