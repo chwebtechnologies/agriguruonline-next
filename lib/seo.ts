@@ -233,7 +233,7 @@ export const SEO_DICTIONARY: Record<
   },
   contact: {
     en: {
-      title: 'Contact Us',
+      title: 'Contact Us & Customer Support',
       description: 'Get in touch with AgriGuru Online. Find our global office locations, contact information, customer support, and send us a message.',
       keywords: [
         'Contact AgriGuru',
@@ -923,13 +923,13 @@ export const SEO_DICTIONARY: Record<
     },
   },
   'user-guide': {
-    en: { title: 'User Guide', description: 'Get started with AgriGuru Online. Learn how to check commodity prices and freight rates, find trading opportunities and follow agricultural market updates.' },
+    en: { title: 'User Guide for Agricultural Traders', description: 'Get started with AgriGuru Online. Learn how to check commodity prices and freight rates, find trading opportunities and follow agricultural market updates.' },
     ar: { title: 'دليل البدء', description: 'ابدأ باستخدام AgriGuru Online وتعرّف على كيفية متابعة أسعار السلع الزراعية وأسعار الشحن والعثور على فرص التداول ومتابعة أخبار السوق.' },
     zh: { title: '快速入门指南', description: '通过 AgriGuru Online 快速入门指南，了解如何查询农产品价格和运费、寻找贸易机会，以及及时跟进农业市场动态。' },
     fr: { title: 'Guide de démarrage', description: 'Découvrez comment débuter sur AgriGuru Online, consulter les cours agricoles et les tarifs de fret, trouver des opportunités et suivre les marchés.' },
   },
   'user-manual': {
-    en: { title: 'User Manual', description: 'Follow the AgriGuru Online user manual for instructions on account setup, managing your company details, posting trade listings and using market tools.' },
+    en: { title: 'User Manual for Accounts & Trade Listings', description: 'Follow the AgriGuru Online user manual for instructions on account setup, managing your company details, posting trade listings and using market tools.' },
     ar: { title: 'دليل استخدام المنصة', description: 'اتبع دليل استخدام AgriGuru Online لإعداد حسابك وإدارة بيانات شركتك ونشر طلبات الشراء وعروض البيع واستخدام أدوات متابعة الأسواق.' },
     zh: { title: '平台使用手册', description: '查阅 AgriGuru Online 平台使用手册，了解如何设置账号、管理企业资料、发布采购和销售商机，以及使用市场行情工具。' },
     fr: { title: 'Manuel d’utilisation', description: 'Consultez le manuel AgriGuru Online pour configurer un compte, gérer les coordonnées de votre entreprise, publier des annonces et utiliser les outils de marché.' },
@@ -953,7 +953,7 @@ export const SEO_DICTIONARY: Record<
     fr: { title: 'Politique de remboursement et d’annulation', description: 'Consultez la politique AgriGuru Online sur les paiements, les annulations d’abonnement et les demandes de remboursement.' },
   },
   disclaimer: {
-    en: { title: 'Disclaimer', description: 'Read the AgriGuru Online disclaimer for information about the use of market data, analysis and other materials published on the agricultural trade platform.' },
+    en: { title: 'Market Data & Content Disclaimer', description: 'Read the AgriGuru Online disclaimer for information about the use of market data, analysis and other materials published on the agricultural trade platform.' },
     ar: { title: 'إخلاء المسؤولية', description: 'اقرأ إخلاء المسؤولية لدى AgriGuru Online للاطّلاع على المعلومات المتعلقة باستخدام بيانات السوق والتحليلات والمواد المنشورة على منصة التجارة الزراعية.' },
     zh: { title: '免责声明', description: '查阅 AgriGuru Online 的免责声明，了解使用平台发布的农业市场数据、市场分析及其他内容时应注意的事项。' },
     fr: { title: 'Avis de non-responsabilité', description: 'Consultez l’avis de non-responsabilité d’AgriGuru Online concernant l’utilisation des données de marché, des analyses et des autres contenus publiés.' },
@@ -966,7 +966,7 @@ export const SEO_DICTIONARY: Record<
   },
   career: {
     en: {
-      title: 'Careers - Join AgriGuru Online',
+      title: 'Careers in AgriTech & Commodity Trading',
       description: 'Explore career opportunities and open positions at AgriGuru Online. Shape the future of global agricultural commodity trading and AgriTech.',
       keywords: ['AgriGuru careers', 'AgriTech jobs', 'commodity trading careers', 'jobs in agriculture tech', 'agriguru online hiring'],
     },

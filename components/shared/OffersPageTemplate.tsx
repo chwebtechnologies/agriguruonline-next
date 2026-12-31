@@ -150,6 +150,7 @@ async function OffersInquiriesFeed({
 
       {(() => {
         const siteUrl = getSiteUrl();
+        const pageUrl = `${siteUrl}/${lang}/${offerType === 'SELLER' ? 'latest-inquiries-for-sellers' : 'latest-offers-for-buyers'}`;
         const schema = [
           {
             "@context": "https://schema.org",
@@ -165,30 +166,28 @@ async function OffersInquiriesFeed({
                 "@type": "ListItem",
                 "position": 2,
                 "name": pageTitle,
-                "item": `${siteUrl}/${lang}/${offerType === 'SELLER' ? 'latest-inquiries-for-sellers' : 'latest-offers-for-buyers'}`
+                "item": pageUrl
               }
             ]
           },
           {
             "@context": "https://schema.org",
-            "@type": "ItemList",
-            "itemListElement": inquiries.map((inquiry, index) => {
-              return {
+            "@type": "CollectionPage",
+            "name": pageTitle,
+            "url": pageUrl,
+            "publisher": {
+              "@type": "Organization",
+              "name": "AgriGuru Online",
+              "url": siteUrl
+            },
+            "mainEntity": {
+              "@type": "ItemList",
+              "itemListElement": inquiries.map((inquiry, index) => ({
                 "@type": "ListItem",
                 "position": index + 1,
-                "item": {
-                  "@type": "Offer",
-                  "name": `${inquiry.product.name} - ${inquiry.product.country.name}`,
-                  "url": `${siteUrl}/${lang}/${offerType === 'SELLER' ? 'latest-inquiries-for-sellers' : 'latest-offers-for-buyers'}`,
-                  "priceCurrency": "USD",
-                  "availability": "https://schema.org/InStock",
-                  "seller": {
-                    "@type": "Organization",
-                    "name": "AgriGuru Online"
-                  }
-                }
-              }
-            })
+                "name": `${inquiry.product.name} - ${inquiry.product.country.name}`
+              }))
+            }
           }
         ];
 

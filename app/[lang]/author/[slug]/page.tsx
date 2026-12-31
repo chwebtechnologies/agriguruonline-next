@@ -382,7 +382,6 @@ export default async function AuthorPage(props: AuthorPageProps) {
                       <AuthorNewsCard
                         article={article}
                         lang={lang}
-                        dict={dict}
                         priority={index === 0}
                       />
                     </div>

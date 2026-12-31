@@ -249,6 +249,7 @@ export default async function CareerPage(props: {
               "publisher": {
                 "@type": "Organization",
                 "name": "AgriGuru Online",
+                "url": getSiteUrl(),
                 "logo": {
                   "@type": "ImageObject",
                   "url": `${getSiteUrl()}/logo.png`,

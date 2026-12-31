@@ -21,7 +21,7 @@ export async function generateMetadata(
   const lang = getSafeLanguage(params?.lang)
 
   const titles: Record<string, string> = {
-    en: 'Products',
+    en: 'Agricultural Commodity Catalog',
     ar: 'المنتجات',
     zh: '产品',
     fr: 'Produits',

@@ -7,14 +7,12 @@ import { getAssetsUrl } from '@/lib/api-utils'
 interface AuthorNewsCardProps {
   article: AuthorNewsArticle
   lang: string
-  dict?: any
   priority?: boolean
 }
 
 export default function AuthorNewsCard({
   article,
   lang,
-  dict = {},
   priority = false,
 }: AuthorNewsCardProps) {
   const title = article.title || ''
@@ -44,8 +42,6 @@ export default function AuthorNewsCard({
   } catch {
     formattedDate = ''
   }
-
-  const readMoreText = dict?.common?.read_more || 'Read More'
 
   return (
     <article className="group flex flex-col rounded-2xl bg-card border border-border overflow-hidden hover:shadow-lg transition-all duration-300 shadow-xs h-full">
@@ -85,19 +81,7 @@ export default function AuthorNewsCard({
           </h3>
         </div>
 
-        <div className="flex items-center justify-between mt-auto border-t border-border pt-2">
-          <FastLink
-            href={`/${lang}/news/${article.slug}`}
-            aria-label={`${readMoreText}: ${title}`}
-            className="text-[12px] uppercase tracking-wide font-bold text-sky-700 dark:text-sky-400 hover:opacity-80 transition-opacity inline-flex items-center gap-1.5 group/link min-h-[36px] py-1.5"
-          >
-            <span>{readMoreText}</span>
-            <i
-              className="fa-solid fa-arrow-right text-[10px] group-hover/link:translate-x-1 transition-transform"
-              aria-hidden="true"
-            ></i>
-          </FastLink>
-
+        <div className="flex items-center justify-end mt-auto border-t border-border pt-2">
           <ShareButton
             title={title}
             url={`/${lang}/news/${article.slug}`}

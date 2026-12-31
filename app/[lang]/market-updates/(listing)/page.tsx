@@ -7,7 +7,7 @@ import { notFound } from 'next/navigation'
 import type { MarketUpdatesResponse } from '@/types/marketUpdates'
 import { Suspense } from 'react'
 import MarketUpdatesGridSkeleton from './MarketUpdatesGridSkeleton'
-import { getAssetsUrl, withTimeout } from '@/lib/api-utils';
+import { withTimeout } from '@/lib/api-utils';
 import { cmsService, MARKET_UPDATES_PAGE_SIZE } from '@/lib/api/cms.service';
 import { getDictionary } from '@/app/[lang]/dictionaries';
 import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry';
@@ -84,7 +84,6 @@ async function MarketUpdatesFeed({ lang, currentPage, limit, data, dict }: {
   const flyers = updatesData?.data?.flyers || []
   const totalItems = updatesData?.data?.total || 0
   const totalPages = Math.ceil(totalItems / limit)
-  const assetsUrl = getAssetsUrl()
 
   return !updatesData ? (
     <ServerTimeoutRetry
@@ -140,18 +139,7 @@ async function MarketUpdatesFeed({ lang, currentPage, limit, data, dict }: {
             "itemListElement": flyers.map((flyer, index) => ({
               "@type": "ListItem",
               "position": index + 1,
-              "item": {
-                "@type": "Article",
-                "headline": flyer.translations?.find((t: any) => t.lang_code === lang)?.title || flyer.title || flyer.slug,
-                "image": [
-                  flyer.thumbnail?.startsWith('http')
-                    ? flyer.thumbnail
-                    : flyer.thumbnail
-                      ? `${assetsUrl}/${flyer.thumbnail}`
-                      : `${siteUrl}/logo.png`
-                ],
-                "url": `${siteUrl}/${lang}/market-updates/${flyer.slug}`
-              }
+              "url": `${siteUrl}/${lang}/market-updates/${flyer.slug}`
             }))
           }
         ];

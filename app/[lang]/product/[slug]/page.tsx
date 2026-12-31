@@ -32,7 +32,7 @@ const getProductDescription = cache((
 ) => {
   const html = sanitizePageContent(source, name)
   const text = getProductDescriptionText(html)
-  if (text) return { html, text }
+  if (Array.from(text).length >= (lang === 'zh' ? 48 : 115)) return { html, summary: '' }
 
   const intro = {
     en: `Explore ${name} on AgriGuru Online and submit a buying or selling inquiry.`,
@@ -52,7 +52,7 @@ const getProductDescription = cache((
     zh: `原产国：${origin}。`,
     fr: `Pays d’origine : ${origin}.`,
   }[lang]
-  return { html: '', text: [intro[lang], categoryText, originText].filter(Boolean).join(' ') }
+  return { html, summary: [intro[lang], categoryText, originText].filter(Boolean).join(' ') }
 })
 
 export async function generateMetadata(
@@ -474,13 +474,14 @@ async function ProductDetailContent({ product, lang, slug }: { product: ProductD
           <i className="fa-regular fa-file-lines text-brand-blue" aria-hidden="true"></i>
           {common.description}
         </h2>
-        {description.html ? (
+        {description.summary && (
+          <p className="mb-2 text-sm text-muted-foreground leading-relaxed last:mb-0">{description.summary}</p>
+        )}
+        {description.html && (
           <div
             className="prose prose-sm dark:prose-invert max-w-none text-muted-foreground leading-relaxed"
             dangerouslySetInnerHTML={{ __html: description.html }}
           />
-        ) : (
-          <p className="text-sm text-muted-foreground leading-relaxed">{description.text}</p>
         )}
       </article>
       

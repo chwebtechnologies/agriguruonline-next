@@ -14,7 +14,7 @@ export async function generateStaticParams() {
   return [{ lang: 'en' }, { lang: 'ar' }, { lang: 'zh' }, { lang: 'fr' }]
 }
 
-import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, getTextExcerpt, serializeJsonLd } from '@/lib/seo';
+import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo';
 
 export async function generateMetadata(
   props: { params: Promise<{ lang: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }
@@ -136,18 +136,11 @@ async function MarketReportsGrid({ lang, page, limit, search, categoryId, readLa
           {
             "@context": "https://schema.org",
             "@type": "ItemList",
-            "itemListElement": reports.map((report, index) => {
-              return {
-                "@type": "ListItem",
-                "position": index + 1,
-                "item": {
-                  "@type": "Article",
-                  "headline": report.title,
-                  "description": getTextExcerpt(report.description, 160),
-                  "url": `${siteUrl}${report.href}`
-                }
-              }
-            })
+            "itemListElement": reports.map((report, index) => ({
+              "@type": "ListItem",
+              "position": index + 1,
+              "url": `${siteUrl}${report.href}`
+            }))
           }
         ];
 
