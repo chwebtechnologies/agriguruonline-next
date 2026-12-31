@@ -604,10 +604,10 @@ export default function MobileCommodityChart({
   const [refreshAlerts, setRefreshAlerts] = useState<number>(0);
   const [chartAiPredicts, setChartAiPredicts] = useState<any[]>([]);
   const [isFetchingAiPredicts, setIsFetchingAiPredicts] = useState<boolean>(false);
-  const [refreshAiPredicts, setRefreshAiPredicts] = useState<number>(0);
   const [isCheckingAnalysisLimit, setIsCheckingAnalysisLimit] = useState(false);
   const [isAnalysing, setIsAnalysing] = useState<boolean>(false);
   const [aiAnalysis, setAiAnalysis] = useState<string>('');
+  const isAnalysisOpen = isAnalysing || Boolean(aiAnalysis);
   const historicalRef = useRef<HTMLDivElement>(null);
   const chartPlotRef = useRef<HTMLDivElement>(null);
   const mainScrollContainerRef = useRef<HTMLDivElement>(null);
@@ -709,6 +709,10 @@ export default function MobileCommodityChart({
 
   const handleAIPredictClick = async () => {
     if (isAnalysing || abortControllerRef.current) return;
+    if (aiAnalysis) {
+      selectChartTab('AI Predict');
+      return;
+    }
     chartAction('predict', 'request');
 
     const controller = new AbortController();
@@ -939,7 +943,6 @@ export default function MobileCommodityChart({
         if (!completed) setAiAnalysis('');
         if (completed) {
           chartAction('predict', 'request', 'success');
-          setRefreshAiPredicts(prev => prev + 1);
         }
       }
       abortControllerRef.current = null;
@@ -1204,10 +1207,10 @@ export default function MobileCommodityChart({
     return () => { isMounted = false; };
   }, [activeTab, item.id, item.product, item.pol, lang, refreshAlerts, targetIds, apiProduct]);
 
-  // Fetch AI predictions when tab is active
+  // Load saved predictions after the active report has closed.
   useEffect(() => {
     let isMounted = true;
-    if (activeTab === 'AI Predict') {
+    if (activeTab === 'AI Predict' && !isAnalysisOpen) {
       const fetchAiPredicts = async () => {
         setIsFetchingAiPredicts(true);
         try {
@@ -1279,7 +1282,7 @@ export default function MobileCommodityChart({
       fetchAiPredicts();
     }
     return () => { isMounted = false; };
-  }, [activeTab, item.id, item.product, item.pol, lang, refreshAiPredicts, targetIds, apiProduct]);
+  }, [activeTab, isAnalysisOpen, item.id, item.product, item.pol, lang, targetIds, apiProduct]);
 
   // Scroll to initially expanded card
   useEffect(() => {
@@ -3025,32 +3028,16 @@ export default function MobileCommodityChart({
             ) : activeTab === 'AI Predict' ? (
               <div className="space-y-3.5">
                 {/* 1. Live/Active AI Price Analysis Box (when analysing OR analysis is available) */}
-                {(isAnalysing || aiAnalysis || analysisError) && (
+                {(isAnalysisOpen || analysisError) && (
                   <div ref={aiCardRef} className="bg-card rounded-2xl border border-border p-3.5 sm:p-5 shadow-xs flex flex-col">
-                    <div className="flex items-center justify-between mb-4 border-b border-border pb-3">
-                       <div className="flex items-center gap-2.5">
-                         <div className="w-8 h-8 rounded-full bg-brand-blue/10 text-brand-blue flex items-center justify-center text-sm font-bold shadow-xs shrink-0">
-                           <i className="fa-solid fa-microchip"></i>
-                         </div>
-                         <div>
-                           <h2 className="text-base font-bold text-foreground sm:text-lg">AI Price Analysis</h2>
-                           {analysisWasCached && <p className="text-xs text-muted-foreground">Previously generated analysis</p>}
-                         </div>
-                       </div>
-                       <div className="flex items-center gap-2">
-                         {aiAnalysis && !isAnalysing && (
-                           <button 
-                             onClick={() => {
-                               setAiAnalysis('');
-                               setAnalysisWasCached(false);
-                             }} 
-                             className="text-[11px] font-bold bg-muted hover:bg-muted/80 text-foreground px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
-                             title="Close analysis"
-                           >
-                             <i className="fa-solid fa-xmark"></i>
-                           </button>
-                         )}
-                       </div>
+                    <div className="flex items-center gap-2.5 mb-4 border-b border-border pb-3">
+                      <div className="w-8 h-8 rounded-full bg-brand-blue/10 text-brand-blue flex items-center justify-center text-sm font-bold shadow-xs shrink-0">
+                        <i className="fa-solid fa-microchip"></i>
+                      </div>
+                      <div>
+                        <h2 className="text-base font-bold text-foreground sm:text-lg">AI Price Analysis</h2>
+                        {analysisWasCached && <p className="text-xs text-muted-foreground">Previously generated analysis</p>}
+                      </div>
                     </div>
                     
                     {analysisError && <p className="text-sm text-brand-red" role="alert">{analysisError}</p>}
@@ -3095,13 +3082,26 @@ export default function MobileCommodityChart({
                     ) : aiAnalysis ? (
                       <div className="min-w-0">
                         <AIPredictReport markdown={aiAnalysis} />
-                        {isAnalysing && (
+                        {isAnalysing ? (
                           <div className="mt-4 flex items-center gap-2 border-t border-border pt-3 text-sm font-medium text-brand-blue" role="status">
                             <span className="relative flex h-2.5 w-2.5">
                               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-blue opacity-75"></span>
                               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-brand-blue"></span>
                             </span>
                             <span className="animate-pulse">Thinking & writing analysis...</span>
+                          </div>
+                        ) : (
+                          <div className="mt-4 flex justify-end border-t border-border pt-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAiAnalysis('');
+                                setAnalysisWasCached(false);
+                              }}
+                              className="cursor-pointer rounded-xl bg-brand-blue px-5 py-2.5 text-[13px] font-bold text-white hover:bg-brand-blue/90 active:scale-95"
+                            >
+                              Save Result
+                            </button>
                           </div>
                         )}
                       </div>
@@ -3110,7 +3110,7 @@ export default function MobileCommodityChart({
                 )}
 
                 {/* 2. AI Predict Records List (matching Alert Setups pattern) */}
-                {isFetchingAiPredicts && chartAiPredicts.length === 0 ? (
+                {isAnalysisOpen ? null : isFetchingAiPredicts && chartAiPredicts.length === 0 ? (
                   <div className="grid grid-cols-1 gap-3 sm:gap-4">
                     <div className="bg-card border border-border rounded-xl shadow-sm p-4 sm:p-5 flex items-stretch gap-4 sm:gap-5 h-[100px] sm:h-[110px] animate-pulse">
                       <div className="flex flex-col items-center shrink-0 w-6">
@@ -3208,7 +3208,7 @@ export default function MobileCommodityChart({
                       <i className="fa-solid fa-microchip"></i> {isAnalysing ? 'Analyzing...' : 'Run New AI Analysis'}
                     </button>
                   </div>
-                ) : !aiAnalysis && !isAnalysing ? (
+                ) : (
                   <div className="bg-card rounded-2xl border border-border p-3.5 sm:p-4 shadow-xs flex flex-col items-center justify-center py-12">
                     <div className="w-12 h-12 rounded-full bg-brand-blue/10 text-brand-blue flex items-center justify-center text-xl font-bold mb-3 shadow-xs">
                       <i className="fa-solid fa-microchip"></i>
@@ -3223,7 +3223,7 @@ export default function MobileCommodityChart({
                       <i className="fa-solid fa-microchip"></i> {isAnalysing ? 'Analyzing...' : 'Run AI Analysis'}
                     </button>
                   </div>
-                ) : null}
+                )}
               </div>
             ) : activeTab === 'Historical' ? (
               /* TAB 4: DATE-WISE MARKET COMMENTARY VIEW (ONLY DATES WITH COMMENTS) */
