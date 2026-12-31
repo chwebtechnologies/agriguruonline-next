@@ -26,7 +26,9 @@ AgriGuru Online serves localized public market and editorial content alongside a
 
 ## Search indexing
 
-Public sitemaps list canonical locale URLs. Add legacy single-segment aliases to `LEGACY_PUBLIC_SLUGS` in [seo-policy.ts](../lib/seo-policy.ts) so redirects, sitemap exclusions and footer links agree. Public routes keep their route-level loading skeletons for slow navigation. Missing pages render the not-found UI with a noindex directive. When a loading response has already started streaming, its HTTP status can remain 200.
+Public sitemaps list canonical locale URLs. Add legacy single-segment aliases to `LEGACY_PUBLIC_SLUGS` in [seo-policy.ts](../lib/seo-policy.ts) so redirects, sitemap exclusions and footer links agree. Legacy news and event detail links with a supported `lang_code` redirect permanently to the matching locale prefix and drop that parameter.
+
+The product detail route shows a loading skeleton while it fetches the product. A missing product renders the not-found screen with `noindex`. If the skeleton has already started streaming, the HTTP status can remain 200. The buy and sell controls open the inquiry flow directly, and existing links with `?action=buy` or `?action=sell` still open the flow.
 
 After deploying an indexing fix, check the affected URLs on the canonical production host, including the initial HTTP status, canonical, robots directives and sitemap entry. Use the affected URL examples in Search Console to validate the fix. Private routes, equivalent redirects and canonical alternates can appear in the exclusion report by design.
 

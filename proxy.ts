@@ -224,6 +224,18 @@ export async function proxy(request: NextRequest) {
     return applyNewCookies(NextResponse.redirect(alertsUrl, 308));
   }
 
+  const legacyEditorialLocale = request.nextUrl.searchParams.get('lang_code');
+  if (
+    legacyEditorialLocale &&
+    locales.includes(legacyEditorialLocale) &&
+    /^\/(news|events)\/[^/.]+$/.test(pathname)
+  ) {
+    const localizedUrl = request.nextUrl.clone();
+    localizedUrl.pathname = `/${legacyEditorialLocale}${pathname}`;
+    localizedUrl.searchParams.delete('lang_code');
+    return applyNewCookies(NextResponse.redirect(localizedUrl, 308));
+  }
+
   const isUnlocalizedAlerts = pathname === '/alerts';
   const isAlertsRoute = isUnlocalizedAlerts || (pathnameHasLocale && pathname === `/${locale}/alerts`);
   const isProtectedRoute = isAlertsRoute || /^\/[a-z]{2}\/(dashboard|profile|my-inquiries|my-offers|become-member|smart-docs)/.test(pathname);

@@ -130,10 +130,6 @@ export function ProductActionButtons({
   const isBuyer = effectiveUserType === 'buyer';
   const isSeller = effectiveUserType === 'seller';
 
-  const addProductHref = `/${lang}/product/${encodeURIComponent(productSlugOrId)}`;
-  const buyHref = `/${lang}/product/${encodeURIComponent(productSlugOrId)}?action=buy`;
-  const sellHref = `/${lang}/product/${encodeURIComponent(productSlugOrId)}?action=sell`;
-
   let sizeClass = 'min-h-[44px] py-2.5 sm:py-3 px-4 text-sm md:text-base rounded-xl whitespace-nowrap'; // lg/md
   if (size === 'sm') {
     sizeClass = 'min-h-[32px] sm:min-h-[36px] py-1 sm:py-1.5 px-1 sm:px-2 text-[11px] min-[390px]:text-xs sm:text-xs rounded-md whitespace-nowrap';
@@ -141,9 +137,7 @@ export function ProductActionButtons({
     sizeClass = 'min-h-[36px] sm:min-h-[40px] py-1.5 sm:py-2 px-1.5 sm:px-2.5 text-xs sm:text-sm rounded-lg whitespace-nowrap';
   }
 
-  const handleActionClick = async (e: Pick<React.MouseEvent, 'preventDefault'>, action: 'buy' | 'sell' | 'add', fallbackHref: string) => {
-    e.preventDefault();
-    
+  const handleActionClick = async (action: 'buy' | 'sell' | 'add') => {
     // Check if user is logged in via cookie
     const hasAuth = Boolean(
       effectiveUserType ||
@@ -301,8 +295,8 @@ export function ProductActionButtons({
           {/* Add Product: Top row on mobile (order-1 col-span-2), Middle column on desktop (sm:order-2 sm:col-span-1) */}
           <ActionButton 
             variant="add" 
-            href={undefined}
-            onClick={(e) => handleActionClick(e, 'add', addProductHref)}
+            type="button"
+            onClick={() => handleActionClick('add')}
             className={`${sizeClass} shadow-sm order-1 col-span-2 sm:order-2 sm:col-span-1 w-full ${isLoading && modalAction === 'add' ? 'opacity-70 pointer-events-none' : ''}`}
             disabled={isLoading && modalAction === 'add'}
           >
@@ -312,11 +306,11 @@ export function ProductActionButtons({
           {/* Buy: Bottom-left on mobile (order-2 col-span-1), 1st column on desktop (sm:order-1 sm:col-span-1) */}
           <ActionButton 
             variant="buy" 
-            href={isBuyer ? undefined : buyHref}
+            type="button"
             className={`${sizeClass} shadow-sm order-2 col-span-1 sm:order-1 sm:col-span-1 w-full ${isSeller ? 'opacity-50 cursor-not-allowed' : ''} ${isLoading && modalAction === 'buy' ? 'opacity-70 pointer-events-none' : ''}`}
             disabled={isSeller || (isLoading && modalAction === 'buy')}
             title={isSeller ? (common?.only_buyer_can_buy || "Only Buyer accounts can purchase products.") : undefined}
-            onClick={(e) => !isSeller ? handleActionClick(e, 'buy', buyHref) : undefined}
+            onClick={() => !isSeller ? handleActionClick('buy') : undefined}
           >
             {isLoading && modalAction === 'buy' ? 'Loading...' : common.buy}
           </ActionButton>
@@ -324,11 +318,11 @@ export function ProductActionButtons({
           {/* Sell: Bottom-right on mobile (order-3 col-span-1), 3rd column on desktop (sm:order-3 sm:col-span-1) */}
           <ActionButton 
             variant="sell" 
-            href={isSeller ? undefined : sellHref}
+            type="button"
             className={`${sizeClass} shadow-sm order-3 col-span-1 sm:order-3 sm:col-span-1 w-full ${isBuyer ? 'opacity-50 cursor-not-allowed' : ''} ${isLoading && modalAction === 'sell' ? 'opacity-70 pointer-events-none' : ''}`}
             disabled={isBuyer || (isLoading && modalAction === 'sell')}
             title={isBuyer ? (common?.only_seller_can_sell || "Only Seller accounts can offer products for sale.") : undefined}
-            onClick={(e) => !isBuyer ? handleActionClick(e, 'sell', sellHref) : undefined}
+            onClick={() => !isBuyer ? handleActionClick('sell') : undefined}
           >
             {isLoading && modalAction === 'sell' ? 'Loading...' : common.sell}
           </ActionButton>
@@ -341,8 +335,8 @@ export function ProductActionButtons({
         <div className={`flex flex-col gap-1.5 sm:gap-2 w-full ${className}`}>
           <ActionButton 
             variant="add" 
-            href={undefined}
-            onClick={(e) => handleActionClick(e, 'add', addProductHref)}
+            type="button"
+            onClick={() => handleActionClick('add')}
             className={`${sizeClass} shadow-sm w-full ${isLoading && modalAction === 'add' ? 'opacity-70 pointer-events-none' : ''}`}
             disabled={isLoading && modalAction === 'add'}
           >
@@ -352,22 +346,22 @@ export function ProductActionButtons({
           <div className="grid grid-cols-2 gap-1.5 sm:gap-2 w-full">
             <ActionButton 
               variant="buy" 
-              href={isBuyer ? undefined : buyHref}
+              type="button"
               className={`${sizeClass} shadow-sm w-full ${isSeller ? 'opacity-50 cursor-not-allowed' : ''} ${isLoading && modalAction === 'buy' ? 'opacity-70 pointer-events-none' : ''}`}
               disabled={isSeller || (isLoading && modalAction === 'buy')}
               title={isSeller ? (common?.only_buyer_can_buy || "Only Buyer accounts can purchase products.") : undefined}
-              onClick={(e) => !isSeller ? handleActionClick(e, 'buy', buyHref) : undefined}
+              onClick={() => !isSeller ? handleActionClick('buy') : undefined}
             >
               {isLoading && modalAction === 'buy' ? 'Loading...' : common.buy}
             </ActionButton>
 
             <ActionButton 
               variant="sell" 
-              href={isSeller ? undefined : sellHref}
+              type="button"
               className={`${sizeClass} shadow-sm w-full ${isBuyer ? 'opacity-50 cursor-not-allowed' : ''} ${isLoading && modalAction === 'sell' ? 'opacity-70 pointer-events-none' : ''}`}
               disabled={isBuyer || (isLoading && modalAction === 'sell')}
               title={isBuyer ? (common?.only_seller_can_sell || "Only Seller accounts can offer products for sale.") : undefined}
-              onClick={(e) => !isBuyer ? handleActionClick(e, 'sell', sellHref) : undefined}
+              onClick={() => !isBuyer ? handleActionClick('sell') : undefined}
             >
               {isLoading && modalAction === 'sell' ? 'Loading...' : common.sell}
             </ActionButton>
@@ -379,9 +373,9 @@ export function ProductActionButtons({
     // fallback / inline
     return (
       <div className={`flex items-center gap-1.5 sm:gap-2 w-full flex-nowrap ${className}`}>
-        <ActionButton variant="add" href={undefined} onClick={(e) => handleActionClick(e, 'add', addProductHref)} disabled={isLoading && modalAction === 'add'} className={`flex-1 min-w-0 ${sizeClass} shadow-sm ${isLoading && modalAction === 'add' ? 'opacity-70 pointer-events-none' : ''}`}>{isLoading && modalAction === 'add' ? 'Loading...' : common.addProduct}</ActionButton>
-        <ActionButton variant="buy" href={isBuyer ? undefined : buyHref} disabled={isSeller || (isLoading && modalAction === 'buy')} className={`flex-1 min-w-0 ${sizeClass} shadow-sm ${isLoading && modalAction === 'buy' ? 'opacity-70 pointer-events-none' : ''}`} title={isSeller ? (common?.only_buyer_can_buy || "Only Buyer accounts can purchase products.") : undefined} onClick={(e) => !isSeller ? handleActionClick(e, 'buy', buyHref) : undefined}>{isLoading && modalAction === 'buy' ? 'Loading...' : common.buy}</ActionButton>
-        <ActionButton variant="sell" href={isSeller ? undefined : sellHref} disabled={isBuyer || (isLoading && modalAction === 'sell')} className={`flex-1 min-w-0 ${sizeClass} shadow-sm ${isLoading && modalAction === 'sell' ? 'opacity-70 pointer-events-none' : ''}`} title={isBuyer ? (common?.only_seller_can_sell || "Only Seller accounts can offer products for sale.") : undefined} onClick={(e) => !isBuyer ? handleActionClick(e, 'sell', sellHref) : undefined}>{isLoading && modalAction === 'sell' ? 'Loading...' : common.sell}</ActionButton>
+        <ActionButton variant="add" type="button" onClick={() => handleActionClick('add')} disabled={isLoading && modalAction === 'add'} className={`flex-1 min-w-0 ${sizeClass} shadow-sm ${isLoading && modalAction === 'add' ? 'opacity-70 pointer-events-none' : ''}`}>{isLoading && modalAction === 'add' ? 'Loading...' : common.addProduct}</ActionButton>
+        <ActionButton variant="buy" type="button" disabled={isSeller || (isLoading && modalAction === 'buy')} className={`flex-1 min-w-0 ${sizeClass} shadow-sm ${isLoading && modalAction === 'buy' ? 'opacity-70 pointer-events-none' : ''}`} title={isSeller ? (common?.only_buyer_can_buy || "Only Buyer accounts can purchase products.") : undefined} onClick={() => !isSeller ? handleActionClick('buy') : undefined}>{isLoading && modalAction === 'buy' ? 'Loading...' : common.buy}</ActionButton>
+        <ActionButton variant="sell" type="button" disabled={isBuyer || (isLoading && modalAction === 'sell')} className={`flex-1 min-w-0 ${sizeClass} shadow-sm ${isLoading && modalAction === 'sell' ? 'opacity-70 pointer-events-none' : ''}`} title={isBuyer ? (common?.only_seller_can_sell || "Only Seller accounts can offer products for sale.") : undefined} onClick={() => !isBuyer ? handleActionClick('sell') : undefined}>{isLoading && modalAction === 'sell' ? 'Loading...' : common.sell}</ActionButton>
       </div>
     );
   };
@@ -392,10 +386,7 @@ export function ProductActionButtons({
       <Suspense fallback={null}>
         <ProductActionFromUrl
           productSlugOrId={productSlugOrId}
-          onAction={(action) => {
-            const event = { preventDefault() {} };
-            void handleActionClick(event, action, `/${lang}/product/${encodeURIComponent(productSlugOrId)}`);
-          }}
+          onAction={handleActionClick}
         />
       </Suspense>
       
