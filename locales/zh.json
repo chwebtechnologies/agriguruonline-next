@@ -101,6 +101,7 @@
     "no_ai_predictions_desc": "您尚未对该商品运行任何 AI 价格预测。"
   },
   "common": {
+    "activity_retry": "无法加载最新数据。重试",
     "listen_article": "立即收听本文",
     "listen_news": "立即收听本条新闻",
     "listen_event": "立即收听本场活动",

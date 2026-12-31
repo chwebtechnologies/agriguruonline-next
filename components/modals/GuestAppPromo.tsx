@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { appStores } from '@/lib/app-stores'
 import { isUserLoggedIn } from '@/lib/auth-client'
 import type { SupportedLanguage } from '@/lib/seo'
+import { queuePushInviteAfterAppDismissal } from '@/components/layout/pushInvite'
 import styles from './GuestAppPromo.module.css'
 
 const MINUTE = 60_000
@@ -263,7 +264,10 @@ export default function GuestAppPromo({ lang }: { lang: SupportedLanguage }) {
 
   const copy = translations[lang]
   const store = getDeviceStore()
-  const dismiss = () => defer(false)
+  const dismiss = () => {
+    defer(false)
+    queuePushInviteAfterAppDismissal()
+  }
   const download = () => defer(true)
 
   return store

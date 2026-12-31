@@ -1,13 +1,15 @@
 "use client";
 
 import React, { useState } from 'react';
-import Link from '@/components/ui/FastLink';
+import { useUserActivity } from '@/lib/hooks/useUserActivity';
 import { AIPredictProductCard } from '@/components/alerts/AIPredictProductCard';
 import { AIPredictFreightCard } from '@/components/alerts/AIPredictFreightCard';
 import { ChartBottomSheetContainer, ChartBottomSheetItem } from '@/components/ui/charts/ChartBottomSheetContainer';
 
-export function AIPredictClient({ initialPredicts, lang, dict }: { initialPredicts: any[], lang: string, dict?: any }) {
-  const [predicts, setPredicts] = useState(initialPredicts);
+export function AIPredictClient({ lang, dict }: { lang: string, dict?: any }) {
+  const { itemsByTab, isLoading, hasError, retry } = useUserActivity('ai_predicts', lang);
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const predicts = (itemsByTab.ai_predicts ?? []).filter(predict => predict && !hiddenIds.has(predict.id));
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [activeChartData, setActiveChartData] = useState<ChartBottomSheetItem | null>(null);
 
@@ -88,7 +90,7 @@ export function AIPredictClient({ initialPredicts, lang, dict }: { initialPredic
   };
 
   const toggleSelectAll = () => {
-    if (selectedIds.size === predicts.length && predicts.length > 0) {
+    if (predicts.length > 0 && predicts.every(predict => selectedIds.has(predict.id))) {
       setSelectedIds(new Set());
     } else {
       setSelectedIds(new Set(predicts.map(p => p.id)));
@@ -97,14 +99,14 @@ export function AIPredictClient({ initialPredicts, lang, dict }: { initialPredic
 
   const handleDelete = () => {
     // Implement delete logic here later, for now just remove from state
-    setPredicts(predicts.filter(p => !selectedIds.has(p.id)));
+    setHiddenIds(previous => new Set([...previous, ...selectedIds]));
     setSelectedIds(new Set());
   };
 
-  const isSelectionMode = selectedIds.size > 0;
+  const isSelectionMode = predicts.some(predict => selectedIds.has(predict.id));
 
   return (
-    <div className="flex flex-col gap-4 sm:gap-5">
+    <div className="flex flex-col gap-4 sm:gap-5" aria-busy={isLoading}>
       {/* Top Action Bar */}
       <div className="bg-card border border-border rounded-xl p-3 sm:p-4 flex items-center gap-3 sm:gap-4 shadow-sm transition-all h-[68px] sm:h-[80px]">
         {isSelectionMode ? (
@@ -112,7 +114,7 @@ export function AIPredictClient({ initialPredicts, lang, dict }: { initialPredic
             <div className="shrink-0 w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center">
               <input 
                 type="checkbox"
-                checked={selectedIds.size === predicts.length}
+                checked={predicts.every(predict => selectedIds.has(predict.id))}
                 onChange={toggleSelectAll}
                 className="w-5 h-5 sm:w-6 sm:h-6 accent-brand-blue cursor-pointer rounded border-border bg-background dark:bg-background/20"
                 style={{ colorScheme: 'dark light' }}
@@ -148,7 +150,16 @@ export function AIPredictClient({ initialPredicts, lang, dict }: { initialPredic
       </div>
 
       {/* Predicts List Container */}
-      {predicts.length === 0 ? (
+      {hasError && (
+        <button type="button" onClick={retry} className="self-center py-2 text-sm text-primary hover:underline">
+          {dict?.activity_retry}
+        </button>
+      )}
+      {isLoading && predicts.length === 0 ? (
+        <div className="flex justify-center py-10">
+          <div className="h-7 w-7 animate-spin rounded-full border-b-2 border-primary" />
+        </div>
+      ) : predicts.length === 0 && !hasError ? (
         <div className="bg-card border border-border rounded-2xl p-10 flex flex-col items-center justify-center text-center shadow-sm">
           <div className="w-16 h-16 sm:w-20 sm:h-20 bg-blue-50 dark:bg-blue-900/20 rounded-full flex items-center justify-center mb-4">
             <i className="fa-solid fa-microchip text-3xl sm:text-4xl text-blue-500"></i>
@@ -162,7 +173,9 @@ export function AIPredictClient({ initialPredicts, lang, dict }: { initialPredic
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
           {predicts.map((predict: any, idx: number) => {
             const predictType = predict.predict_type || predict.type || predict.analysis_type || predict.alert_type || 'Product';
-            const isFreight = predictType.toLowerCase().includes('freight');
+            const isFreight = String(predictType).toLowerCase().includes('freight')
+              || Boolean(predict.freight_pmt || predict.target_freight || predict.pmt_price)
+              || Boolean(predict.loading_port && predict.destination_port && !predict.product?.name && !predict.product_name && !predict.commodity?.name);
 
             if (isFreight) {
               return (

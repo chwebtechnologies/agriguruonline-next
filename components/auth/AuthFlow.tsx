@@ -1,5 +1,6 @@
 "use client";
 
+import { queuePushInviteAfterLogin } from "@/components/layout/pushInvite";
 import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { isAnalyticsActive, subscribeToAnalyticsPreference } from "@/lib/analytics-consent";
 import { trackAuthStep } from "@/lib/site-analytics";
@@ -107,33 +108,7 @@ export default function AuthFlow({ lang, redirectUrl, dict, commonDict }: AuthFl
     return redirectUrl || `/${lang}/dashboard`;
   };
 
-  const promptNotificationOnLoginGesture = async () => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    try {
-      const { detectIncognito } = await import("detectincognitojs");
-      const res = await detectIncognito();
-      if (res?.isPrivate) return;
-    } catch (e) {}
-
-    if (Notification.permission === "default") {
-      try {
-        const permResult = await Notification.requestPermission();
-        if (permResult === "granted") {
-          try {
-            localStorage.setItem("ag_dismiss_notif_data", JSON.stringify({ count: 999, lastDismissed: Date.now() }));
-            const { requestForToken } = await import("@/lib/firebase");
-            const token = await requestForToken();
-            if (token) {
-              const { syncFcmTokenAction } = await import("@/app/actions/auth");
-              await syncFcmTokenAction(token);
-            }
-          } catch (e) {}
-        }
-      } catch (e) {}
-    }
-  };
-
-  const handleOtpVerify = async (otp: string, nextStep: string | null) => {
+  const handleOtpVerify = (otp: string, nextStep: string | null) => {
     if (nextStep === "REQUIRE_REGISTRATION") {
       setRegistrationMethod(isAppleFlow ? "apple" : "email");
       try {
@@ -148,14 +123,14 @@ export default function AuthFlow({ lang, redirectUrl, dict, commonDict }: AuthFl
       if (typeof window !== "undefined") {
         try { sessionStorage.setItem("ag_just_logged_in", "1"); } catch (e) {}
         window.dispatchEvent(new Event("auth-state-change"));
+        queuePushInviteAfterLogin();
       }
-      await promptNotificationOnLoginGesture();
       const targetUrl = getPostAuthTargetUrl();
       window.location.href = targetUrl;
     }
   };
 
-  const handleRegisterComplete = async () => {
+  const handleRegisterComplete = () => {
     try {
       sessionStorage.removeItem("ag_auth_step");
       sessionStorage.removeItem("ag_auth_email");
@@ -163,8 +138,8 @@ export default function AuthFlow({ lang, redirectUrl, dict, commonDict }: AuthFl
     if (typeof window !== "undefined") {
       try { sessionStorage.setItem("ag_just_logged_in", "1"); } catch (e) {}
       window.dispatchEvent(new Event("auth-state-change"));
+      queuePushInviteAfterLogin();
     }
-    await promptNotificationOnLoginGesture();
     const targetUrl = getPostAuthTargetUrl();
     window.location.href = targetUrl;
   };
@@ -225,7 +200,6 @@ export default function AuthFlow({ lang, redirectUrl, dict, commonDict }: AuthFl
         try { sessionStorage.setItem("ag_just_logged_in", "1"); } catch (e) {}
         window.dispatchEvent(new Event("auth-state-change"));
       }
-      await promptNotificationOnLoginGesture();
       const targetUrl = getPostAuthTargetUrl();
       window.location.href = targetUrl;
     }

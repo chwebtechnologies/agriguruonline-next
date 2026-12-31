@@ -104,11 +104,16 @@ const getFirebaseSWRegistration = async (): Promise<ServiceWorkerRegistration | 
 };
 
 export const requestForToken = async (): Promise<string | null> => {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return null;
+
   try {
     const msg = await getMessagingInstance();
     if (!msg) return null;
     const swRegistration = await getFirebaseSWRegistration();
     const { getToken } = await import('firebase/messaging');
+
+    // Firebase can request permission itself if it changed while setup was in progress.
+    if (Notification.permission !== 'granted') return null;
     
     // Add 4.5-second timeout so token generation never hangs the UI
     const tokenPromise = getToken(msg, {

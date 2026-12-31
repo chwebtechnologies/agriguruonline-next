@@ -92,6 +92,7 @@ export default async function Header(props?: HeaderProps) {
       <>
         {analytics}
         <HeaderAuth
+          key={`${activeLang}:${profile?.id ?? authState.token}`}
           token={authState.token as string}
           dict={dict}
           activeLang={activeLang}

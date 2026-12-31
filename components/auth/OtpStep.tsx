@@ -10,7 +10,7 @@ import { authService } from "@/lib/api/auth.service";
 interface OtpStepProps {
   email: string;
   onBack: () => void;
-  onVerify: (otp: string, nextStep: string | null) => void;
+  onVerify: (otp: string, nextStep: string | null) => void | Promise<void>;
   lang: string;
   dict?: any;
 }
@@ -152,7 +152,7 @@ export default function OtpStep({ email, onBack, onVerify, lang, dict }: OtpStep
         }
 
         toast.success("OTP verified successfully!");
-        onVerify(otpString, nextStep);
+        await onVerify(otpString, nextStep);
       } catch (err: any) {
         const errMsg = err?.message || "Something went wrong verifying the OTP.";
         setError(errMsg);

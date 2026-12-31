@@ -3,21 +3,22 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { getUnreadStatusFromIndexedDB, setUnreadStatusInIndexedDB } from '@/lib/notificationStorage';
 import { isUserLoggedIn } from '@/lib/auth-client';
+import { deferPushInvite, takeDuePushInvite, takeLoginPushInvite } from '@/components/layout/pushInvite';
 import { syncFcmTokenAction } from '@/app/actions/auth';
 import { toast } from 'sonner';
 
 interface NotificationContextType {
   hasUnread: boolean;
   setHasUnread: (value: boolean) => void;
-  fcmToken: string | null;
-  setFcmToken: (token: string | null) => void;
+  pushRegistered: boolean;
+  registerPush: () => Promise<boolean>;
 }
 
 const NotificationContext = createContext<NotificationContextType>({
   hasUnread: false,
   setHasUnread: () => {},
-  fcmToken: null,
-  setFcmToken: () => {},
+  pushRegistered: false,
+  registerPush: async () => false,
 });
 
 export const useNotification = () => useContext(NotificationContext);
@@ -27,7 +28,37 @@ const UNREAD_KEY = 'ag_has_unread_notif';
 export const NotificationProvider = ({ children }: { children: React.ReactNode }) => {
   // Initialize from localStorage so it persists across navigations and page loads
   const [hasUnread, setHasUnreadState] = useState(false);
-  const [fcmToken, setFcmToken] = useState<string | null>(null);
+  const [pushRegistered, setPushRegistered] = useState(false);
+  const registrationRef = useRef<{ id: symbol; promise: Promise<boolean> } | null>(null);
+  const registeredRef = useRef(false);
+
+  const registerPush = useCallback(() => {
+    if (!isUserLoggedIn() || !('Notification' in window) || Notification.permission !== 'granted') {
+      return Promise.resolve(false);
+    }
+    if (registeredRef.current) return Promise.resolve(true);
+    if (registrationRef.current) return registrationRef.current.promise;
+
+    const id = Symbol();
+    const promise = (async () => {
+      try {
+        const { requestForToken } = await import('@/lib/firebase');
+        const token = await requestForToken();
+        if (!token || registrationRef.current?.id !== id || !isUserLoggedIn()) return false;
+        const result = await syncFcmTokenAction(token);
+        if (registrationRef.current?.id !== id) return false;
+        registeredRef.current = result.success;
+        setPushRegistered(result.success);
+        return result.success;
+      } catch {
+        return false;
+      } finally {
+        if (registrationRef.current?.id === id) registrationRef.current = null;
+      }
+    })();
+    registrationRef.current = { id, promise };
+    return promise;
+  }, []);
   const hasUnreadRef = useRef(hasUnread);
   const recentMessageIds = useRef<Set<string>>(new Set());
   hasUnreadRef.current = hasUnread;
@@ -44,6 +75,36 @@ export const NotificationProvider = ({ children }: { children: React.ReactNode }
       setUnreadStatusInIndexedDB(value);
     }
   }, []);
+
+  useEffect(() => {
+    async function requestPendingPermission() {
+      if (document.readyState !== 'complete' || document.visibilityState !== 'visible') return;
+      if (!isUserLoggedIn() || /^\/(?:[a-z]{2}\/)?(?:login|register)(?:\/|$)/.test(window.location.pathname)) return;
+
+      const loginInvite = takeLoginPushInvite();
+      if (loginInvite) deferPushInvite();
+      if (!loginInvite && !takeDuePushInvite()) return;
+
+      try {
+        if (await Notification.requestPermission() === 'granted') {
+          void registerPush();
+        }
+      } catch {
+        // Some browsers require user interaction. The bell offers manual opt-in.
+      }
+    }
+
+    const requestWhenReady = () => { void requestPendingPermission(); };
+    const frame = requestAnimationFrame(requestWhenReady);
+    window.addEventListener('load', requestWhenReady);
+    document.addEventListener('visibilitychange', requestWhenReady);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('load', requestWhenReady);
+      document.removeEventListener('visibilitychange', requestWhenReady);
+    };
+  }, [registerPush]);
 
   useEffect(() => {
     let unsubscribeFn: (() => void) | null = null;
@@ -196,7 +257,7 @@ export const NotificationProvider = ({ children }: { children: React.ReactNode }
       if (!isMounted || !isUserLoggedIn()) return;
 
       // Dynamically import firebase functions — only now, after idle time
-      const { requestForToken, subscribeToForegroundMessages } = await import('@/lib/firebase');
+      const { subscribeToForegroundMessages } = await import('@/lib/firebase');
 
       // 5. Subscribe to foreground messages directly via Firebase SDK
       try {
@@ -213,45 +274,58 @@ export const NotificationProvider = ({ children }: { children: React.ReactNode }
         console.warn('[FCM] Error subscribing to foreground messages:', err);
       }
 
-      // If notification permission is already granted, retrieve token and sync to backend
-      if (Notification.permission === 'granted') {
-        try {
-          const token = await requestForToken();
-          if (token && isMounted) {
-            setFcmToken(token);
-            syncFcmTokenAction(token).catch(err => {
-              console.warn('[FCM] Background token sync warning:', err);
-            });
-            console.log('[FCM] Token active and synced:', token);
-          }
-        } catch (err) {
-          console.warn('[FCM] Token retrieval failed:', err);
-        }
-      }
+      if (isMounted) void registerPush();
     };
+
+    function resetRegistration() {
+      registrationRef.current = null;
+      registeredRef.current = false;
+      setPushRegistered(false);
+    }
+
+    function checkPermission() {
+      if (!('Notification' in window)) return;
+      if (Notification.permission === 'granted') {
+        void registerPush();
+      } else {
+        resetRegistration();
+      }
+    }
+
+    let permission: PermissionStatus | undefined;
+    if ('Notification' in window) {
+      navigator.permissions?.query({ name: 'notifications' }).then(status => {
+        if (!isMounted) return;
+        permission = status;
+        permission.addEventListener('change', checkPermission);
+      }).catch(() => {});
+    }
 
     init();
 
     const handleAuthChange = () => {
-      if (isUserLoggedIn()) {
-        init();
-      }
+      resetRegistration();
+      if (isUserLoggedIn()) init();
     };
     window.addEventListener('auth-state-change', handleAuthChange);
+    window.addEventListener('focus', checkPermission);
 
     return () => {
       isMounted = false;
       if (channel) channel.close();
       if (unsubscribeFn) unsubscribeFn();
       window.removeEventListener('auth-state-change', handleAuthChange);
+      window.removeEventListener('focus', checkPermission);
+      permission?.removeEventListener('change', checkPermission);
+      registrationRef.current = null;
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', handleSwMessage);
       }
     };
-  }, [setHasUnread]);
+  }, [registerPush, setHasUnread]);
 
   return (
-    <NotificationContext.Provider value={{ hasUnread, setHasUnread, fcmToken, setFcmToken }}>
+    <NotificationContext.Provider value={{ hasUnread, setHasUnread, pushRegistered, registerPush }}>
       {children}
     </NotificationContext.Provider>
   );

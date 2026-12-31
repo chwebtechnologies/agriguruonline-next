@@ -126,6 +126,7 @@ export default async function LocalizedRootLayout(props: {
       }
     },
     common: {
+      activity_retry: common.activity_retry,
       add_product: common.add_product,
       best_sellers: common.best_sellers,
       buy: common.buy,

@@ -1,8 +1,10 @@
 "use client";
 
+import { queuePushInviteAfterLogin } from "@/components/layout/pushInvite";
 import { trackSuccessfulAuth } from "@/lib/google-analytics";
 import { trackAuthStart } from "@/lib/site-analytics";
-import { useEffect, useState, useTransition } from "react";
+import Script from "next/script";
+import { useTransition } from "react";
 import { toast } from "sonner";
 import { serverAppleLogin, createSession } from "@/app/actions/auth";
 import { getStoredPlanSelection } from "@/lib/membership-storage";
@@ -13,55 +15,21 @@ interface AppleLoginButtonProps {
 }
 
 const APPLE_SCRIPT_SRC = "https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js";
+const APPLE_CLIENT_ID = process.env.NEXT_PUBLIC_APPLE_CLIENT_ID?.trim();
+const APPLE_REDIRECT_URI = process.env.NEXT_PUBLIC_APPLE_REDIRECT_URI?.trim();
+
+function isValidAppleReturnUrl(value: string, origin: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.origin === origin &&
+      !value.includes("#") && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
 
 export default function AppleLoginButton({ lang, onSuccess }: AppleLoginButtonProps) {
   const [isPending, startTransition] = useTransition();
-  const [, setIsAppleScriptLoaded] = useState(false);
-
-  // Pre-load Apple SDK script and pre-initialize so popup is never blocked on click
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const initApple = () => {
-      try {
-        if ((window as any).AppleID?.auth) {
-          const clientId = process.env.NEXT_PUBLIC_APPLE_CLIENT_ID || "com.agriguruonline.web";
-          const redirectURI = process.env.NEXT_PUBLIC_APPLE_REDIRECT_URI || `${window.location.origin}/auth/apple/callback`;
-          (window as any).AppleID.auth.init({
-            clientId,
-            scope: "email name",
-            redirectURI,
-            state: "state",
-            nonce: "nonce",
-            usePopup: true,
-          });
-          setIsAppleScriptLoaded(true);
-        }
-      } catch (err) {
-        console.warn("Failed to initialize AppleID SDK:", err);
-      }
-    };
-
-    if ((window as any).AppleID) {
-      initApple();
-      return;
-    }
-
-    const existingScript = document.querySelector(`script[src="${APPLE_SCRIPT_SRC}"]`);
-    if (existingScript) {
-      existingScript.addEventListener("load", initApple);
-      return () => existingScript.removeEventListener("load", initApple);
-    }
-
-    const script = document.createElement("script");
-    script.src = APPLE_SCRIPT_SRC;
-    script.async = true;
-    script.onload = initApple;
-    script.onerror = () => {
-      console.error("Failed to load Apple Sign-In SDK script");
-    };
-    document.head.appendChild(script);
-  }, []);
 
   const handleAppleResponse = (response: any) => {
     if (!response) {
@@ -125,6 +93,7 @@ export default function AppleLoginButton({ lang, onSuccess }: AppleLoginButtonPr
           if (typeof window !== "undefined") {
             try { sessionStorage.setItem("ag_just_logged_in", "1"); } catch (e) {}
             window.dispatchEvent(new Event("auth-state-change"));
+            queuePushInviteAfterLogin();
           }
           toast.success(successData?.message || "Logged in successfully");
         } else if (resolvedNextStep === "REQUIRE_REGISTRATION") {
@@ -138,18 +107,6 @@ export default function AppleLoginButton({ lang, onSuccess }: AppleLoginButtonPr
         if (onSuccess) {
           onSuccess(userEmail, resolvedNextStep);
         } else {
-          if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
-            try {
-              const { detectIncognito } = await import("detectincognitojs");
-              const res = await detectIncognito();
-              if (!res?.isPrivate) {
-                const perm = await Notification.requestPermission();
-                if (perm === "granted") {
-                  localStorage.setItem("ag_dismiss_notif_data", JSON.stringify({ count: 999, lastDismissed: Date.now() }));
-                }
-              }
-            } catch (e) {}
-          }
           try {
             const stored = getStoredPlanSelection();
             if (stored?.planId) {
@@ -169,31 +126,33 @@ export default function AppleLoginButton({ lang, onSuccess }: AppleLoginButtonPr
     e.preventDefault();
     if (isPending) return;
 
-    const clientId = process.env.NEXT_PUBLIC_APPLE_CLIENT_ID;
-    if (!clientId) {
-      toast.error("NEXT_PUBLIC_APPLE_CLIENT_ID is not configured in .env");
+    if (
+      !APPLE_CLIENT_ID ||
+      !APPLE_REDIRECT_URI ||
+      !isValidAppleReturnUrl(APPLE_REDIRECT_URI, window.location.origin)
+    ) {
+      toast.error("Apple Sign-In is unavailable on this site. Please continue with email.");
       return;
     }
 
-    if (!(window as any).AppleID?.auth) {
+    const appleAuth = (window as any).AppleID?.auth;
+    if (!appleAuth) {
       toast.info("Apple Sign-In is initializing. Please try again in a few seconds.");
       return;
     }
 
     try {
-      // Re-init with current window details to ensure fresh state
-      const redirectURI = process.env.NEXT_PUBLIC_APPLE_REDIRECT_URI || `${window.location.origin}/auth/apple/callback`;
-      (window as any).AppleID.auth.init({
-        clientId,
+      appleAuth.init({
+        clientId: APPLE_CLIENT_ID,
         scope: "email name",
-        redirectURI,
+        redirectURI: APPLE_REDIRECT_URI,
         state: "state",
         nonce: "nonce",
         usePopup: true,
       });
 
-      // Crucial: Call signIn synchronously in the click gesture handler so browsers NEVER block the popup
-      const response = await (window as any).AppleID.auth.signIn();
+      // Open the popup in the original click gesture.
+      const response = await appleAuth.signIn();
       handleAppleResponse(response);
     } catch (err: any) {
       console.error("Apple Sign-In error:", err);
@@ -202,7 +161,7 @@ export default function AppleLoginButton({ lang, onSuccess }: AppleLoginButtonPr
       } else if (err?.error === "popup_blocked_by_browser") {
         toast.error("Popup was blocked by your browser. Please allow popups for this site.");
       } else if (err?.error === "invalid_client") {
-        toast.error(`Apple Error: Invalid Client ID "${clientId}". Please check your Apple Services ID.`);
+        toast.error("Apple Sign-In is unavailable on this site. Please continue with email.");
       } else {
         toast.error(err?.error || err?.message || "Apple Sign-In failed");
       }
@@ -211,6 +170,7 @@ export default function AppleLoginButton({ lang, onSuccess }: AppleLoginButtonPr
 
   return (
     <div className="group relative w-full overflow-hidden rounded-lg">
+      <Script src={APPLE_SCRIPT_SRC} />
       <button
         onClick={handleAppleClick}
         type="button"

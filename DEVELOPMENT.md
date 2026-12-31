@@ -8,6 +8,12 @@
 
 Start with the [architecture map](docs/architecture.md) for a route or service. For current framework conventions, search the relevant guide under `node_modules/next/dist/docs/01-app/`. The project uses App Router and Webpack. Cache Components is disabled in `next.config.ts`.
 
+## Sign in with Apple
+
+In Apple Developer, open the web Services ID and configure Sign in with Apple under the primary App ID. For production, register `www.agriguruonline.com` under Domains and Subdomains and `https://www.agriguruonline.com` under Return URLs. Set `NEXT_PUBLIC_APPLE_CLIENT_ID` to that Services ID and `NEXT_PUBLIC_APPLE_REDIRECT_URI` to the exact registered Return URL on the build host. If the user API exchanges the authorization code with Apple, use the same Services ID and Return URL there. [Apple Developer setup](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/)
+
+Rebuild after changing either public variable. Exercise Apple login and registration from the deployed HTTPS host, or use an HTTPS staging host with its own registered domain and Return URL.
+
 ## Verification
 
 | Change | Check |

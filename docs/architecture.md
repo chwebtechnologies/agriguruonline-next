@@ -24,6 +24,8 @@ AgriGuru Online serves localized public market and editorial content alongside a
 | Analytics | `components/analytics/`, `lib/site-analytics.ts`, `lib/market-analytics.ts` | [Analytics runbook](website-analytics.md), [watchlist events](ga4-market-watchlist.md) |
 | Offline and push | `components/ui/ServiceWorkerRegister.tsx`, `app/~offline/`, `components/providers/NotificationProvider.tsx` | `public/sw.js`, `public/firebase-messaging-sw.js`, `lib/firebase.ts` |
 
+Sign-in and registration continue directly to the selected destination. Once that page finishes loading in a visible tab, the notification provider requests native browser permission if permission is undecided. Dismissing the guest app offer can also queue a request for a signed-in visit. Leaving permission undecided allows one more invitation on a later signed-in visit at least seven days later. The signed-in header bell offers manual opt-in for browsers that require a user gesture. When permission is granted, the provider uses the existing authenticated FCM token action.
+
 ## Search indexing
 
 Public sitemaps list canonical locale URLs. Add legacy single-segment aliases to `LEGACY_PUBLIC_SLUGS` in [seo-policy.ts](../lib/seo-policy.ts) so redirects, sitemap exclusions and footer links agree. For legacy news, event, market update, product, and category URLs, Proxy removes `lang_code` with a permanent redirect and keeps other query parameters. An existing locale prefix takes precedence, then a supported `lang_code`, then English. Legacy flyer URLs use the same locale selection when redirecting to market updates.
@@ -45,6 +47,7 @@ After deploying an indexing fix, check the affected URLs on the canonical produc
 - Auth actions set session cookies. Server code resolves the session with `getValidAuthToken()`, then the protected service call uses the bearer token. Keep entitlement checks next to the protected operation, including direct file requests and mutations.
 - Public catalog and editorial fetches use the feature's existing revalidation strategy. Slugs for CMS and catalog detail pages are resolved at request time. React request memoization, HTTP fetch caching and feature-level caches have separate lifetimes.
 - The homepage and the initial news, events and market updates listings share the same cached CMS requests. AgriGuru CDN images for those sections use responsive Next.js variants and fall back to the original image if resizing fails.
+- The shared header refreshes the selected bell tab through the session-checked, uncached `/api/user-activity` handler. The AI Predict page uses the same handler on navigation and when the browser tab becomes visible, so prediction records can update independently of the router cache.
 - The shared fetcher defaults authenticated requests and mutations to `no-store`. Some services have their own short-lived state or memoization, so trace both layers when debugging freshness. Cache Components is disabled in the current Webpack configuration.
 
 See the [development guide](../DEVELOPMENT.md) for local checks and the [README](../README.md) for the Linux VPS release workflow.

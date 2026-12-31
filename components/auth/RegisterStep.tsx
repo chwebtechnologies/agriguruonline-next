@@ -14,7 +14,7 @@ import { getDefaultUserCountry, getCountryName, fetchGeoCountry } from "@/lib/co
 interface RegisterStepProps {
   email: string;
   method: "email" | "google" | "apple";
-  onComplete: () => void;
+  onComplete: () => void | Promise<void>;
   lang: string;
   dict?: any;
 }
@@ -122,7 +122,7 @@ export default function RegisterStep({ email, method, onComplete, lang, dict }: 
         
         trackSuccessfulAuth("sign_up", resolvedMethod);
         toast.success("Account created successfully!");
-        onComplete();
+        await onComplete();
       } catch (err: any) {
         console.error("[RegisterStep] registration error:", err);
         toast.error("An error occurred during registration. Please try again.");

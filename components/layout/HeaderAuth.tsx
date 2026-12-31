@@ -9,11 +9,10 @@ import { usePathname, useRouter } from 'next/navigation'
 import { HeaderGuest, AgriGuruLogo } from './HeaderGuest'
 import { AppMenu } from '@/components/layout/AppMenu'
 import { useCompactHeader } from './useCompactHeader'
-import { getAssetsUrl, getNormalizedUserType, getUserApiUrl, getTradingApiUrl } from '@/lib/api-utils';
+import { PushEnableCard } from './PushEnableCard'
+import { getAssetsUrl, getNormalizedUserType } from '@/lib/api-utils';
 import { isRegularAccount, isMembershipExpired, isUserMember, getUserFromClientCookie } from '@/lib/membership-status';
-import { authService } from '@/lib/api/auth.service';
-import { customFetch } from '@/lib/api/fetcher';
-import { extractPredicts } from '@/lib/api/extract-predicts';
+import { useUserActivity, type UserActivityTab } from '@/lib/hooks/useUserActivity';
 import { HeaderSearch } from '@/components/search/HeaderSearch'
 import { useNotification } from '@/components/providers/NotificationProvider'
 import { getUnreadStatusFromIndexedDB, setUnreadStatusInIndexedDB } from '@/lib/notificationStorage'
@@ -104,22 +103,22 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isBecomeMemberOpen, setIsBecomeMemberOpen] = useState(false)
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
-  const [activeNotificationTab, setActiveNotificationTab] = useState<'notifications' | 'alerts' | 'ai_predicts'>('notifications')
+  const [activeNotificationTab, setActiveNotificationTab] = useState<UserActivityTab>('notifications')
 
   const isMember = isUserMember(profile);
   const isRegular = isRegularAccount(profile);
 
 
 
-  // Notification and alert state initialized from SSR props with client-side refresh capability
-  const [notificationsData, setNotificationsData] = useState<any[]>(initialNotifications)
-  const [alertsData, setAlertsData] = useState<any[]>(initialAlerts)
-  const [aiPredictsData, setAiPredictsData] = useState<any[]>(initialAiPredicts)
   const [currentToken, setCurrentToken] = useState<string>(token || '')
-
-  const [isLoadingNotifications, setIsLoadingNotifications] = useState(false)
-  const [isLoadingAlerts, setIsLoadingAlerts] = useState(false)
-  const [isLoadingAiPredicts, setIsLoadingAiPredicts] = useState(false)
+  const [notificationVersion, setNotificationVersion] = useState(0)
+  const { itemsByTab, isLoading, hasError, retry } = useUserActivity(
+    activeNotificationTab, activeLang, isNotificationsOpen && showHeader,
+    activeNotificationTab === 'notifications' ? notificationVersion : 0,
+  )
+  const notificationsData = itemsByTab.notifications ?? initialNotifications
+  const alertsData = itemsByTab.alerts ?? initialAlerts
+  const aiPredictsData = itemsByTab.ai_predicts ?? initialAiPredicts
 
   // Keep state synced if SSR props change
   useEffect(() => {
@@ -165,94 +164,10 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
   }, []);
 
   useEffect(() => {
-    if (initialNotifications && initialNotifications.length > 0) {
-      setNotificationsData(initialNotifications);
+    if (isNotificationsOpen && activeNotificationTab === 'notifications' && itemsByTab.notifications?.[0]?.id) {
+      localStorage.setItem('ag_last_seen_notif_id', String(itemsByTab.notifications[0].id));
     }
-  }, [initialNotifications]);
-
-  useEffect(() => {
-    if (initialAlerts && initialAlerts.length > 0) {
-      setAlertsData(initialAlerts);
-    }
-  }, [initialAlerts]);
-
-  useEffect(() => {
-    if (initialAiPredicts && initialAiPredicts.length > 0) {
-      setAiPredictsData(initialAiPredicts);
-    }
-  }, [initialAiPredicts]);
-
-  const fetchNotifications = useCallback(async (showLoading = false) => {
-    if (!currentToken) return;
-    if (showLoading) setIsLoadingNotifications(true);
-    try {
-      const url = `${getUserApiUrl()}/custom-notification?lang_code=${activeLang}&source=web`;
-      const res = await customFetch(url, { token: currentToken });
-      if (res.ok) {
-        const data = await res.json();
-        const extractedItems = Array.isArray(data) ? data : 
-          (Array.isArray(data?.data?.notifications) ? data.data.notifications : 
-          (Array.isArray(data?.data?.data) ? data.data.data : 
-          (Array.isArray(data?.data) ? data.data : 
-          (Array.isArray(data?.notifications) ? data.notifications : []))));
-        setNotificationsData(extractedItems);
-        if (extractedItems.length > 0 && extractedItems[0]?.id && typeof window !== 'undefined') {
-          localStorage.setItem('ag_last_seen_notif_id', String(extractedItems[0].id));
-        }
-      }
-    } catch (error) {
-      console.error("Failed to fetch notifications:", error);
-    } finally {
-      if (showLoading) setIsLoadingNotifications(false);
-    }
-  }, [currentToken, activeLang]);
-
-  const fetchAlerts = useCallback(async (showLoading = false) => {
-    if (!currentToken) return;
-    if (showLoading) setIsLoadingAlerts(true);
-    try {
-      const url = `${getTradingApiUrl()}/price-alert?lang_code=${activeLang}&source=web`;
-      const res = await customFetch(url, { token: currentToken });
-      if (res.ok) {
-        const data = await res.json();
-        const extracted = Array.isArray(data) ? data :
-          (Array.isArray(data?.data?.alerts) ? data.data.alerts :
-          (Array.isArray(data?.data?.notifications) ? data.data.notifications :
-          (Array.isArray(data?.data?.data) ? data.data.data :
-          (Array.isArray(data?.data?.results) ? data.data.results :
-          (Array.isArray(data?.results) ? data.results :
-          (Array.isArray(data?.data) ? data.data :
-          (Array.isArray(data?.alerts) ? data.alerts :
-          (Array.isArray(data?.notifications) ? data.notifications : []))))))));
-        setAlertsData(extracted);
-      }
-    } catch (error) {
-      console.error("Failed to fetch alerts:", error);
-    } finally {
-      if (showLoading) setIsLoadingAlerts(false);
-    }
-  }, [currentToken, activeLang]);
-
-  const fetchAiPredicts = useCallback(async (showLoading = false) => {
-    if (!currentToken) return;
-    if (showLoading) setIsLoadingAiPredicts(true);
-    try {
-      const url = `${getTradingApiUrl()}/price-analysis?lang_code=${activeLang}&source=web`;
-      const res = await customFetch(url, { token: currentToken });
-      if (res.ok) {
-        const data = await res.json();
-        const extracted = extractPredicts(data);
-        setAiPredictsData(extracted);
-      }
-    } catch (error) {
-      console.error("Failed to fetch AI predicts:", error);
-    } finally {
-      if (showLoading) setIsLoadingAiPredicts(false);
-    }
-  }, [currentToken, activeLang]);
-
-  const fetchNotificationsRef = useRef(fetchNotifications);
-  fetchNotificationsRef.current = fetchNotifications;
+  }, [isNotificationsOpen, activeNotificationTab, itemsByTab.notifications]);
 
   const [activeChartData, setActiveChartData] = useState<ChartBottomSheetItem | null>(null)
   const [activeChartInitialTab, setActiveChartInitialTab] = useState<string>('Alert Setups')
@@ -387,7 +302,7 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
     setIsNotificationsOpen(false);
   };
 
-  const { hasUnread, setHasUnread, fcmToken } = useNotification()
+  const { hasUnread, setHasUnread } = useNotification()
 
   // Local unread state synced with localStorage, IndexedDB, and real-time events
   const [localUnread, setLocalUnread] = useState(false)
@@ -407,7 +322,7 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
 
     syncUnreadState();
 
-    // Trigger unread blinking and refetch notifications when a real push notification arrives
+    // A push refreshes the list when the notifications tab is visible.
     const triggerUnread = () => {
       setLocalUnread(true);
       setHasUnread(true);
@@ -415,8 +330,7 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
         localStorage.setItem('ag_has_unread_notif', '1');
       }
       setUnreadStatusInIndexedDB(true);
-      // Immediately fetch fresh notifications in background
-      fetchNotificationsRef.current?.(false);
+      setNotificationVersion(version => version + 1);
     };
 
     const onStorage = (e: StorageEvent) => {
@@ -526,15 +440,6 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
     setIsMenuOpen(false)
   }, [pathname])
 
-  // SSR props are used directly for state initialization above.
-  // No useEffect needed to sync them — they are passed once at mount time from the Server Component.
-
-
-
-
-
-
-
   const categoriesList = apiCategories || []
 
   useEffect(() => {
@@ -546,31 +451,6 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
-
-  // Notifications, alerts, and AI predicts are loaded from SSR props and refreshed on demand on bell click
-
-  // Sync FCM Token with backend reliably
-  const fcmSyncedRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (fcmToken && token) {
-      if (fcmSyncedRef.current === fcmToken) return;
-      fcmSyncedRef.current = fcmToken;
-
-      authService.setFcmToken(fcmToken, token)
-      .then(res => {
-        if (res.ok) {
-          console.log('[FCM] Token synced with backend successfully:', fcmToken);
-        } else {
-          console.warn('[FCM] Token sync responded with status:', res.status);
-          fcmSyncedRef.current = null; // Allow retry if backend temporarily failed
-        }
-      })
-      .catch(err => {
-        console.error("Failed to sync FCM token to backend:", err);
-        fcmSyncedRef.current = null; // Allow retry on failure
-      });
-    }
-  }, [fcmToken, token]);
 
   // Hydration-safe responsive logic to prevent category item overflow
   const [width, setWidth] = useState(1280)
@@ -743,19 +623,11 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                           }
                         }
                         setUnreadStatusInIndexedDB(false);
-
-                        // Trigger API call immediately on bell click for active tab
-                        if (activeNotificationTab === 'notifications') {
-                          fetchNotifications(notificationsData.length === 0);
-                        } else if (activeNotificationTab === 'alerts') {
-                          fetchAlerts(alertsData.length === 0);
-                        } else if (activeNotificationTab === 'ai_predicts') {
-                          fetchAiPredicts(aiPredictsData.length === 0);
-                        }
                       }
                     }}
                     className="relative flex items-center justify-center p-1 sm:p-2 text-muted-foreground hover:text-primary transition-colors focus:outline-none hover:scale-110 active:scale-95 duration-200 cursor-pointer"
                     aria-label="Open notifications"
+                    aria-expanded={isNotificationsOpen}
                   >
                     <div className="relative inline-flex items-center justify-center">
                       <i className="fa-solid fa-bell text-[22px] sm:text-[28px]"></i>
@@ -768,12 +640,13 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                   {isNotificationsOpen && (
                   <div className={`absolute ${activeLang === 'ar' ? 'left-0' : 'right-0'} mt-3 w-[360px] sm:w-[420px] md:w-[520px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-card border border-border p-3 sm:p-4 shadow-2xl z-50 animate-in fade-in slide-in-from-top-2 duration-200`}>
 
+                      <PushEnableCard lang={activeLang} />
+
                       <div className="flex items-center p-1 bg-muted rounded-lg mb-2">
                         <button 
                           onClick={(e) => { 
                             e.stopPropagation(); 
                             setActiveNotificationTab('notifications'); 
-                            fetchNotifications(notificationsData.length === 0);
                           }}
                           className={`flex-1 py-1.5 text-[13px] font-bold rounded-md transition-all ${activeNotificationTab === 'notifications' ? 'bg-primary text-white shadow-md' : 'text-muted-foreground hover:text-foreground hover:bg-background'}`}
                         >
@@ -783,7 +656,6 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                           onClick={(e) => { 
                             e.stopPropagation(); 
                             setActiveNotificationTab('alerts'); 
-                            fetchAlerts(alertsData.length === 0);
                           }}
                           className={`flex-1 py-1.5 text-[13px] font-bold rounded-md transition-all ${activeNotificationTab === 'alerts' ? 'bg-primary text-white shadow-md' : 'text-muted-foreground hover:text-foreground hover:bg-background'}`}
                         >
@@ -793,7 +665,6 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                           onClick={(e) => { 
                             e.stopPropagation(); 
                             setActiveNotificationTab('ai_predicts'); 
-                            fetchAiPredicts(aiPredictsData.length === 0);
                           }}
                           className={`flex-1 py-1.5 text-[13px] font-bold rounded-md transition-all ${activeNotificationTab === 'ai_predicts' ? 'bg-primary text-white shadow-md' : 'text-muted-foreground hover:text-foreground hover:bg-background'}`}
                         >
@@ -801,16 +672,21 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                         </button>
                       </div>
                       
-                      <div className="mt-2 min-h-[120px] flex flex-col justify-center">
+                      <div className="mt-2 min-h-[120px] flex flex-col justify-center" aria-busy={isLoading}>
+                        {hasError && (
+                          <button type="button" onClick={retry} className="py-2 text-sm text-primary hover:underline">
+                            {dict.common?.activity_retry}
+                          </button>
+                        )}
                         {activeNotificationTab === 'notifications' && (
                           <div className="flex flex-col w-full max-h-[350px] overflow-y-auto custom-scrollbar animate-in fade-in duration-200 mt-2">
-                            {isLoadingNotifications && notificationsData.length === 0 ? (
+                            {isLoading && notificationsData.length === 0 ? (
                               <div className="flex items-center justify-center py-8">
                                 <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-primary"></div>
                               </div>
                             ) : notificationsData.length > 0 ? (
                               <div className="flex flex-col w-full space-y-2 relative">
-                                {isLoadingNotifications && (
+                                {isLoading && (
                                   <div className="flex items-center justify-center py-1">
                                     <div className="animate-spin rounded-full h-4 w-4 border-2 border-primary border-t-transparent"></div>
                                   </div>
@@ -950,13 +826,13 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                         )}
                         {activeNotificationTab === 'alerts' && (
                           <div className="flex flex-col w-full max-h-[350px] overflow-y-auto custom-scrollbar animate-in fade-in duration-200 mt-2">
-                            {isLoadingAlerts && alertsData.length === 0 ? (
+                            {isLoading && alertsData.length === 0 ? (
                               <div className="flex items-center justify-center py-8">
                                 <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-primary"></div>
                               </div>
                             ) : alertsData.length > 0 ? (
                               <div className="flex flex-col w-full space-y-2 relative">
-                                {isLoadingAlerts && (
+                                {isLoading && (
                                   <div className="flex items-center justify-center py-1">
                                     <div className="animate-spin rounded-full h-4 w-4 border-2 border-primary border-t-transparent"></div>
                                   </div>
@@ -996,13 +872,13 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
                         )}
                         {activeNotificationTab === 'ai_predicts' && (
                           <div className="flex flex-col w-full max-h-[350px] overflow-y-auto custom-scrollbar animate-in fade-in duration-200 mt-2">
-                            {isLoadingAiPredicts && aiPredictsData.length === 0 ? (
+                            {isLoading && aiPredictsData.length === 0 ? (
                               <div className="flex items-center justify-center py-8">
                                 <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-primary"></div>
                               </div>
                             ) : aiPredictsData.length > 0 ? (
                               <div className="flex flex-col w-full space-y-2 relative">
-                                {isLoadingAiPredicts && (
+                                {isLoading && (
                                   <div className="flex items-center justify-center py-1">
                                     <div className="animate-spin rounded-full h-4 w-4 border-2 border-primary border-t-transparent"></div>
                                   </div>

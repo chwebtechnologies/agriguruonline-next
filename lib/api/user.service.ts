@@ -280,7 +280,7 @@ export const userService = {
   /**
    * Fetch user price alerts.
    */
-  getUserAlerts: cache(async (token: string, lang: string = 'en'): Promise<unknown[]> => {
+  getUserAlerts: cache(async (token: string, lang: string = 'en', throwOnError = false): Promise<unknown[]> => {
     if (!token) return [];
 
     const safeLang = lang || 'en';
@@ -288,11 +288,11 @@ export const userService = {
 
     try {
       const res = await customFetch(url, { token });
-      if (res.ok) {
-        const data = await res.json();
-        return extractAlerts(data);
-      }
+      if (!res.ok) throw new Error(`Upstream request failed (${res.status})`);
+      const data = await res.json();
+      return extractAlerts(data);
     } catch (err) {
+      if (throwOnError) throw err;
       console.error('[userService.getUserAlerts] Fetch error:', err);
     }
 
@@ -302,7 +302,7 @@ export const userService = {
   /**
    * Fetch custom notifications.
    */
-  getUserNotifications: cache(async (token: string, lang: string = 'en'): Promise<unknown[]> => {
+  getUserNotifications: cache(async (token: string, lang: string = 'en', throwOnError = false): Promise<unknown[]> => {
     if (!token) return [];
 
     const safeLang = lang || 'en';
@@ -310,15 +310,15 @@ export const userService = {
 
     try {
       const res = await customFetch(url, { token });
-      if (res.ok) {
-        const data = await res.json();
-        return Array.isArray(data) ? data :
-          (Array.isArray(data?.data?.notifications) ? data.data.notifications :
-          (Array.isArray(data?.data?.data) ? data.data.data :
-          (Array.isArray(data?.data) ? data.data :
-          (Array.isArray(data?.notifications) ? data.notifications : []))));
-      }
+      if (!res.ok) throw new Error(`Upstream request failed (${res.status})`);
+      const data = await res.json();
+      return Array.isArray(data) ? data :
+        (Array.isArray(data?.data?.notifications) ? data.data.notifications :
+        (Array.isArray(data?.data?.data) ? data.data.data :
+        (Array.isArray(data?.data) ? data.data :
+        (Array.isArray(data?.notifications) ? data.notifications : []))));
     } catch (err) {
+      if (throwOnError) throw err;
       console.error('[userService.getUserNotifications] Fetch error:', err);
     }
 
@@ -328,7 +328,7 @@ export const userService = {
   /**
    * Fetch user AI predictions.
    */
-  getUserAiPredicts: cache(async (token: string, lang: string = 'en'): Promise<unknown[]> => {
+  getUserAiPredicts: cache(async (token: string, lang: string = 'en', throwOnError = false): Promise<unknown[]> => {
     if (!token) return [];
 
     const safeLang = lang || 'en';
@@ -336,12 +336,11 @@ export const userService = {
 
     try {
       const res = await customFetch(primaryUrl, { token });
-      if (res.ok) {
-        const data = await res.json();
-        const extracted = extractPredicts(data);
-        if (extracted.length > 0) return extracted;
-      }
+      if (!res.ok) throw new Error(`Upstream request failed (${res.status})`);
+      const data = await res.json();
+      return extractPredicts(data);
     } catch (err) {
+      if (throwOnError) throw err;
       console.error('[userService.getUserAiPredicts] Fetch error:', err);
     }
 
