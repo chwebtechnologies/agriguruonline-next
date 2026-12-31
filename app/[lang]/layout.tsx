@@ -66,7 +66,6 @@ export async function generateMetadata(props: {
       creator: '@AgriGuruOnline',
     },
     icons: {
-      icon: '/logo-128.png',
       apple: '/logo.png',
     },
     manifest: '/manifest.json',
@@ -152,6 +151,7 @@ export default async function LocalizedRootLayout(props: {
       suppressHydrationWarning
     >
       <head data-clarity-unmask="true">
+        <link rel="icon" href="/logo-128.png" type="image/png" sizes="128x128" />
         <ServiceWorkerRegister lang={activeLang} />
         <script
           id="theme-initializer"

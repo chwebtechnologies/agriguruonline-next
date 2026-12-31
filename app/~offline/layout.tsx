@@ -3,8 +3,7 @@ import '../globals.css';
 
 export const metadata: Metadata = {
   icons: {
-    icon: '/agriguruonline.ico',
-    shortcut: '/agriguruonline.ico',
+    icon: { url: '/logo-128.png', type: 'image/png', sizes: '128x128' },
     apple: '/logo.png',
   },
 };
