@@ -623,12 +623,16 @@ export const userService = {
   /**
    * Fetch active membership plans.
    */
-  getMembershipPlans: cache(async (lang: string = 'en', token?: string): Promise<MembershipPlan[]> => {
+  getMembershipPlans: cache(async (
+    lang: string = 'en',
+    token?: string,
+    cacheMode?: 'no-store',
+  ): Promise<MembershipPlan[]> => {
     const safeLang = /^[a-z]{2}$/.test(lang) ? lang : 'en';
     const url = `${getUserApiUrl()}/membership-plan?is_active=true&lang_code=${safeLang}&source=web`;
 
     try {
-      const res = await customFetch(url, { revalidate: 3600, token });
+      const res = await customFetch(url, { revalidate: 3600, token, cache: cacheMode });
       if (res.ok) {
         const json = await res.json();
         if (json?.data?.plans && Array.isArray(json.data.plans)) {

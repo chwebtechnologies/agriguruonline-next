@@ -117,7 +117,7 @@ async function MembershipContent({
   dict: any;
 }) {
   const [plans, profileRes] = await Promise.all([
-    withTimeout(userService.getMembershipPlans(lang), 4000, []),
+    withTimeout(userService.getMembershipPlans(lang, undefined, 'no-store'), 4000, []),
     token
       ? withTimeout(userService.getUserProfile(token, lang, true), 6000, {
           userProfile: null,
@@ -137,9 +137,13 @@ async function MembershipContent({
     } catch {}
   }
 
+  const sortedPlans = [...plans].sort((a, b) =>
+    (a.sequence ?? Number.MAX_SAFE_INTEGER) - (b.sequence ?? Number.MAX_SAFE_INTEGER)
+  );
+
   return (
     <MembershipPlansClient
-      plans={plans}
+      plans={sortedPlans}
       lang={lang}
       userProfile={profileData}
       dict={dict}

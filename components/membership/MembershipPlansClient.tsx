@@ -58,12 +58,10 @@ export default function MembershipPlansClient({
   const currency = 'USD';
   const [confirmationOrder, setConfirmationOrder] = useState<InitiateUpgradeResponse | null>(null);
   const [isConfirmationOpen, setIsConfirmationOpen] = useState<boolean>(false);
-  const [activeIndex, setActiveIndex] = useState<number>(1); // Default to Gold (center)
-
-  const safePlans = Array.isArray(plans) ? plans : [];
-  // Sort plans by sequence (Silver: 2, Gold: 3, Platinum: 4)
-  const sortedPlans = [...safePlans].sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
-  const totalPlans = sortedPlans.length;
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const totalPlans = plans.length;
+  const activeIndex = Math.min(selectedIndex, totalPlans - 1);
+  const direction = lang === 'ar' ? -1 : 1;
 
   // Touch gesture handling for mobile swipe
   const touchStartX = useRef<number | null>(null);
@@ -81,33 +79,17 @@ export default function MembershipPlansClient({
 
   const handleTouchEnd = () => {
     if (touchStartX.current === null) return;
-    if (touchDeltaX.current < -35 && totalPlans > 0) {
-      setActiveIndex((prev) => (prev + 1) % totalPlans);
-    } else if (touchDeltaX.current > 35 && totalPlans > 0) {
-      setActiveIndex((prev) => (prev - 1 + totalPlans) % totalPlans);
+    if (Math.abs(touchDeltaX.current) > 35 && totalPlans > 1) {
+      const step = touchDeltaX.current * direction < 0 ? 1 : -1;
+      setSelectedIndex((activeIndex + step + totalPlans) % totalPlans);
     }
     touchStartX.current = null;
     touchDeltaX.current = 0;
   };
 
-  // Calculates side-by-side position without any 3D overlapping stack
-  const getCardTransformClass = (index: number) => {
-    if (totalPlans <= 1) return 'translate-x-0 z-20 opacity-100';
-
-    const diff = (index - activeIndex + totalPlans) % totalPlans;
-
-    if (diff === 0) {
-      return 'translate-x-0 z-20 opacity-100 pointer-events-auto';
-    } else if (diff === 1 || (totalPlans === 2 && diff === 1)) {
-      return 'translate-x-[calc(100%+12px)] z-10 opacity-95 scale-[0.98] cursor-pointer pointer-events-auto';
-    } else {
-      return '-translate-x-[calc(100%+12px)] z-10 opacity-95 scale-[0.98] cursor-pointer pointer-events-auto';
-    }
-  };
-
   const silverPlan =
-    sortedPlans.find((p) => p?.plan_name?.toLowerCase().includes('silver')) ||
-    sortedPlans[0] ||
+    plans.find((p) => p?.plan_name?.toLowerCase().includes('silver')) ||
+    plans[0] ||
     null;
   const silverTrialDays =
     silverPlan?.yearly_trial_days || silverPlan?.monthly_trial_days || 90;
@@ -252,7 +234,7 @@ export default function MembershipPlansClient({
         </div>
       </div>
 
-      {/* MOBILE CIRCULAR CAROUSEL (Infinite loop, cards peek on both sides with zero overlap) */}
+      {/* Mobile plan carousel */}
       <div className="block md:hidden w-full overflow-hidden py-2">
         <div
           onTouchStart={handleTouchStart}
@@ -260,7 +242,7 @@ export default function MembershipPlansClient({
           onTouchEnd={handleTouchEnd}
           className="grid w-[82vw] max-w-[325px] mx-auto min-h-[660px]"
         >
-          {sortedPlans.map((plan, index) => {
+          {plans.map((plan, index) => {
             const pName = (plan.plan_name || '').toLowerCase();
             const isCurrentPlan =
               !isExpired &&
@@ -280,18 +262,20 @@ export default function MembershipPlansClient({
               billingInterval === 'yearly' ? plan.yearly_trial_days : plan.monthly_trial_days;
             const isTrialEligible = isUserTrialEligible && planTrialDays > 0;
 
-            const transformClass = getCardTransformClass(index);
-            const isCenter = (index - activeIndex + totalPlans) % totalPlans === 0;
+            const offset = index - activeIndex;
+            const isCenter = offset === 0;
 
             return (
               <div
                 key={plan.id || plan.plan_name}
+                inert={Math.abs(offset) > 1}
                 onClick={() => {
                   if (!isCenter) {
-                    setActiveIndex(index);
+                    setSelectedIndex(index);
                   }
                 }}
-                className={`col-start-1 row-start-1 w-full transition-transform duration-300 ease-out ${transformClass}`}
+                style={{ translate: `calc(${offset * direction} * (100% + 12px))` }}
+                className={`col-start-1 row-start-1 w-full transition-transform duration-300 ease-out ${isCenter ? 'z-20' : 'z-10 scale-[0.98] cursor-pointer opacity-95'}`}
               >
                 <PlanCard
                   plan={plan}
@@ -311,11 +295,12 @@ export default function MembershipPlansClient({
 
         {/* Clean Pagination Dots */}
         <div className="flex justify-center items-center gap-2 mt-4">
-          {sortedPlans.map((_, idx) => (
+          {plans.map((plan, idx) => (
             <button
-              key={idx}
+              key={plan.id || plan.plan_name}
               type="button"
-              onClick={() => setActiveIndex(idx)}
+              onClick={() => setSelectedIndex(idx)}
+              aria-current={activeIndex === idx ? 'true' : undefined}
               className={`h-2 rounded-full transition-all cursor-pointer ${
                 activeIndex === idx ? 'w-6 bg-brand-blue' : 'w-2 bg-muted-foreground/30'
               }`}
@@ -327,7 +312,7 @@ export default function MembershipPlansClient({
 
       {/* DESKTOP GRID (Clean 3-column layout) */}
       <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-3 gap-5 lg:gap-6 items-stretch max-w-6xl mx-auto">
-        {sortedPlans.map((plan) => {
+        {plans.map((plan) => {
           const pName = (plan.plan_name || '').toLowerCase();
           const isCurrentPlan =
             !isExpired &&
