@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { getDictionary } from '../dictionaries'
 import HeroCarousel from '@/components/home/HeroCarousel'
 import HomeSectionScrollHandler from '@/components/home/HomeSectionScrollHandler'
@@ -33,9 +33,7 @@ export default async function HomeLayout({ children, params }: {
             <h1>{SEO_DICTIONARY.home[activeLang].title}</h1>
             <p>{SEO_DICTIONARY.home[activeLang].description}</p>
           </header>
-          <Suspense fallback={null}>
-            <GuestHomeHero lang={activeLang} />
-          </Suspense>
+          <GuestHomeHero lang={activeLang} />
           {children}
         </div>
       </div>

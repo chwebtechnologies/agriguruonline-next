@@ -94,7 +94,7 @@ export default function HomeFeedContent({ activeLang, dict, imageBaseUrl }: {
 
 
   return (
-    <>
+    <div className="[&>section]:[content-visibility:auto] [&>section]:[contain-intrinsic-block-size:auto_420px]">
       <FeedSection
         id="news-section" analytics="news" title={home.news_title} description={home.news_desc}
         href={`/${activeLang}/news`} label={home.view_all_news}
@@ -191,6 +191,6 @@ export default function HomeFeedContent({ activeLang, dict, imageBaseUrl }: {
           </section>
         )} />
       </Suspense>
-    </>
+    </div>
   )
 }

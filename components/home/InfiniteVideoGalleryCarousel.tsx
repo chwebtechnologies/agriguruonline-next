@@ -2,12 +2,9 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard';
-import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient';
 import Link from '@/components/ui/FastLink';
 import { setLastHomeSection } from '@/lib/watchlist-utils';
 import type { MediaVideoItem } from '@/types/videoGallery';
-import { getAssetsUrl } from '@/lib/api-utils';
-import { getGalleryVideo } from '@/lib/video-gallery';
 
 type AnimationState = 'idle' | 'forward' | 'prep-backward' | 'backward';
 
@@ -163,11 +160,6 @@ export default function InfiniteVideoGalleryCarousel({
     transition = 'transform 500ms cubic-bezier(0.4, 0, 0.2, 1)';
   }
 
-  const assetsUrl = imageBaseUrl || getAssetsUrl();
-  const slides = rawList.map((video) => getGalleryVideo(
-    { ...video, title: video.title || video.category_name }, assetsUrl,
-  ));
-
   const targetHref = `/${lang}/video-gallery`;
 
   return (
@@ -189,14 +181,13 @@ export default function InfiniteVideoGalleryCarousel({
           style={{ transform, transition, willChange: 'transform' }}
         >
           {/* Four desktop cards plus one entering card during the slide. */}
-          {items.slice(0, 5).map((video: any, index: number) => (
+          {items.slice(0, 5).map((video: any) => (
             <div 
               key={video._uniqueId} 
               className="shrink-0 w-full sm:w-[calc(50%-10px)] md:w-[calc(50%-10px)] lg:w-[calc(33.333%-13.33px)] xl:w-[calc(25%-15px)] flex flex-col"
             >
               <VideoGalleryCard 
                 video={video} 
-                index={index} 
                 lang={lang} 
                 imageBaseUrl={imageBaseUrl} 
                 dict={dict} 
@@ -237,7 +228,6 @@ export default function InfiniteVideoGalleryCarousel({
         </div>
       </div>
 
-      <VideoLightboxClient slides={slides} />
     </div>
   );
 }

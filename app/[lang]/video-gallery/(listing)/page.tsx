@@ -1,7 +1,5 @@
-import { getGalleryVideo } from '@/lib/video-gallery'
 import { PageHeader } from '@/components/ui/PageHeader'
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard'
-import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
@@ -10,7 +8,7 @@ import { getDictionary } from '@/app/[lang]/dictionaries'
 import { Pagination } from '@/components/ui/Pagination'
 import { ServerTimeoutRetry } from '@/components/ui/ServerTimeoutRetry'
 import { getListingCanonicalPath, getListingPageNumber, getStandardMetadata, getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
-import { withTimeout, getAssetsUrl } from '@/lib/api-utils'
+import { withTimeout } from '@/lib/api-utils'
 
 export async function generateStaticParams() {
   return [{ lang: 'en' }, { lang: 'ar' }, { lang: 'zh' }, { lang: 'fr' }]
@@ -72,11 +70,6 @@ async function VideoGalleryGrid({ lang, currentPage, dict }: { lang: string; cur
     );
   }
 
-  const assetsUrl = getAssetsUrl();
-  const defaultBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`;
-
-  const slides = videos.map((video) => getGalleryVideo(video, defaultBaseUrl));
-
   const siteUrl = getSiteUrl();
 
   return (
@@ -86,7 +79,6 @@ async function VideoGalleryGrid({ lang, currentPage, dict }: { lang: string; cur
           <div key={video.slug || index} className="h-full flex flex-col">
             <VideoGalleryCard 
               video={video} 
-              index={index} 
               priority={index === 0}
               lang={lang} 
               dict={dict} 
@@ -102,8 +94,6 @@ async function VideoGalleryGrid({ lang, currentPage, dict }: { lang: string; cur
           baseUrl={`/${lang}/video-gallery`} 
         />
       )}
-
-      <VideoLightboxClient slides={slides} />
 
       {(() => {
         const schema = {

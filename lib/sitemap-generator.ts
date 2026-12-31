@@ -6,7 +6,7 @@ import { cmsService } from '@/lib/api/cms.service'
 import { tradingService } from '@/lib/api/trading.service'
 import { getAssetsUrl, withTimeout } from '@/lib/api-utils'
 import { escapeXml } from '@/lib/xml'
-import { getGalleryVideo } from '@/lib/video-gallery'
+import { getVideoSearchMetadata } from '@/lib/video-gallery'
 
 export { escapeXml } from '@/lib/xml'
 
@@ -66,6 +66,30 @@ export interface SitemapUrlEntry {
   priority: number
 }
 
+async function loadSitemapVideos() {
+  const limit = 100
+  async function loadPage(page: number) {
+    const response = await withTimeout(cmsService.getMediaVideos({ page, limit }), 8000, null)
+    const data = response?.data
+    if (!Array.isArray(data?.media_videos) || !Number.isSafeInteger(data.total) ||
+        data.total < 0 || (!data.media_videos.length && (page > 1 || data.total > 0))) {
+      throw new Error(`Unable to load video sitemap page ${page}`)
+    }
+    return data
+  }
+
+  const first = await loadPage(1)
+  if (!first.media_videos.length) return []
+
+  const videos = [...first.media_videos]
+  const lastPage = Math.ceil(first.total / first.media_videos.length)
+  for (let page = 2; page <= lastPage; page++) {
+    const data = await loadPage(page)
+    videos.push(...data.media_videos)
+  }
+  return videos
+}
+
 /**
  * Robustly fetch all dynamic catalog and CMS items with resilient timeouts
  */
@@ -74,14 +98,14 @@ export async function fetchSitemapRawData() {
     marketUpdates,
     products,
     categories,
-    videoRes,
+    mediaVideos,
     participationCats,
     footerData,
   ] = await Promise.all([
     withTimeout(cmsService.getAllMarketUpdatesStaticParams(1000).catch(() => []), 6000, []),
     withTimeout(tradingService.getAllProducts('en').catch(() => []), 6000, []),
     withTimeout(tradingService.getCategories('en', 200).catch(() => []), 6000, []),
-    withTimeout(cmsService.getMediaVideos({ page: 1, limit: 100 }).catch(() => null), 6000, null),
+    loadSitemapVideos().catch(() => []),
     withTimeout(cmsService.getAllParticipationCategoriesStaticParams(200).catch(() => []), 6000, []),
     withTimeout(cmsService.getFooter('en').catch(() => null), 6000, null),
   ])
@@ -90,7 +114,7 @@ export async function fetchSitemapRawData() {
     marketUpdates: Array.isArray(marketUpdates) ? marketUpdates : [],
     products: Array.isArray(products) ? products : [],
     categories: Array.isArray(categories) ? categories : [],
-    mediaVideos: Array.isArray(videoRes?.data?.media_videos) ? videoRes.data.media_videos : [],
+    mediaVideos,
     participationCats: Array.isArray(participationCats) ? participationCats : [],
     footerData,
   }
@@ -362,60 +386,41 @@ export async function generateLanguageSitemapXml(targetLang: SupportedLanguage):
 export async function generateVideoSitemapXml(): Promise<string> {
   const siteUrl = getSiteUrl()
   const assetsUrl = getAssetsUrl()
-  const imageBaseUrl = assetsUrl.endsWith('/') ? assetsUrl.slice(0, -1) : assetsUrl
+  const entries = new Map<string, string>()
 
-  let xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">`
+  for (const video of await loadSitemapVideos()) {
+    const slug = typeof video.slug === 'string' ? video.slug.trim().replace(/^\/+|\/+$/g, '') : ''
+    const { thumbnail, embedUrl, contentUrl, uploadDate } = getVideoSearchMetadata(video, assetsUrl)
+    const videoLocation = contentUrl || embedUrl
+    if (!slug || !thumbnail || !videoLocation) continue
 
-  try {
-    const videoRes = await withTimeout(cmsService.getMediaVideos({ page: 1, limit: 100 }).catch(() => null), 4000, null)
-    const mediaVideos = Array.isArray(videoRes?.data?.media_videos) ? videoRes.data.media_videos : []
-    const seenUrls = new Set<string>()
-    const seenSlugs = new Set<string>()
+    const locationTag = contentUrl ? 'video:content_loc' : 'video:player_loc'
 
-    for (const video of mediaVideos) {
-      const normalizedSlug = typeof video.slug === 'string' ? video.slug.trim().replace(/^\/+|\/+$/g, '') : ''
-      if (!normalizedSlug || seenSlugs.has(normalizedSlug)) continue
+    for (const lang of getEditorialLanguages(video)) {
+      const pageLoc = `${siteUrl}/${lang}/video-gallery/${encodeURIComponent(slug)}`
+      if (entries.has(pageLoc)) continue
 
-      const { videoUrl, youtubeId, thumbnail: thumbUrl } = getGalleryVideo(video, imageBaseUrl, `${siteUrl}/logo.png`)
-      const playerLoc = youtubeId
-        ? `https://www.youtube.com/embed/${youtubeId}`
-        : videoUrl.startsWith('http') ? videoUrl : null
-      if (!playerLoc) continue
+      const variant = getEditorialVariant(video, lang)
+      const title = variant.title || slug.replace(/-/g, ' ')
+      const description = variant.description || title
 
-      seenSlugs.add(normalizedSlug)
-
-      for (const lang of getEditorialLanguages(video)) {
-        const pageLoc = `${siteUrl}/${lang}/video-gallery/${encodeURIComponent(normalizedSlug)}`
-        if (seenUrls.has(pageLoc)) continue
-        seenUrls.add(pageLoc)
-
-        const variant = getEditorialVariant(video, lang)
-        const title = variant.title || normalizedSlug.replace(/-/g, ' ')
-        const description = variant.description || `Watch ${title} on AgriGuru Online.`
-        const pubDate = toIsoSafe(video.created_at)
-
-        xml += `
+      entries.set(pageLoc, `
   <url>
     <loc>${escapeXml(pageLoc)}</loc>
     <video:video>
-      <video:thumbnail_loc>${escapeXml(thumbUrl)}</video:thumbnail_loc>
+      <video:thumbnail_loc>${escapeXml(thumbnail)}</video:thumbnail_loc>
       <video:title><![CDATA[${sanitizeCdata(title)}]]></video:title>
       <video:description><![CDATA[${sanitizeCdata(description)}]]></video:description>
-      <video:player_loc>${escapeXml(playerLoc)}</video:player_loc>${pubDate ? `
-      <video:publication_date>${pubDate}</video:publication_date>` : ''}
+      <${locationTag}>${escapeXml(videoLocation)}</${locationTag}>${uploadDate ? `
+      <video:publication_date>${uploadDate}</video:publication_date>` : ''}
       <video:family_friendly>yes</video:family_friendly>
     </video:video>
-  </url>`
-      }
+  </url>`)
     }
-  } catch (error) {
-    console.error('Error generating video sitemap:', error)
   }
 
-  xml += `
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">${[...entries.values()].join('')}
 </urlset>`
-
-  return xml
 }

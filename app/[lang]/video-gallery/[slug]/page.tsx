@@ -1,6 +1,7 @@
 import { getEditorialAlternates, getEditorialDescription, getEditorialLanguages, getEditorialVariant } from '@/lib/editorial-metadata'
 import { formatSeoTitle } from '@/lib/seo-text'
-import { getGalleryVideo } from '@/lib/video-gallery'
+import { getGalleryVideo, getVideoSearchMetadata } from '@/lib/video-gallery'
+import { getYouTubeUploadDate } from '@/lib/youtube-upload-date'
 import type { Metadata } from 'next'
 import type { MediaVideoItem } from '@/types/videoGallery'
 import { notFound } from 'next/navigation'
@@ -13,10 +14,38 @@ import { getDictionary } from '../../dictionaries'
 import { getSafeLanguage, getSiteUrl, serializeJsonLd } from '@/lib/seo'
 import YouTubeEmbedPlayer from '@/components/ui/YouTubeEmbedPlayer'
 import VideoGalleryCard from '@/components/video-gallery/VideoGalleryCard'
-import { VideoLightboxClient } from '@/components/video-gallery/VideoLightboxClient'
 import Link from '@/components/ui/FastLink'
 
 export const revalidate = 60;
+
+async function VideoStructuredData({
+  video, imageBaseUrl, youtubeId, title, description,
+}: {
+  video: MediaVideoItem
+  imageBaseUrl: string
+  youtubeId: string | null
+  title: string
+  description: string
+}) {
+  const { thumbnail, embedUrl, contentUrl, uploadDate } = getVideoSearchMetadata(video, imageBaseUrl)
+  if (!thumbnail || (!embedUrl && !contentUrl)) return null
+
+  const verifiedDate = uploadDate ?? (youtubeId ? await getYouTubeUploadDate(youtubeId) : null)
+  if (!verifiedDate) return null
+
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{
+    __html: serializeJsonLd({
+      "@context": "https://schema.org",
+      "@type": "VideoObject",
+      name: title,
+      description,
+      thumbnailUrl: [thumbnail],
+      uploadDate: verifiedDate,
+      embedUrl,
+      contentUrl,
+    }),
+  }} />
+}
 
 export async function generateMetadata(
   props: { params: Promise<{ lang: string; slug: string }> }
@@ -80,15 +109,12 @@ async function VideoDetailContent({ video, slug, lang }: { video: MediaVideoItem
   const assetsUrl = getAssetsUrl();
   const defaultBaseUrl = assetsUrl.endsWith('/') ? assetsUrl : `${assetsUrl}/`;
 
-  const { videoUrl: rawVideoUrl, youtubeId, isShort, thumbnail: thumbUrl } = getGalleryVideo(
-    video, defaultBaseUrl, `${siteUrl}/logo.png`,
-  );
-  const embedUrl = youtubeId ? `https://www.youtube.com/embed/${youtubeId}` : undefined;
-  const title = getEditorialVariant(video, getSafeLanguage(lang)).title || slug.replace(/-/g, ' ')
+  const { videoUrl: rawVideoUrl, youtubeId, isShort } = getGalleryVideo(video, defaultBaseUrl);
+  const { thumbnail } = getVideoSearchMetadata(video, defaultBaseUrl);
+  const language = getSafeLanguage(lang);
+  const { title: localizedTitle, description } = getEditorialVariant(video, language);
+  const title = localizedTitle || slug.replace(/-/g, ' ')
   const shareUrl = `/${lang}/video-gallery/${video.slug}`;
-  const uploadIso = video.created_at
-    ? (!isNaN(new Date(video.created_at).getTime()) ? new Date(video.created_at).toISOString() : new Date().toISOString())
-    : new Date().toISOString();
 
   return (
     <>
@@ -102,7 +128,7 @@ async function VideoDetailContent({ video, slug, lang }: { video: MediaVideoItem
 
       <div className="mt-4 flex flex-col items-center">
         {/* Video Player Display */}
-        <div className={`w-full overflow-hidden rounded-2xl bg-black border border-border shadow-lg ${isShort ? 'max-w-sm aspect-[9/16]' : 'max-w-4xl aspect-video'}`}>
+        <div className={`w-full overflow-hidden rounded-2xl bg-black border border-border shadow-lg ${isShort ? 'max-w-[min(24rem,36svh)] aspect-[9/16]' : 'max-w-4xl aspect-video'}`}>
           {youtubeId ? (
             <YouTubeEmbedPlayer videoId={youtubeId} title={title} mutedAutoplay />
           ) : (
@@ -112,7 +138,7 @@ async function VideoDetailContent({ video, slug, lang }: { video: MediaVideoItem
               controls
               autoPlay
               muted
-              poster={video.image || video.video_thumbnail || video.thumbnail ? thumbUrl : undefined}
+              poster={thumbnail || undefined}
               playsInline
             />
           )}
@@ -129,9 +155,9 @@ async function VideoDetailContent({ video, slug, lang }: { video: MediaVideoItem
             </div>
           </div>
 
-          {video.description && (
+          {description && (
             <div className="mt-4 text-sm sm:text-base text-foreground/80 leading-relaxed whitespace-pre-line">
-              {video.description}
+              {description}
             </div>
           )}
         </div>
@@ -164,24 +190,23 @@ async function VideoDetailContent({ video, slug, lang }: { video: MediaVideoItem
                 {
                   "@type": "ListItem",
                   "position": 3,
-                  "name": video.title,
+                  "name": title,
                   "item": `${siteUrl}/${lang}/video-gallery/${slug}`,
                 },
               ],
             },
-            {
-              "@context": "https://schema.org",
-              "@type": "VideoObject",
-              "name": video.title,
-              "description": video.description || video.title,
-              "thumbnailUrl": [thumbUrl],
-              "uploadDate": uploadIso,
-              ...(rawVideoUrl ? { "contentUrl": rawVideoUrl } : {}),
-              ...(embedUrl ? { "embedUrl": embedUrl } : {}),
-            },
           ]),
         }}
       />
+      <Suspense fallback={null}>
+        <VideoStructuredData
+          video={video}
+          imageBaseUrl={defaultBaseUrl}
+          youtubeId={youtubeId}
+          title={title}
+          description={getEditorialDescription('video-gallery', language, title, description)}
+        />
+      </Suspense>
     </>
   );
 }
@@ -195,8 +220,6 @@ async function MoreVideos({ moreVideos, slug, lang, dict, imageBaseUrl }: {
 }) {
   const moreVideosRes = await moreVideos
   const otherVideos = (moreVideosRes?.data?.media_videos || []).filter((v) => v.slug !== slug).slice(0, 4);
-
-  const slides = otherVideos.map((video) => getGalleryVideo(video, imageBaseUrl));
 
   if (otherVideos.length === 0) return null
 
@@ -219,15 +242,14 @@ async function MoreVideos({ moreVideos, slug, lang, dict, imageBaseUrl }: {
           <div key={item.slug || idx} className="h-full flex flex-col">
             <VideoGalleryCard
               video={item}
-              index={idx}
               lang={lang}
               dict={dict}
+              imageBaseUrl={imageBaseUrl}
             />
           </div>
         ))}
       </div>
 
-      <VideoLightboxClient slides={slides} />
     </div>
   )
 }

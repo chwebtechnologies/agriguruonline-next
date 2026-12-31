@@ -189,7 +189,7 @@ async function generateNewsSitemap(part: number): Promise<string> {
 </urlset>\n`
 }
 
-async function sitemapResponse(name: string, generate: () => Promise<string>, cacheControl: string): Promise<Response> {
+export async function sitemapResponse(name: string, generate: () => Promise<string>, cacheControl: string): Promise<Response> {
   try {
     return new Response(await generate(), {
       headers: {

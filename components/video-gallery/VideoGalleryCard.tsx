@@ -3,7 +3,7 @@ import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton'
 import { ShareButton } from '@/components/ui/ShareButton'
 import type { VideoCategory, MediaVideoItem } from '@/types/videoGallery'
 import { getAssetsUrl } from '@/lib/api-utils'
-import { VideoTriggerClient } from './VideoTriggerClient'
+import Link from '@/components/ui/FastLink'
 
 interface VideoGalleryCardProps {
   video?: MediaVideoItem;
@@ -12,7 +12,6 @@ interface VideoGalleryCardProps {
   dict?: any;
   priority?: boolean;
   imageBaseUrl?: string;
-  index?: number;
 }
 
 export default function VideoGalleryCard({ 
@@ -22,7 +21,6 @@ export default function VideoGalleryCard({
   dict = {}, 
   priority = false, 
   imageBaseUrl,
-  index = 0
 }: VideoGalleryCardProps) {
   const item = video || (category as unknown as MediaVideoItem);
   if (!item) return null;
@@ -32,12 +30,17 @@ export default function VideoGalleryCard({
   const { youtubeId, thumbnail: imageUrl } = getGalleryVideo(item, imageBaseUrl || getAssetsUrl());
 
   // Always share the site's dedicated video page URL so social preview displays the video's thumbnail image
-  const shareUrl = `/${lang}/video-gallery/${item.slug}`;
+  const watchUrl = item.slug ? `/${lang}/video-gallery/${encodeURIComponent(item.slug)}` : undefined;
 
   return (
     <article className="group flex flex-col h-full rounded-2xl bg-card border border-border overflow-hidden shadow-xs hover:shadow-lg transition-all duration-300 hover:border-primary/50 relative">
-      {/* Trigger overlay to handle clicks and open video in lightbox */}
-      <VideoTriggerClient index={index} slug={item.slug} />
+      {watchUrl && (
+        <Link
+          href={watchUrl}
+          className="absolute inset-0 z-10 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+          aria-label={title}
+        />
+      )}
 
       <div className="w-full aspect-video relative overflow-hidden bg-card/30 block border-b border-border pointer-events-none">
         <ImageWithSkeleton
@@ -79,10 +82,7 @@ export default function VideoGalleryCard({
           </span>
 
           <div className="pointer-events-auto relative z-30">
-            <ShareButton 
-              title={title} 
-              url={shareUrl} 
-            />
+            {watchUrl && <ShareButton title={title} url={watchUrl} />}
           </div>
         </div>
       </div>

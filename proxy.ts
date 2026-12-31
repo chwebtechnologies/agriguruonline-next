@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import { executeRefreshToken } from '@/lib/auth-token';
 import { getCanonicalPublicSlug, SUPPORTED_LANGUAGES } from '@/lib/seo-policy';
 import { parseJwtPayload, sessionCookieNames } from '@/lib/auth-cookie';
+import { LEGACY_PRODUCT_SLUGS } from '@/lib/product-slug-utils';
 
 const locales: readonly string[] = SUPPORTED_LANGUAGES;
 const defaultLocale = 'en';
@@ -229,12 +230,21 @@ export async function proxy(request: NextRequest) {
   const flyer = /^\/flyer\/([^/]+)$/.exec(publicPath);
   const hasLegacyLocale = request.nextUrl.searchParams.has('lang_code');
   const supportsLegacyLocale = /^\/(?:(?:news|events|market-updates)(?:\/[^/]+)?|product\/[^/]+|category\/[^/]+(?:\/[^/]+)?)$/.test(publicPath);
+  const isLegacyCatalog = publicPath === '/category';
+  const productSlug = /^\/product\/([^/]+)$/.exec(publicPath)?.[1];
+  const replacementSlug = productSlug && Object.hasOwn(LEGACY_PRODUCT_SLUGS, productSlug)
+    ? LEGACY_PRODUCT_SLUGS[productSlug as keyof typeof LEGACY_PRODUCT_SLUGS]
+    : undefined;
   if (!isServerAction && (request.method === 'GET' || request.method === 'HEAD') &&
-      (flyer || (hasLegacyLocale && supportsLegacyLocale))) {
+      (flyer || isLegacyCatalog || replacementSlug || (hasLegacyLocale && supportsLegacyLocale))) {
     const targetLocale = pathnameHasLocale ? locale
       : legacyLocale && locales.includes(legacyLocale) ? legacyLocale : defaultLocale;
     const localizedUrl = request.nextUrl.clone();
-    localizedUrl.pathname = `/${targetLocale}${flyer ? `/market-updates/${flyer[1]}` : publicPath}`;
+    const targetPath = flyer ? `/market-updates/${flyer[1]}`
+      : isLegacyCatalog ? '/products'
+      : replacementSlug ? `/product/${replacementSlug}`
+      : publicPath;
+    localizedUrl.pathname = `/${targetLocale}${targetPath}`;
     localizedUrl.searchParams.delete('lang_code');
     return applyNewCookies(NextResponse.redirect(localizedUrl, 308));
   }

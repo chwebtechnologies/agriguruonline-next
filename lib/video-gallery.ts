@@ -52,4 +52,14 @@ export function getGalleryVideo(video: VideoFields, imageBaseUrl: string, fallba
   }
 }
 
+export function getVideoSearchMetadata(video: MediaVideoItem, imageBaseUrl: string) {
+  const { videoUrl, youtubeId, thumbnail } = getGalleryVideo(video, imageBaseUrl, '')
+  const embedUrl = youtubeId ? `https://www.youtube.com/embed/${youtubeId}` : undefined
+  const contentUrl = !youtubeId && /^https?:\/\//i.test(videoUrl) ? videoUrl : undefined
+  const date = video.created_at ? new Date(video.created_at) : null
+  const uploadDate = date && Number.isFinite(date.getTime()) ? date.toISOString() : undefined
+
+  return { thumbnail, embedUrl, contentUrl, uploadDate }
+}
+
 export type GalleryVideo = ReturnType<typeof getGalleryVideo>

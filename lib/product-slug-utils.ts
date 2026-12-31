@@ -3,6 +3,13 @@
  * Maps known commodity titles from trading inquiries/offers to their actual marketed product slugs.
  */
 
+export const LEGACY_PRODUCT_SLUGS = {
+  '5-irri-6-white-rice-long-grain-pakistan': 'irri6-white-rice-05',
+  'thai-parboiled-rice-5': 'parboiled-rice-05',
+  'swarna-white-rice-5-sortex': 'swarna-white-rice-05',
+  'swarna-parboiled-rice-5-sortex': 'swarna-parboiled-rice-05',
+} as const
+
 const KNOWN_PRODUCT_NAME_TO_SLUG: Record<string, string> = {
   '100% broken parboiled': '100-broken-parboiled-rice',
   'ir64 white rice 05%': 'ir64-white-rice-5-sortex',
@@ -28,17 +35,17 @@ const KNOWN_PRODUCT_NAME_TO_SLUG: Record<string, string> = {
   '1121 steam basmati rice': '1121-steam-basmati-rice',
   'sugandha sella basmati rice': 'sugandha-sella-basmati-rice',
   'sharbati sella rice': 'sharbati-sella-basmati-rice',
-  'irri6 white rice 05%': '5-irri-6-white-rice-long-grain-pakistan',
+  'irri6 white rice 05%': LEGACY_PRODUCT_SLUGS['5-irri-6-white-rice-long-grain-pakistan'],
   'irri6 white rice 25%': '25-irri6-white-rice-long-grain-pakistan',
-  'parboiled rice 05%': 'thai-parboiled-rice-5',
+  'parboiled rice 05%': LEGACY_PRODUCT_SLUGS['thai-parboiled-rice-5'],
   'hom mali rice 05%': 'hom-mali-rice-5',
   'white rice 05% broken': 'viet-white-rice-5-broken',
   'white rice 25% broken': 'viet-white-rice-25-broken',
   'white rice 100% broken': 'viet-white-rice-100-broken',
   'jasmin white rice 05%': 'jasmin-white-rice-5-broken',
   'swarna brown rice 05%': 'swarna-brown-rice-5-sortex',
-  'swarna white rice 05%': 'swarna-white-rice-5-sortex',
-  'swarna parboiled rice 05%': 'swarna-parboiled-rice-5-sortex',
+  'swarna white rice 05%': LEGACY_PRODUCT_SLUGS['swarna-white-rice-5-sortex'],
+  'swarna parboiled rice 05%': LEGACY_PRODUCT_SLUGS['swarna-parboiled-rice-5-sortex'],
   'swarna white rice 25%': 'swarna-white-rice-25-cleaned',
   'emata white rice 100%': 'emata-white-100-broken-b-12-sortes',
   'emata white rice 25%': 'emata-white-rice-25-broken',
