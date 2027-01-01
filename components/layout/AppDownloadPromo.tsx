@@ -81,7 +81,7 @@ export default function AppDownloadPromo({ copy }: { copy: Partial<PromoCopy> })
         ))}
       </div>
 
-      <ul aria-label={labels.connect_with_us} className="mt-3 flex flex-wrap justify-center gap-2 sm:gap-3 lg:mt-4">
+      <ul aria-label={labels.connect_with_us} className="mt-3 flex flex-wrap justify-center gap-1.5 sm:gap-3 lg:mt-4">
         {socials.map(({ name, icon, href, color }) => (
           <li key={name}>
             <a
@@ -89,9 +89,9 @@ export default function AppDownloadPromo({ copy }: { copy: Partial<PromoCopy> })
               aria-label={name}
               target="_blank"
               rel="noopener noreferrer"
-              className={`flex size-[44px] items-center justify-center rounded-full text-[16px] text-white shadow-sm transition-opacity hover:opacity-80 max-[430px]:size-[60px] max-[430px]:text-[20px] sm:text-lg ${color} ${focusRing}`}
+              className={`flex size-[44px] items-center justify-center rounded-full text-white shadow-sm transition-opacity hover:opacity-80 ${color} ${focusRing}`}
             >
-              <i className={`fa-brands ${icon}`} aria-hidden="true" />
+              <i className={`fa-brands ${icon} text-xl`} aria-hidden="true" />
             </a>
           </li>
         ))}

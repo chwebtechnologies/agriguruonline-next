@@ -155,7 +155,7 @@ function PayPalSubscriptionButtons({
   onApproveCallback: (subscriptionID: string, orderID: string) => Promise<void>;
   onErrorCallback: (err: any) => void;
   onCancelCallback: () => void;
-  onInitiateCallback?: () => void;
+  onInitiateCallback: (isCardPayment: boolean) => void;
 }) {
   const [{ isResolved, isRejected }] = usePayPalScriptReducer();
 
@@ -187,8 +187,8 @@ function PayPalSubscriptionButtons({
         color: 'gold',
         label: 'subscribe',
       }}
-      onClick={(_data, actions) => {
-        onInitiateCallback?.();
+      onClick={(data, actions) => {
+        onInitiateCallback(data.fundingSource === 'card');
         return actions.resolve();
       }}
       createSubscription={(_data, _actions) => {
@@ -221,7 +221,7 @@ export default function ConfirmationModal({
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [isPending, startTransition] = useTransition();
-  const [initiatingGateway, setInitiatingGateway] = useState<'paypal' | 'razorpay' | null>(null);
+  const [initiatingGateway, setInitiatingGateway] = useState<'paypal' | 'paypal-card' | 'razorpay' | null>(null);
   const [agreedToTerms, setAgreedToTerms] = useState(true);
   const [resolvedProfile, setResolvedProfile] = useState<any>(userProfile || null);
   // PayPal pre-fetched subscription ID — loaded automatically on modal open
@@ -1041,10 +1041,11 @@ export default function ConfirmationModal({
                       <PayPalScriptProvider options={paypalScriptOptions}>
                         <PayPalSubscriptionButtons
                           preCreatedSubscriptionId={paypalSubscriptionId || ''}
-                          onInitiateCallback={() => {
+                          onInitiateCallback={(isCardPayment) => {
                             paypalAttempt.current = beginSiteAttempt('checkout', { ...planAnalytics, gateway: 'paypal' });
                             trackFeatureEvent('begin_checkout', buildEcommercePayload('paypal'));
-                            setInitiatingGateway('paypal');
+                            // PayPal can expand its card form inside the payment buttons container.
+                            setInitiatingGateway(isCardPayment ? 'paypal-card' : 'paypal');
                           }}
                           onApproveCallback={async (subscriptionID, orderID) => {
                             const paymentAnalytics = { ...planAnalytics, gateway: 'paypal' };

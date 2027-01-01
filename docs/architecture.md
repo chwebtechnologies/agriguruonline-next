@@ -24,6 +24,8 @@ AgriGuru Online serves localized public market and editorial content alongside a
 | Analytics | `components/analytics/`, `lib/site-analytics.ts`, `lib/market-analytics.ts` | [Analytics runbook](website-analytics.md), [watchlist events](ga4-market-watchlist.md) |
 | Offline and push | `components/ui/ServiceWorkerRegister.tsx`, `app/~offline/`, `components/providers/NotificationProvider.tsx` | `public/sw.js`, `public/firebase-messaging-sw.js`, `lib/firebase.ts` |
 
+For guests, the header and menu link Free Trial, AI Predict, Alert Setups, and Market Reports to the localized Membership Plans page. Dashboard, My Inquiries, and My Contracts redirect guests to Login with the selected page as the return destination.
+
 Sign-in and registration continue directly to the selected destination. Once that page finishes loading in a visible tab, the notification provider requests native browser permission if permission is undecided. Dismissing the guest app offer can also queue a request for a signed-in visit. Leaving permission undecided allows one more invitation on a later signed-in visit at least seven days later. The signed-in header bell offers manual opt-in for browsers that require a user gesture. When permission is granted, the provider uses the existing authenticated FCM token action.
 
 ## Search indexing

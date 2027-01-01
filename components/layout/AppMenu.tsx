@@ -22,6 +22,7 @@ interface AppMenuProps {
   children?: React.ReactNode;
   align?: 'left' | 'right';
   profile?: any;
+  isAuthenticated?: boolean;
   dict?: any;
   isOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -32,6 +33,7 @@ export function AppMenu({
   children, 
   align = 'right', 
   profile,
+  isAuthenticated = false,
   isOpen: controlledIsOpen,
   onOpenChange,
   onOpenBecomeMemberModal,
@@ -136,6 +138,7 @@ export function AppMenu({
   const effectiveProfile = profile || (typeof window !== 'undefined' ? getUserFromClientCookie() : null);
   const isRegular = isRegularAccount(effectiveProfile);
   const isMember = isUserMember(effectiveProfile);
+  const membershipHref = `/${lang}/membership`;
 
   // Determine dynamic label for My Inquiries / My Offers
   const isSeller = getNormalizedType(effectiveProfile?.user_type) === 'seller' || getNormalizedType(effectiveProfile?.role) === 'seller';
@@ -153,13 +156,13 @@ export function AppMenu({
       { label: dict?.header?.freight_charts || 'Freight Rate', icon: 'fa-solid fa-chart-area', href: `/${lang}/freight-charts`, iconBg: 'bg-amber-500' },
     ],
     [
-      { label: dict?.header?.alerts || 'Alert Setups', icon: 'fa-solid fa-bell', href: `/${lang}/alerts`, iconBg: 'bg-rose-500' },
-      { label: dict?.header?.ai_predicts || 'AI Predicts', icon: 'fa-solid fa-microchip', href: `/${lang}/ai-predict`, iconBg: 'bg-purple-500' },
+      { label: dict?.header?.alerts || 'Alert Setups', icon: 'fa-solid fa-bell', href: isAuthenticated ? `/${lang}/alerts` : membershipHref, iconBg: 'bg-rose-500' },
+      { label: dict?.header?.ai_predicts || 'AI Predicts', icon: 'fa-solid fa-microchip', href: isAuthenticated ? `/${lang}/ai-predict` : membershipHref, iconBg: 'bg-purple-500' },
     ],
     [
       { label: dict?.header?.smart_docs || 'Smart Docs', icon: 'fa-solid fa-file-pen', href: `/${lang}/smart-docs`, iconBg: 'bg-cyan-500' },
       { label: dict?.my_contracts?.title || dict?.header?.instructions || 'My Contracts', icon: 'fa-solid fa-person-chalkboard', href: `/${lang}/my-contracts`, iconBg: 'bg-teal-500' },
-      { label: dict?.header?.market_reports || 'Market Reports', icon: 'fa-solid fa-file-contract', href: `/${lang}/market-reports`, iconBg: 'bg-sky-500' },
+      { label: dict?.header?.market_reports || 'Market Reports', icon: 'fa-solid fa-file-contract', href: isAuthenticated ? `/${lang}/market-reports` : membershipHref, iconBg: 'bg-sky-500' },
     ],
     [
       { label: dict?.header?.messages || 'Messages', icon: 'fa-solid fa-comment-dots', href: 'https://wa.me/918980131000?text=Hey%2C%20I%20want%20to%20connect%21', iconBg: 'bg-green-500' },
@@ -245,7 +248,7 @@ export function AppMenu({
 
             {/* Premium Upgrade Banner (Mobile & Tablet) */}
             <div className="lg:hidden flex justify-center my-1.5 mb-3.5">
-              <Link onClick={() => setIsOpen(false)} href={effectiveProfile ? `/${lang}/membership` : `/${lang}/login?redirectUrl=/${lang}/membership`} className="w-full max-w-xs mx-auto px-4 min-[390px]:px-8 bg-plan-platinum p-3 min-[390px]:p-3.5 rounded-full text-white font-black flex items-center justify-center gap-2 shadow-xl shadow-sky-900/20 active:scale-[0.98] transition-all relative overflow-hidden">
+              <Link onClick={() => setIsOpen(false)} href={membershipHref} className="w-full max-w-xs mx-auto px-4 min-[390px]:px-8 bg-plan-platinum p-3 min-[390px]:p-3.5 rounded-full text-white font-black flex items-center justify-center gap-2 shadow-xl shadow-sky-900/20 active:scale-[0.98] transition-all relative overflow-hidden">
                 <div className="absolute inset-0 opacity-[0.08] bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] mix-blend-overlay pointer-events-none z-0"></div>
                 <i className="fa-solid fa-crown text-white drop-shadow-md relative z-10 text-[13px] min-[390px]:text-[14px]"></i>
                 <span className="tracking-wider uppercase text-[12px] min-[390px]:text-[13px] relative z-10 drop-shadow-md whitespace-nowrap">

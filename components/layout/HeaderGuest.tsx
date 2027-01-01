@@ -26,7 +26,7 @@ interface HeaderGuestProps {
       search_placeholder: string
       home: string
       about_us: string
-      register_here: string
+      free_trial?: string
       menu: string
       insights?: string
       news?: string
@@ -214,6 +214,7 @@ export function HeaderGuestBase({
 
   const isHomeActive = pathname === `/${activeLang}` || pathname === `/` || pathname === `/${activeLang}/`
   const isAboutActive = pathname === `/${activeLang}/about-us` || pathname === `/about-us` || pathname === `/${activeLang}/about` || pathname === `/about`
+  const membershipHref = `/${activeLang}/membership`
   
   const [hideInsights, setHideInsights] = useState(false)
   const isMarketUpdatesActive = pathname === `/${activeLang}/market-updates` || pathname === `/market-updates`
@@ -242,7 +243,7 @@ export function HeaderGuestBase({
     search_placeholder: "Search Product",
     home: "Home",
     about_us: "About Us",
-    register_here: "Register Here",
+    free_trial: "Free Trial",
     menu: "Menu",
     categories: {
       rice: "Rice",
@@ -386,7 +387,7 @@ export function HeaderGuestBase({
                     <div className={`absolute ${activeLang === 'ar' ? 'right-0' : 'left-0'} mt-5 w-52 rounded-md bg-card border border-border p-1.5 shadow-xl transition-all duration-150 z-50 ${hideInsights ? 'hidden' : 'invisible opacity-0 group-hover:visible group-hover:opacity-100'}`}>
                       <Link href={`/${activeLang}/market-updates`} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isMarketUpdatesActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.market_updates || 'Latest Updates'}</Link>
                       <Link href={`/${activeLang}/news`} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isNewsActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.news || 'Global Agri News'}</Link>
-                      <Link href={`/${activeLang}/market-reports`} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isMarketReportsActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.market_reports || 'Market Reports'}</Link>
+                      <Link href={membershipHref} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isMarketReportsActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.market_reports || 'Market Reports'}</Link>
                       <Link href={`/${activeLang}/events`} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isEventsActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.events || 'Global Agri Events'}</Link>
                       <Link href={`/${activeLang}/video-gallery`} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isVideoGalleryActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.video_gallery || 'Video Gallery'}</Link>
                       <Link href={`/${activeLang}/participation-gallery`} onClick={() => setHideInsights(true)} className={`block px-3.5 py-2.5 text-sm font-semibold rounded transition-colors whitespace-nowrap ${isParticipationGalleryActive ? 'bg-primary text-white' : 'text-foreground hover:bg-muted hover:text-foreground'}`}>{dict.header.participation_gallery || 'Our Participation'}</Link>
@@ -407,10 +408,10 @@ export function HeaderGuestBase({
               ) : (
                 <div className="flex items-center gap-2 sm:gap-3">
                   <Link
-                    href={`/${activeLang}/register`}
+                    href={membershipHref}
                     className="h-10 px-5 hidden lg:inline-flex items-center justify-center rounded-lg bg-primary-gradient text-[15px] font-black text-white shadow-md hover:scale-105 active:scale-95 transition-all duration-200"
                   >
-                    {dict.header.register_here}
+                    {dict.header.free_trial || 'Free Trial'}
                   </Link>
                   <Link
                     href={`/${activeLang}/login`}

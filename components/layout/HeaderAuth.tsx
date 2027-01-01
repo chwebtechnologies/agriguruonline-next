@@ -517,7 +517,7 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
             <div className="flex items-center shrink-0 w-auto lg:min-h-12">
               {/* On Mobile & Tablet (< 1024px): Always show Hamburger Menu */}
               <div className="lg:hidden w-[38px] h-[38px] sm:w-[44px] sm:h-[42px] flex items-center shrink-0">
-                <AppMenu dict={dict} align="left" profile={profile} isOpen={isMenuOpen} onOpenChange={setIsMenuOpen} onOpenBecomeMemberModal={() => setIsBecomeMemberOpen(true)}>
+                <AppMenu dict={dict} align="left" profile={profile} isAuthenticated isOpen={isMenuOpen} onOpenChange={setIsMenuOpen} onOpenBecomeMemberModal={() => setIsBecomeMemberOpen(true)}>
                   <div className="flex items-center gap-2 text-foreground hover:text-primary p-1 -ml-1 rounded transition-colors w-[38px] h-[38px] sm:w-[44px] sm:h-[42px] justify-center cursor-pointer">
                     <i className="fa-solid fa-bars text-2xl sm:text-3xl flex items-center justify-center"></i>
                   </div>
@@ -526,7 +526,7 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
               {/* On Desktop / Laptop (>= 1024px): Only show Hamburger Menu when scrolled (replacing Logo) */}
               {isCompact && (
                 <div className="hidden lg:block">
-                  <AppMenu dict={dict} align="left" profile={profile} isOpen={isMenuOpen} onOpenChange={setIsMenuOpen} onOpenBecomeMemberModal={() => setIsBecomeMemberOpen(true)}>
+                  <AppMenu dict={dict} align="left" profile={profile} isAuthenticated isOpen={isMenuOpen} onOpenChange={setIsMenuOpen} onOpenBecomeMemberModal={() => setIsBecomeMemberOpen(true)}>
                     <div className="flex items-center gap-3 text-foreground hover:text-primary p-1.5 -ml-1.5 rounded transition-colors">
                       <i className="fa-solid fa-bars text-3xl"></i>
                       <span className="font-bold text-[21px] tracking-wide leading-none">{dict.header.menu}</span>
@@ -978,7 +978,7 @@ export function HeaderAuth({ token, dict, activeLang, categories: apiCategories,
         <div className="mx-auto w-full max-w-7xl flex items-center justify-between gap-6">
           {/* Left-aligned Menu Trigger */}
           <div className="shrink-0 border-e border-border pe-5 flex items-center">
-            <AppMenu dict={dict} align="left" profile={profile} isOpen={isMenuOpen} onOpenChange={setIsMenuOpen} onOpenBecomeMemberModal={() => setIsBecomeMemberOpen(true)}>
+            <AppMenu dict={dict} align="left" profile={profile} isAuthenticated isOpen={isMenuOpen} onOpenChange={setIsMenuOpen} onOpenBecomeMemberModal={() => setIsBecomeMemberOpen(true)}>
               <div className="flex items-center gap-3 text-foreground hover:text-primary p-1.5 -ml-1.5 rounded transition-colors">
                 <i className="fa-solid fa-bars text-3xl"></i>
                 <span className="font-bold text-[21px] tracking-wide leading-none">{dict.header.menu}</span>
