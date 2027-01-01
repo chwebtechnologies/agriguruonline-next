@@ -10,6 +10,7 @@ import { DateRangePicker } from '@/components/ui/DateRangePicker';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { ActionIndicationModal } from '@/components/ui/charts/ActionIndicationModal';
 import { InquiryDialog } from './InquiryDialog';
+import { parseInquiryPrice } from './inquiry-price';
 
 const inputClass = 'w-full min-w-0 bg-card border border-border px-4 py-2.5 text-sm font-semibold text-foreground placeholder:font-medium placeholder:text-muted-foreground outline-none transition-colors hover:border-brand-blue/50 focus:border-brand-blue focus:ring-1 focus:ring-brand-blue disabled:bg-muted disabled:cursor-not-allowed';
 const cancelClass = 'px-6 py-2.5 rounded-xl border border-border bg-card hover:bg-muted text-foreground font-semibold text-[15px] shadow-sm transition-colors disabled:opacity-50';
@@ -56,6 +57,7 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [error, setError] = useState('');
+  const [priceError, setPriceError] = useState('');
   const formId = useId();
   const isProduct = kind === 'product';
   const isOffer = isProduct && (options?.status === 'ready' ? options.isSeller : isSeller);
@@ -161,7 +163,12 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
     if (!canSubmit || !dates.start || !dates.end || submittingRef.current) return;
     const form = new FormData(event.currentTarget);
     const read = (name: string) => String(form.get(name) ?? '').trim();
-    const price = read('price');
+    const priceInput = read('price');
+    const price = parseInquiryPrice(priceInput);
+    if (priceInput && price === null) {
+      setPriceError('Please enter a valid amount greater than zero.');
+      return;
+    }
 
     submittingRef.current = true;
     const finish = beginSubmit();
@@ -176,7 +183,7 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
         linerTerm: read('linerTerm'),
         paymentTerm: read('paymentTerm'),
         quantity: Number(read('quantity')),
-        price: price ? Number(price) : null,
+        price,
         startDate: format(dates.start, 'yyyy-MM-dd'),
         endDate: format(dates.end, 'yyyy-MM-dd'),
         comment: read('comment'),
@@ -297,7 +304,23 @@ export function FreshInquiryModal({ kind, lang, isSeller, onClose, onSubmitResul
             {!isProduct && <TextField name="linerTerm" label="Liner Term" required />}
             <TextField name="paymentTerm" label="Payment Term" required />
             <Field label={isProduct ? 'Asking Price ($)' : 'Asking Freight Rate ($)'}>
-              {id => <input id={id} name="price" type="number" step="any" min="0" placeholder="Enter amount" data-inquiry-input className={`${inputClass} rounded-xl`} />}
+              {id => (
+                <>
+                  <input
+                    id={id}
+                    name="price"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Enter amount"
+                    onChange={() => setPriceError('')}
+                    aria-invalid={!!priceError}
+                    aria-describedby={priceError ? `${id}-error` : undefined}
+                    data-inquiry-input
+                    className={`${inputClass} rounded-xl aria-invalid:border-destructive`}
+                  />
+                  {priceError && <p id={`${id}-error`} role="alert" className="text-xs text-destructive">{priceError}</p>}
+                </>
+              )}
             </Field>
             <div className="md:col-span-2">
               <Field label="Additional Comment">

@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { toast } from 'sonner';
 import { assignLatestInquiryAction } from '@/app/actions/inquiries';
+import { getInquiryPriceRangeError, parseInquiryPrice } from '@/components/inquiries/inquiry-price';
 import { useScrollLock } from '@/lib/scroll-lock';
 
 export interface InquiryDetailsData {
@@ -61,6 +62,8 @@ export function InquiryNegotiationModal({
   useScrollLock(isOpen);
 
   const [counterPrice, setCounterPrice] = useState<string>('');
+  const [priceError, setPriceError] = useState('');
+  const priceId = useId();
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [failedProfileImage, setFailedProfileImage] = useState<string>();
@@ -73,6 +76,7 @@ export function InquiryNegotiationModal({
   useEffect(() => {
     if (!isOpen) {
       setCounterPrice('');
+      setPriceError('');
       setErrorMsg('');
     }
   }, [isOpen]);
@@ -99,6 +103,7 @@ export function InquiryNegotiationModal({
 
   const handlePriceChange = (val: string) => {
     setCounterPrice(val);
+    setPriceError('');
     setErrorMsg('');
   };
 
@@ -106,16 +111,15 @@ export function InquiryNegotiationModal({
     e.preventDefault();
     if (isSubmitting) return;
 
-    const numPrice = Number(counterPrice);
-    if (!Number.isFinite(numPrice) || numPrice <= 0) {
-      setErrorMsg(dict?.common?.enter_valid_price || 'Please enter a valid price');
+    const numPrice = parseInquiryPrice(counterPrice);
+    if (numPrice === null) {
+      setPriceError(dict?.common?.enter_valid_price || 'Please enter a valid price greater than zero.');
       return;
     }
 
-    if (minBid !== undefined && maxBid !== undefined && (numPrice < minBid || numPrice > maxBid)) {
-      setErrorMsg(
-        `Bid price must be between ${currencySymbol}${minBid} and ${currencySymbol}${maxBid}`
-      );
+    const rangeError = getInquiryPriceRangeError(numPrice, minBid, maxBid, currencySymbol);
+    if (rangeError) {
+      setPriceError(rangeError);
       return;
     }
 
@@ -258,7 +262,7 @@ export function InquiryNegotiationModal({
           </div>
 
           {/* Price Negotiation Section */}
-          <form onSubmit={handleSubmit} className="space-y-4 pt-1">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4 pt-1">
             
             {/* AgriGuru Price Offer Card */}
             <div className="space-y-1.5">
@@ -290,7 +294,7 @@ export function InquiryNegotiationModal({
             {/* Enter Your Asking Price Card */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between px-0.5">
-                <label className="block text-xs sm:text-[13px] font-bold text-foreground">
+                <label htmlFor={priceId} className="block text-xs sm:text-[13px] font-bold text-foreground">
                   Enter Your Asking Price
                 </label>
                 {minBid !== undefined && maxBid !== undefined && (
@@ -299,7 +303,7 @@ export function InquiryNegotiationModal({
                   </span>
                 )}
               </div>
-              <div className="w-full bg-foreground/[0.04] dark:bg-card border-2 border-primary focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 rounded-2xl p-2 sm:p-2.5 flex items-center gap-2.5 shadow-sm shadow-primary/10 transition-all">
+              <div className={`w-full bg-foreground/[0.04] dark:bg-card border-2 focus-within:ring-2 rounded-2xl p-2 sm:p-2.5 flex items-center gap-2.5 shadow-sm shadow-primary/10 transition-all ${priceError ? 'border-destructive focus-within:ring-destructive/20' : 'border-primary focus-within:ring-primary/20'}`}>
                 {/* User Avatar */}
                 <div className="w-8 h-8 overflow-hidden rounded-full bg-primary text-white flex items-center justify-center shrink-0 text-xs font-bold">
                   {profileImageUrl && profileImageUrl !== failedProfileImage ? (
@@ -319,19 +323,22 @@ export function InquiryNegotiationModal({
                     {currencySymbol}
                   </span>
                   <input
-                    type="number"
-                    step="any"
+                    id={priceId}
+                    type="text"
+                    inputMode="decimal"
                     value={counterPrice}
                     onChange={(e) => handlePriceChange(e.target.value)}
                     placeholder="Enter Your Asking Price"
-                    min={minBid}
-                    max={maxBid}
+                    aria-required="true"
+                    aria-invalid={!!priceError}
+                    aria-describedby={priceError ? `${priceId}-error` : undefined}
                     autoFocus
                     disabled={isSubmitting}
-                    className="w-full bg-transparent text-xs sm:text-sm font-bold text-foreground placeholder:text-muted-foreground/60 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="w-full bg-transparent text-xs sm:text-sm font-bold text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
                   />
                 </div>
               </div>
+              {priceError && <p id={`${priceId}-error`} role="alert" className="text-xs text-destructive font-medium px-1">{priceError}</p>}
             </div>
 
             {errorMsg && (

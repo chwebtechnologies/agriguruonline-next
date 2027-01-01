@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { useInquiryAnalytics } from '@/components/analytics/useInquiryAnalytics';
 import { InquiryDialog } from '@/components/inquiries/InquiryDialog';
+import { getInquiryPriceRangeError, parseInquiryPrice } from '@/components/inquiries/inquiry-price';
 import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { DateRangePicker } from '@/components/ui/DateRangePicker';
 import { fetchLoadingPorts, fetchDestinationPorts, fetchTradingPrice, submitTradingInquiry, fetchProductDetails } from '@/app/actions/product';
@@ -153,7 +154,8 @@ export function ProductInquiryModal({
   const [maxPrice, setMaxPrice] = useState<number | null>(null);
   const [currentPrice, setCurrentPrice] = useState<number | string>('');
   const [isFetchingPrice, setIsFetchingPrice] = useState(false);
-  const [priceError, setPriceError] = useState('');
+  const [priceTouched, setPriceTouched] = useState(false);
+  const priceId = useId();
 
   const shippingTermOptions = shippingTerms.length > 0 
     ? shippingTerms.map(t => ({ id: t.id, name: t.title || t.name }))
@@ -225,7 +227,10 @@ export function ProductInquiryModal({
   }, [formData.shipBy, formData.shippingTerm, formData.portOfLoading, productId, lang, shippingTerms]);
 
   useEffect(() => {
+    let active = true;
     const getPriceRange = async () => {
+      setMinPrice(null);
+      setMaxPrice(null);
       const destPortId = isFobSelected ? 'N/A' : formData.portOfDestination;
       if (
         formData.shipBy &&
@@ -247,7 +252,7 @@ export function ProductInquiryModal({
             lang_code: lang
           });
 
-          if (res && res.success && res.data) {
+          if (active && res && res.success && res.data) {
             const min = res.data.min_price_bid !== undefined ? res.data.min_price_bid : res.data.min_price;
             const max = res.data.max_price_bid !== undefined ? res.data.max_price_bid : res.data.max_price;
             const fetchedPrice = res.data.price;
@@ -257,34 +262,19 @@ export function ProductInquiryModal({
             if (fetchedPrice) {
               setCurrentPrice(fetchedPrice);
             }
-            
-            if (formData.offerPrice) {
-              const numVal = Number(formData.offerPrice);
-              if (min != null && max != null) {
-                if (numVal < min || numVal > max) {
-                  setPriceError(`Price must be between $${min} and $${max}`);
-                } else {
-                  setPriceError('');
-                }
-              }
-            }
-          } else {
-            setMinPrice(null);
-            setMaxPrice(null);
           }
         } catch (error) {
           console.error('Failed to fetch trading price', error);
         } finally {
-          setIsFetchingPrice(false);
+          if (active) setIsFetchingPrice(false);
         }
       } else {
-        setMinPrice(null);
-        setMaxPrice(null);
-        setPriceError('');
+        setIsFetchingPrice(false);
       }
     };
     
     getPriceRange();
+    return () => { active = false; };
   }, [
     formData.shipBy, 
     formData.shippingTerm, 
@@ -326,9 +316,18 @@ export function ProductInquiryModal({
   const isQuantityEnabled = isShipmentPeriodEnabled && !!dateRange.start && !!dateRange.end;
   const isPaymentTermEnabled = isQuantityEnabled && !!formData.quantity && !!formData.quantityUnit;
   const isOfferPriceEnabled = isPaymentTermEnabled && !!formData.paymentTerm;
+  const enteredPrice = parseInquiryPrice(formData.offerPrice);
+  const priceRangeError = enteredPrice === null ? '' : getInquiryPriceRangeError(enteredPrice, minPrice, maxPrice, '$');
+  let priceError = priceRangeError;
+  if (isOfferPriceEnabled && priceTouched && enteredPrice === null) {
+    priceError = formData.offerPrice.trim()
+      ? common.enter_valid_price || 'Please enter a valid price greater than zero.'
+      : 'Please enter a price.';
+  }
   const isCommentsEnabled = isOfferPriceEnabled && !!formData.offerPrice;
 
   const handleInputChange = (field: string, value: string) => {
+    if (field !== 'comments') setPriceTouched(field === 'offerPrice');
     setFormData(prev => {
       const next = { ...prev, [field]: value };
       if (field === 'shipBy') {
@@ -415,13 +414,13 @@ export function ProductInquiryModal({
     formData.quantity &&
     formData.quantityUnit &&
     formData.paymentTerm &&
-    formData.offerPrice &&
+    enteredPrice !== null &&
     !priceError &&
     !isFetchingPrice
   );
 
   const handleSubmit = async () => {
-    if (submittingRef.current) return;
+    if (!isFormValid || enteredPrice === null || submittingRef.current) return;
     submittingRef.current = true;
     setIsSubmitting(true);
     
@@ -470,7 +469,7 @@ export function ProductInquiryModal({
       loading_port_id: formData.portOfLoading,
       packing_type_id: formData.packingType,
       payment_term_id: formData.paymentTerm,
-      price_bid: Number(formData.offerPrice),
+      price_bid: enteredPrice,
       quantity: finalQuantity,
       quantity_type: finalQuantityType,
       shipment_end_date: dateRange.end ? formatDate(dateRange.end) : "",
@@ -735,6 +734,7 @@ export function ProductInquiryModal({
                 endDate={dateRange.end}
                 onChange={(start, end) => {
                   setDateRange({ start, end });
+                  setPriceTouched(false);
                   setFormData(prev => ({ ...prev, quantity: '', paymentTerm: '', offerPrice: '', comments: '' }));
                 }}
                 placeholder={common.select_shipment_period || "Select Shipment Period"}
@@ -820,34 +820,20 @@ export function ProductInquiryModal({
 
             {/* 12. Offer Price / Asking Price ($) */}
             <div className="space-y-1">
-              <label className={`text-sm font-semibold ${!isOfferPriceEnabled ? 'text-muted-foreground/60' : priceError ? 'text-red-500' : 'text-foreground'}`}>
+              <label htmlFor={priceId} className={`text-sm font-semibold ${!isOfferPriceEnabled ? 'text-muted-foreground/60' : priceError ? 'text-red-500' : 'text-foreground'}`}>
                 {actionType === 'sell' ? 'Offer Price ($)' : 'Asking Price ($)'} <span className="text-red-500 ml-0.5">*</span>
               </label>
-              <input 
-                type="number" 
-                min="0"
+              <input
+                id={priceId}
+                type="text"
+                inputMode="decimal"
                 placeholder="0"
                 value={formData.offerPrice}
-                onKeyDown={(e) => {
-                  if (e.key === 'e' || e.key === 'E' || e.key === '-' || e.key === '+') {
-                    e.preventDefault();
-                  }
-                }}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (Number(val) < 0) return;
-                  handleInputChange('offerPrice', val);
-                  if (val && minPrice !== null && maxPrice !== null) {
-                    const numVal = Number(val);
-                    if (numVal < minPrice || numVal > maxPrice) {
-                      setPriceError(`Price must be between $${minPrice} and $${maxPrice}`);
-                    } else {
-                      setPriceError('');
-                    }
-                  } else {
-                    setPriceError('');
-                  }
-                }}
+                onChange={(e) => handleInputChange('offerPrice', e.target.value)}
+                onBlur={() => setPriceTouched(true)}
+                aria-required="true"
+                aria-invalid={!!priceError}
+                aria-describedby={priceError ? `${priceId}-error` : undefined}
                 disabled={!isOfferPriceEnabled}
                 className={`w-full border rounded-xl px-4 py-2.5 text-sm font-semibold placeholder:text-muted-foreground/70 focus:outline-none transition-colors ${!isOfferPriceEnabled ? 'border-border opacity-60 cursor-not-allowed bg-muted text-muted-foreground' : priceError ? 'border-red-500 bg-red-500/10 text-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/50' : formData.offerPrice ? 'bg-brand-blue border-brand-blue text-white shadow-sm focus:border-brand-blue focus:ring-1 focus:ring-brand-blue' : 'bg-card text-foreground border-border focus:border-brand-blue focus:ring-1 focus:ring-brand-blue'}`}
               />
@@ -855,7 +841,7 @@ export function ProductInquiryModal({
                 <p className="text-xs text-brand-blue mt-1">Fetching price limits...</p>
               )}
               {priceError && (
-                <p className="text-xs text-red-500 mt-1">{priceError}</p>
+                <p id={`${priceId}-error`} role="alert" className="text-xs text-red-500 mt-1">{priceError}</p>
               )}
               {!priceError && minPrice !== null && maxPrice !== null && isOfferPriceEnabled && (
                 <p className="text-xs text-muted-foreground mt-1">Allowed range: ${minPrice} - ${maxPrice}</p>
