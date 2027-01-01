@@ -30,6 +30,7 @@ interface ConfirmationModalProps {
   onClose: () => void;
   orderDetails: InitiateUpgradeResponse | null;
   formValues?: OnboardingFormValues;
+  selectedCountryIso?: string;
   userProfile?: any;
   lang?: string;
 }
@@ -215,6 +216,7 @@ export default function ConfirmationModal({
   onClose,
   orderDetails,
   formValues,
+  selectedCountryIso,
   userProfile,
   lang = 'en',
 }: ConfirmationModalProps) {
@@ -277,6 +279,14 @@ export default function ConfirmationModal({
 
   // Extract and format prefill user information
   const effectiveProfile = resolvedProfile || userProfile;
+  const profileCountry = effectiveProfile?.country;
+  const countryIso = String(
+    selectedCountryIso ||
+      (typeof profileCountry === 'string' ? profileCountry : profileCountry?.iso2) ||
+      ''
+  ).trim().toUpperCase();
+  const dialingCode = String(effectiveProfile?.country_code || '').trim().replace(/^\+/, '');
+  const isIndiaCheckout = countryIso ? countryIso === 'IN' : dialingCode === '91';
   const rawPhone =
     effectiveProfile?.mobile_no ||
     effectiveProfile?.phone ||
@@ -285,12 +295,9 @@ export default function ConfirmationModal({
     '';
   let formattedContact = rawPhone ? String(rawPhone).trim() : '';
   if (formattedContact) {
-    const code = effectiveProfile?.country_code
-      ? String(effectiveProfile.country_code).trim().replace(/^\+/, '')
-      : '';
     if (!formattedContact.startsWith('+')) {
-      if (code && !formattedContact.startsWith(code)) {
-        formattedContact = `+${code}${formattedContact}`;
+      if (dialingCode && !formattedContact.startsWith(dialingCode)) {
+        formattedContact = `+${dialingCode}${formattedContact}`;
       }
     }
   }
@@ -303,7 +310,7 @@ export default function ConfirmationModal({
 
   // Function to initialize PayPal subscription ID automatically
   const initPayPal = async () => {
-    if (!paypalClientId || !planId || isFreeTrial) return;
+    if (!paypalClientId || !planId || isFreeTrial || isIndiaCheckout) return;
 
     const requestId = ++paypalRequestRef.current;
     setPaypalSubscriptionId(null);
@@ -407,7 +414,7 @@ export default function ConfirmationModal({
   }, [isOpen, lang]);
 
   useEffect(() => {
-    if (!isOpen || isFreeTrial || !planId) {
+    if (!isOpen || isFreeTrial || !planId || isIndiaCheckout) {
       setPaypalSubscriptionId(null);
       setPaypalError(null);
       return;
@@ -417,7 +424,7 @@ export default function ConfirmationModal({
     return () => {
       paypalRequestRef.current += 1;
     };
-  }, [isOpen, isFreeTrial, planId, isYearly, orderType, lang, usdAmount]);
+  }, [isOpen, isFreeTrial, planId, isYearly, orderType, lang, usdAmount, isIndiaCheckout]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -986,8 +993,13 @@ export default function ConfirmationModal({
                 </span>
               </div>
 
-              {/* 1. PayPal & International Cards (USD) - Hidden when Razorpay is initiating */}
-              {initiatingGateway !== 'razorpay' && (
+              {isIndiaCheckout && initiatingGateway !== 'razorpay' && (
+                <p className="text-xs text-muted-foreground">
+                  For payments within India, use Razorpay to pay in INR.
+                </p>
+              )}
+
+              {!isIndiaCheckout && initiatingGateway !== 'razorpay' && (
                 <div className="rounded-2xl border border-border bg-card/60 p-4 transition-all shadow-sm space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
@@ -1027,7 +1039,7 @@ export default function ConfirmationModal({
                       <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-xs text-destructive flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <i className="fa-solid fa-circle-exclamation shrink-0"></i>
-                          <span className="truncate">{paypalError}</span>
+                          <span role="alert" className="break-words">{paypalError}</span>
                         </div>
                         <button
                           type="button"
@@ -1120,10 +1132,9 @@ export default function ConfirmationModal({
                             paypalAttempt.current?.('failure', 'gateway');
                             paypalAttempt.current = null;
                             console.error('[PayPal Error]:', err);
-                            const errText = err?.message || (typeof err === 'string' ? err : 'PayPal encountered an error');
-                            toast.error(`PayPal Error: ${errText}`);
+                            setPaypalSubscriptionId(null);
+                            setPaypalError('PayPal checkout failed. You can retry or choose an available payment method.');
                             setInitiatingGateway(null);
-                            onClose();
                           }}
                           onCancelCallback={() => {
                             paypalAttempt.current?.('cancelled');
@@ -1139,8 +1150,7 @@ export default function ConfirmationModal({
                 </div>
               )}
 
-              {/* Divider between gateways - Hidden when Razorpay is initiating */}
-              {initiatingGateway !== 'razorpay' && (
+              {!isIndiaCheckout && initiatingGateway !== 'razorpay' && (
                 <div className="relative my-2 text-center">
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-border/60"></div>

@@ -699,6 +699,7 @@ export default function BecomeMemberClient({
             country_id: countryId,
             category: selectedCategoryIds,
           }}
+          selectedCountryIso={countryIso}
           userProfile={userProfile}
           lang={lang}
         />
