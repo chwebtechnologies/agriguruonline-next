@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import Image from 'next/image';
+import { toast } from 'sonner';
+import { assignLatestInquiryAction } from '@/app/actions/inquiries';
 import { useScrollLock } from '@/lib/scroll-lock';
 
 export interface InquiryDetailsData {
@@ -37,7 +40,9 @@ export interface InquiryDetailsData {
 interface InquiryNegotiationModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onSuccess: () => void;
   data: InquiryDetailsData | null;
+  profileImageUrl?: string;
   offerType: 'BUYER' | 'SELLER';
   lang: string;
   dict?: any;
@@ -46,7 +51,9 @@ interface InquiryNegotiationModalProps {
 export function InquiryNegotiationModal({
   isOpen,
   onClose,
+  onSuccess,
   data,
+  profileImageUrl,
   offerType,
   lang,
   dict = {},
@@ -56,7 +63,7 @@ export function InquiryNegotiationModal({
   const [counterPrice, setCounterPrice] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
+  const [failedProfileImage, setFailedProfileImage] = useState<string>();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -67,7 +74,6 @@ export function InquiryNegotiationModal({
     if (!isOpen) {
       setCounterPrice('');
       setErrorMsg('');
-      setIsSuccess(false);
     }
   }, [isOpen]);
 
@@ -79,6 +85,7 @@ export function InquiryNegotiationModal({
   const adminPrice = data.admin_price;
   const minBid = data.negotiation_bid_range?.min_price_bid;
   const maxBid = data.negotiation_bid_range?.max_price_bid;
+  const isSellerView = offerType === 'SELLER';
 
   const formatDate = (dateString?: string) => {
     if (!dateString) return '-';
@@ -97,37 +104,50 @@ export function InquiryNegotiationModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const numPrice = parseFloat(counterPrice);
+    if (isSubmitting) return;
 
-    if (isNaN(numPrice) || numPrice <= 0) {
+    const numPrice = Number(counterPrice);
+    if (!Number.isFinite(numPrice) || numPrice <= 0) {
       setErrorMsg(dict?.common?.enter_valid_price || 'Please enter a valid price');
       return;
     }
 
-    if (minBid !== undefined && maxBid !== undefined) {
-      if (numPrice < minBid || numPrice > maxBid) {
-        setErrorMsg(
-          `Bid price must be between ${currencySymbol}${minBid} and ${currencySymbol}${maxBid}`
-        );
-        return;
-      }
+    if (minBid !== undefined && maxBid !== undefined && (numPrice < minBid || numPrice > maxBid)) {
+      setErrorMsg(
+        `Bid price must be between ${currencySymbol}${minBid} and ${currencySymbol}${maxBid}`
+      );
+      return;
     }
 
+    const inquiryId = details?.id;
+    if (!inquiryId) {
+      setErrorMsg('Inquiry ID is required. Please reopen the listing and try again.');
+      return;
+    }
+
+    const fallbackError = 'Could not confirm your price submission. Please check your inquiries or offers before trying again.';
+    setErrorMsg('');
     setIsSubmitting(true);
-    setTimeout(() => {
+    try {
+      const result = await assignLatestInquiryAction(inquiryId, numPrice, lang);
+      if (result.success) {
+        toast.success(dict?.common?.negotiation_submitted || (
+          isSellerView ? 'Offer submitted successfully!' : 'Inquiry submitted successfully!'
+        ));
+        onSuccess();
+      } else {
+        setErrorMsg(result.error || fallbackError);
+      }
+    } catch {
+      setErrorMsg(fallbackError);
+    } finally {
       setIsSubmitting(false);
-      setIsSuccess(true);
-      setTimeout(() => {
-        setIsSuccess(false);
-        onClose();
-      }, 1500);
-    }, 400);
+    }
   };
 
   // Logic: 
   // - On "Latest Inquiries for SELLER" (offerType === 'SELLER'): seller submits an offer -> "Submit Offer"
   // - On "Latest Offers for BUYER" (offerType === 'BUYER'): buyer submits an inquiry -> "Submit Inquiry"
-  const isSellerView = offerType === 'SELLER';
   const modalTitle = isSellerView
     ? (dict?.common?.submit_offer || 'Submit Offer')
     : (dict?.common?.submit_inquiry || 'Submit Inquiry');
@@ -139,7 +159,7 @@ export function InquiryNegotiationModal({
   const content = (
     <div 
       className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-sm overflow-y-auto"
-      onClick={onClose}
+      onClick={isSubmitting ? undefined : onClose}
     >
       <div 
         className="w-full max-w-2xl bg-card text-foreground border border-border rounded-2xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh] animate-in fade-in zoom-in-95 duration-200"
@@ -152,6 +172,7 @@ export function InquiryNegotiationModal({
           </h2>
           <button
             onClick={onClose}
+            disabled={isSubmitting}
             className="w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
             aria-label="Close"
           >
@@ -247,9 +268,11 @@ export function InquiryNegotiationModal({
               <div className="w-full bg-foreground/[0.04] dark:bg-card border border-border/80 rounded-2xl p-2.5 sm:p-3 flex items-center gap-3 shadow-2xs">
                 {/* AgriGuru Brand Avatar */}
                 <div className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center shrink-0 shadow-2xs">
-                  <img
+                  <Image
                     src="/logo.webp"
                     alt="AgriGuru"
+                    width={32}
+                    height={32}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -278,8 +301,18 @@ export function InquiryNegotiationModal({
               </div>
               <div className="w-full bg-foreground/[0.04] dark:bg-card border-2 border-primary focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 rounded-2xl p-2 sm:p-2.5 flex items-center gap-2.5 shadow-sm shadow-primary/10 transition-all">
                 {/* User Avatar */}
-                <div className="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center shrink-0 text-xs font-bold">
-                  <i className="fa-solid fa-user"></i>
+                <div className="w-8 h-8 overflow-hidden rounded-full bg-primary text-white flex items-center justify-center shrink-0 text-xs font-bold">
+                  {profileImageUrl && profileImageUrl !== failedProfileImage ? (
+                    <Image
+                      src={profileImageUrl}
+                      alt=""
+                      width={32}
+                      height={32}
+                      unoptimized
+                      onError={() => setFailedProfileImage(profileImageUrl)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : <i className="fa-solid fa-user" aria-hidden="true" />}
                 </div>
                 <div className="flex-1 min-w-0 flex items-center">
                   <span className="text-xs sm:text-sm font-bold text-foreground/60 mr-1.5 shrink-0">
@@ -294,7 +327,7 @@ export function InquiryNegotiationModal({
                     min={minBid}
                     max={maxBid}
                     autoFocus
-                    disabled={isSubmitting || isSuccess}
+                    disabled={isSubmitting}
                     className="w-full bg-transparent text-xs sm:text-sm font-bold text-foreground placeholder:text-muted-foreground/60 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                 </div>
@@ -302,17 +335,10 @@ export function InquiryNegotiationModal({
             </div>
 
             {errorMsg && (
-              <p className="text-xs text-destructive font-medium px-1 flex items-center gap-1.5">
+              <p role="alert" className="text-xs text-destructive font-medium px-1 flex items-center gap-1.5">
                 <i className="fa-solid fa-circle-exclamation"></i>
                 {errorMsg}
               </p>
-            )}
-
-            {isSuccess && (
-              <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2">
-                <i className="fa-solid fa-circle-check"></i>
-                {dict?.common?.negotiation_submitted || 'Your asking price has been submitted successfully.'}
-              </div>
             )}
 
             {/* Standard Theme Modal Action Buttons (Cancel / Submit) */}
@@ -327,7 +353,7 @@ export function InquiryNegotiationModal({
               </button>
               <button
                 type="submit"
-                disabled={isSubmitting || isSuccess}
+                disabled={isSubmitting}
                 className="px-6 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-primary text-white hover:bg-primary-hover transition-colors shadow-sm disabled:opacity-50 flex items-center gap-2 cursor-pointer active:scale-[0.98]"
               >
                 {isSubmitting && <i className="fa-solid fa-spinner fa-spin text-sm"></i>}

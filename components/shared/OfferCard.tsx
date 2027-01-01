@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import Link from '@/components/ui/FastLink';
-import Image from 'next/image';
 import ImageWithSkeleton from '@/components/ui/ImageWithSkeleton';
 import { useRouter } from 'next/navigation';
 import { getProductSlugByName } from '@/lib/product-slug-utils';
@@ -55,6 +54,7 @@ export function OfferCard({
 
   const [isNegotiationModalOpen, setIsNegotiationModalOpen] = useState(false);
   const [negotiationData, setNegotiationData] = useState<InquiryDetailsData | null>(null);
+  const [profileImageUrl, setProfileImageUrl] = useState<string>();
 
   const flagUrl = inquiry.product.country.flag?.startsWith('http')
     ? inquiry.product.country.flag
@@ -69,6 +69,7 @@ export function OfferCard({
   };
 
   const isForBuyer = offerType === 'BUYER';
+  const submissionsHref = `/${lang}/${isForBuyer ? 'my-inquiries' : 'my-offers'}?tab=product`;
   const buttonText = isForBuyer ? (dict?.common?.buy || 'Buy') : (dict?.common?.sell || 'Sell');
   const buttonColorClass = isForBuyer
     ? 'bg-[var(--brand-green)] hover:bg-[var(--brand-green-hover)] text-white'
@@ -119,16 +120,15 @@ export function OfferCard({
         return;
       }
 
-      // Scenario 2: NEGOTIATE -> Open Negotiation Details Table Modal
-      if (status === 'NEGOTIATE' && response?.data) {
-        setNegotiationData(response.data);
-        setIsNegotiationModalOpen(true);
+      if (status === 'ASSIGNED' && response.success) {
+        router.push(submissionsHref);
         return;
       }
 
-      // If success has details or direct negotiation
+      // Open the negotiation modal when the API returns inquiry details.
       if (response?.success && response?.data?.details) {
         setNegotiationData(response.data);
+        setProfileImageUrl(response.profileImageUrl);
         setIsNegotiationModalOpen(true);
         return;
       }
@@ -262,7 +262,12 @@ export function OfferCard({
         <InquiryNegotiationModal
           isOpen={isNegotiationModalOpen}
           onClose={() => setIsNegotiationModalOpen(false)}
+          onSuccess={() => {
+            setIsNegotiationModalOpen(false);
+            router.push(submissionsHref);
+          }}
           data={negotiationData}
+          profileImageUrl={profileImageUrl}
           offerType={offerType}
           lang={lang}
           dict={dict}

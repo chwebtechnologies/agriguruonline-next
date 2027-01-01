@@ -1,5 +1,5 @@
 import { cache } from 'react';
-import { getTradingApiUrl, getSafeLang } from '@/lib/api-utils';
+import { getTradingApiUrl, getSafeLang, sanitizeErrorMessage } from '@/lib/api-utils';
 import { customFetch, customFetchJSON } from './fetcher';
 import type { Category } from '@/lib/category';
 
@@ -654,6 +654,29 @@ export const tradingService = {
         message: err.message || 'Failed to fetch details',
         data: null
       };
+    }
+  },
+
+  /** Submit the initial price for an inquiry or offer from the latest listings. */
+  assignLatestInquiry: async (inquiryId: string, price: number, token: string, lang: string) => {
+    const fallbackError = 'Could not confirm your price submission. Please check your inquiries or offers before trying again.';
+
+    try {
+      const res = await customFetch(`${getTradingApiUrl()}/trading-inquiry/latest/assign`, {
+        method: 'POST',
+        token,
+        headers: { 'Content-Type': 'application/json' },
+        params: { lang_code: lang, source: 'web' },
+        body: JSON.stringify({ inquiry_id: inquiryId, price }),
+        retryTransientErrors: false,
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && (json?.success === 1 || json?.success === true)) {
+        return { success: true };
+      }
+      return { success: false, error: sanitizeErrorMessage(json?.message || json?.error, fallbackError) || fallbackError };
+    } catch {
+      return { success: false, error: fallbackError };
     }
   },
 

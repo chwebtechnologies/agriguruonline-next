@@ -1,9 +1,11 @@
 "use server";
 
-import { cookies } from "next/headers";
-import { getSafeLang } from "@/lib/api-utils";
+import { revalidatePath } from "next/cache";
+import { getAssetsUrl, getSafeLang } from "@/lib/api-utils";
 import { tradingService } from "@/lib/api";
 import { getValidAuthToken } from "@/lib/auth-token";
+import { resolveImageUrl } from "@/lib/image-utils";
+import { getUserProfile } from "@/lib/user-data";
 
 export interface ServerActionResponse {
   success: boolean;
@@ -48,6 +50,7 @@ export async function getLatestInquiryDetailsAction(
   data?: any;
   error?: string;
   isUnauthorized?: boolean;
+  profileImageUrl?: string;
 }> {
   try {
     if (!id) return { success: 0, message: "Inquiry ID is required" };
@@ -58,11 +61,48 @@ export async function getLatestInquiryDetailsAction(
     }
 
     const safeLang = getSafeLang(lang);
-    return await tradingService.getLatestInquiryDetails(id, token, safeLang);
+    const response = await tradingService.getLatestInquiryDetails(id, token, safeLang);
+    if (!response.data?.details || response.data.status === "ASSIGNED" || response.data.status === "NOT_VERIFIED") {
+      return response;
+    }
+
+    const { userProfile } = await getUserProfile(token, safeLang);
+    const profileImage = [userProfile?.profile_image, userProfile?.profile_picture, userProfile?.avatar]
+      .find((value): value is string => typeof value === "string" && Boolean(value.trim()))
+      ?.trim();
+    const profileImageUrl = profileImage && resolveImageUrl(
+      /^(https?:|\/\/)/i.test(profileImage) ? profileImage : `${getAssetsUrl()}/${profileImage.replace(/^\/+/, "")}`
+    );
+
+    return { ...response, profileImageUrl };
   } catch (err: any) {
     console.error("[getLatestInquiryDetailsAction] Exception:", err);
     return { success: 0, message: err.message || "Failed to fetch inquiry details" };
   }
+}
+
+export async function assignLatestInquiryAction(
+  inquiryId: string,
+  price: number,
+  lang: string = "en"
+): Promise<ServerActionResponse> {
+  if (typeof inquiryId !== "string" || !inquiryId.trim()) {
+    return { success: false, error: "Inquiry ID is required" };
+  }
+  if (!Number.isFinite(price) || price <= 0) {
+    return { success: false, error: "Valid price is required" };
+  }
+
+  const token = await getValidAuthToken();
+  if (!token) return { success: false, error: "Please sign in again to submit your price." };
+
+  const safeLang = getSafeLang(lang);
+  const result = await tradingService.assignLatestInquiry(inquiryId.trim(), price, token, safeLang);
+  if (result.success) {
+    revalidatePath(`/${safeLang}/my-inquiries`);
+    revalidatePath(`/${safeLang}/my-offers`);
+  }
+  return result;
 }
 
 /**
