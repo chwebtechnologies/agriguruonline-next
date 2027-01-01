@@ -30,7 +30,6 @@ interface ConfirmationModalProps {
   onClose: () => void;
   orderDetails: InitiateUpgradeResponse | null;
   formValues?: OnboardingFormValues;
-  selectedCountryIso?: string;
   userProfile?: any;
   lang?: string;
 }
@@ -216,7 +215,6 @@ export default function ConfirmationModal({
   onClose,
   orderDetails,
   formValues,
-  selectedCountryIso,
   userProfile,
   lang = 'en',
 }: ConfirmationModalProps) {
@@ -279,14 +277,6 @@ export default function ConfirmationModal({
 
   // Extract and format prefill user information
   const effectiveProfile = resolvedProfile || userProfile;
-  const profileCountry = effectiveProfile?.country;
-  const countryIso = String(
-    selectedCountryIso ||
-      (typeof profileCountry === 'string' ? profileCountry : profileCountry?.iso2) ||
-      ''
-  ).trim().toUpperCase();
-  const dialingCode = String(effectiveProfile?.country_code || '').trim().replace(/^\+/, '');
-  const isIndiaCheckout = countryIso ? countryIso === 'IN' : dialingCode === '91';
   const rawPhone =
     effectiveProfile?.mobile_no ||
     effectiveProfile?.phone ||
@@ -295,9 +285,12 @@ export default function ConfirmationModal({
     '';
   let formattedContact = rawPhone ? String(rawPhone).trim() : '';
   if (formattedContact) {
+    const code = effectiveProfile?.country_code
+      ? String(effectiveProfile.country_code).trim().replace(/^\+/, '')
+      : '';
     if (!formattedContact.startsWith('+')) {
-      if (dialingCode && !formattedContact.startsWith(dialingCode)) {
-        formattedContact = `+${dialingCode}${formattedContact}`;
+      if (code && !formattedContact.startsWith(code)) {
+        formattedContact = `+${code}${formattedContact}`;
       }
     }
   }
@@ -310,7 +303,7 @@ export default function ConfirmationModal({
 
   // Function to initialize PayPal subscription ID automatically
   const initPayPal = async () => {
-    if (!paypalClientId || !planId || isFreeTrial || isIndiaCheckout) return;
+    if (!paypalClientId || !planId || isFreeTrial) return;
 
     const requestId = ++paypalRequestRef.current;
     setPaypalSubscriptionId(null);
@@ -414,7 +407,7 @@ export default function ConfirmationModal({
   }, [isOpen, lang]);
 
   useEffect(() => {
-    if (!isOpen || isFreeTrial || !planId || isIndiaCheckout) {
+    if (!isOpen || isFreeTrial || !planId) {
       setPaypalSubscriptionId(null);
       setPaypalError(null);
       return;
@@ -424,7 +417,7 @@ export default function ConfirmationModal({
     return () => {
       paypalRequestRef.current += 1;
     };
-  }, [isOpen, isFreeTrial, planId, isYearly, orderType, lang, usdAmount, isIndiaCheckout]);
+  }, [isOpen, isFreeTrial, planId, isYearly, orderType, lang, usdAmount]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -993,13 +986,8 @@ export default function ConfirmationModal({
                 </span>
               </div>
 
-              {isIndiaCheckout && initiatingGateway !== 'razorpay' && (
-                <p className="text-xs text-muted-foreground">
-                  For payments within India, use Razorpay to pay in INR.
-                </p>
-              )}
-
-              {!isIndiaCheckout && initiatingGateway !== 'razorpay' && (
+              {/* 1. PayPal & International Cards (USD) - Hidden when Razorpay is initiating */}
+              {initiatingGateway !== 'razorpay' && (
                 <div className="rounded-2xl border border-border bg-card/60 p-4 transition-all shadow-sm space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
@@ -1150,7 +1138,8 @@ export default function ConfirmationModal({
                 </div>
               )}
 
-              {!isIndiaCheckout && initiatingGateway !== 'razorpay' && (
+              {/* Divider between gateways - Hidden when Razorpay is initiating */}
+              {initiatingGateway !== 'razorpay' && (
                 <div className="relative my-2 text-center">
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-border/60"></div>

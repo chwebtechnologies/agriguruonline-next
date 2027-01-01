@@ -16,7 +16,7 @@ Rebuild after changing either public variable. Exercise Apple login and registra
 
 ## Membership payments
 
-Membership checkout uses Razorpay in INR for India and offers PayPal in USD for international customers. The PayPal SDK client ID and environment must match the membership API's PayPal app. Rebuild the frontend after changing `NEXT_PUBLIC_PAYPAL_CLIENT_ID` or `NEXT_PUBLIC_PAYPAL_ENV`.
+Membership checkout offers Razorpay in INR and PayPal in USD. The PayPal SDK client ID and environment must match the membership API's PayPal app. Rebuild the frontend after changing `NEXT_PUBLIC_PAYPAL_CLIENT_ID` or `NEXT_PUBLIC_PAYPAL_ENV`.
 
 If PayPal shows a generic checkout error, check the provider error code. `PAYEE_ACCOUNT_LOCKED_OR_CLOSED` means PayPal is rejecting the receiving merchant account. Check the linked live business account in the PayPal Resolution Centre and verify that it can receive payments before retesting live checkout. [PayPal account limitations](https://www.paypal.com/in/cshelp/article/how-do-i-remove-a-limitation-from-my-account-help535)
 
