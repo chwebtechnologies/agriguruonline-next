@@ -68,7 +68,6 @@ export async function generateMetadata(props: {
     icons: {
       apple: '/logo.png',
     },
-    manifest: '/manifest.json',
   }
 }
 
@@ -152,7 +151,10 @@ export default async function LocalizedRootLayout(props: {
       suppressHydrationWarning
     >
       <head data-clarity-unmask="true">
-        <link rel="icon" href="/logo-128.png" type="image/png" sizes="128x128" />
+        <link rel="icon" href="/favicon.ico" sizes="48x48" />
+        <link rel="icon" href="/favicon-48x48.png" type="image/png" sizes="48x48" />
+        <link rel="icon" href="/favicon-96x96.png" type="image/png" sizes="96x96" />
+        <link rel="icon" href="/favicon-144x144.png" type="image/png" sizes="144x144" />
         <ServiceWorkerRegister lang={activeLang} />
         <script
           id="theme-initializer"

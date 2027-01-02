@@ -3,7 +3,12 @@ import '../globals.css';
 
 export const metadata: Metadata = {
   icons: {
-    icon: { url: '/logo-128.png', type: 'image/png', sizes: '128x128' },
+    icon: [
+      { url: '/favicon.ico', sizes: '48x48' },
+      { url: '/favicon-48x48.png', type: 'image/png', sizes: '48x48' },
+      { url: '/favicon-96x96.png', type: 'image/png', sizes: '96x96' },
+      { url: '/favicon-144x144.png', type: 'image/png', sizes: '144x144' },
+    ],
     apple: '/logo.png',
   },
 };

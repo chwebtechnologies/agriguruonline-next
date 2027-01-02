@@ -10,6 +10,18 @@ export function isChunkLoadError(error: unknown): boolean {
 }
 
 export function reloadAfterChunkFailure() {
+  reloadOnceAfterLoadFailure('chunk_load_failure')
+}
+
+export function reloadAfterPageLoadFailure(error: unknown) {
+  if (isChunkLoadError(error)) {
+    reloadAfterChunkFailure()
+  } else if (error instanceof Error && /^(network error|failed to fetch|load failed|networkerror when attempting to fetch resource\.?)$/i.test(error.message)) {
+    reloadOnceAfterLoadFailure('page_network_failure')
+  }
+}
+
+function reloadOnceAfterLoadFailure(description: string) {
   if (typeof window === 'undefined' || !navigator.onLine) return
 
   try {
@@ -21,6 +33,10 @@ export function reloadAfterChunkFailure() {
     return
   }
 
-  trackAnalyticsException('chunk_load_failure', true)
+  try {
+    trackAnalyticsException(description, true)
+  } catch {
+    // Analytics must not block recovery.
+  }
   window.location.reload()
 }

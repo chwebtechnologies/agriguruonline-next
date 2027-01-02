@@ -281,10 +281,10 @@ export async function proxy(request: NextRequest) {
   if (pathnameHasLocale) return applyNewCookies(NextResponse.next({ request: { headers: request.headers } }));
 
   if (pathname === '/') {
-    request.headers.set('x-homepage-locale', locale);
-    const localizedResponse = NextResponse.next({ request: { headers: request.headers } });
-    localizedResponse.headers.append('Vary', 'Accept-Language');
-    return applyNewCookies(localizedResponse);
+    // Keep the root homepage deterministic on the default locale so its canonical
+    // does not fluctuate with Accept-Language (x-default points to /en).
+    request.headers.set('x-homepage-locale', defaultLocale);
+    return applyNewCookies(NextResponse.next({ request: { headers: request.headers } }));
   }
 
   if (isUnlocalizedAlerts) {

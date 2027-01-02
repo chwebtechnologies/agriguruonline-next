@@ -20,10 +20,10 @@ Start the new release on a separate port with `npm start -- --port 3002` and che
 
 ### Search favicon and company logo
 
-The shared layout declares the square 128 × 128 favicon at `/logo-128.png` in the initial HTML `<head>`. The organization logo is `/logo.png`. Keep the favicon URL stable between releases.
+The shared layout declares Google-compliant square favicon multiples of 48px in the initial HTML `<head>`: `/favicon.ico` (16×16, 32×32, 48×48), `/favicon-48x48.png`, `/favicon-96x96.png`, and `/favicon-144x144.png`. The web manifest uses `/icon-192.png` (192×192) and `/logo.png` (512×512). The organization logo is `/logo.png`. Keep favicon URLs stable between releases.
 
-1. After deployment, verify that `https://agriguruonline.com/` redirects to `https://www.agriguruonline.com/` and that both the hostname root and `/en`, its canonical homepage, declare the same favicon. Check that `robots.txt` allows Googlebot to reach the homepage and Googlebot-Image to reach the asset.
-2. Check the exact `https://www.agriguruonline.com/logo-128.png` URL without query parameters. It should return HTTP 200 as `image/png` without an `X-Robots-Tag: noindex` directive. If Cloudflare serves a stale response with that directive, use [Custom Purge by URL](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/) for the affected URL and check it again. Apply the same check to `/logo.png`, `/favicon.ico` or `/social-preview/homepage.jpeg` if they are affected.
+1. After deployment, verify that `https://agriguruonline.com/` redirects to `https://www.agriguruonline.com/` and that both the hostname root and `/en`, its canonical homepage, declare the same favicon and canonical URL (`/en`). Check that `robots.txt` allows Googlebot to reach the homepage and Googlebot-Image to reach the favicon assets.
+2. Check `/favicon.ico`, `/favicon-48x48.png`, `/favicon-96x96.png`, and `/favicon-144x144.png` without query parameters. They should return HTTP 200 with an image content type, short revalidation cache headers, and no `X-Robots-Tag: noindex` directive. If Cloudflare serves a stale response, use [Custom Purge by URL](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/) for the affected URLs (`/favicon.ico`, `/logo.png`, `/logo-128.png`, `/social-preview/homepage.jpeg`) and check again.
 3. Use URL Inspection in Google Search Console to request a homepage recrawl. If the root is reported as an alternate URL, inspect and request indexing for `/en`. Google uses a single favicon for the hostname and refreshes it after crawling. [Google favicon guidelines](https://developers.google.com/search/docs/appearance/favicon-in-search)
 
 ### IndexNow
