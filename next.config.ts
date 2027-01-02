@@ -225,7 +225,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: '/:asset(favicon\\.ico|favicon-48x48\\.png|favicon-96x96\\.png|favicon-144x144\\.png|icon-192\\.png|logo-128\\.png|logo\\.png|social-preview/homepage\\.jpeg)',
+        source: '/:asset(favicon\\.ico|favicon-48x48\\.png|favicon-96x96\\.png|favicon-144x144\\.png|apple-touch-icon\\.png|icon-192\\.png|logo-128\\.png|logo\\.png|social-preview/homepage\\.jpeg)',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, must-revalidate' }],
       },
     ];

@@ -9,7 +9,7 @@ export const metadata: Metadata = {
       { url: '/favicon-96x96.png', type: 'image/png', sizes: '96x96' },
       { url: '/favicon-144x144.png', type: 'image/png', sizes: '144x144' },
     ],
-    apple: '/logo.png',
+    apple: '/apple-touch-icon.png',
   },
 };
 

@@ -61,7 +61,6 @@ export default function ImageWithSkeleton({
     if (!img) return
     // Only mark loaded if image actually has positive natural dimensions
     if (img.complete && img.naturalWidth > 0) {
-      if (img.src) loadedImagesCache.add(img.src)
       setIsLoaded(true)
     }
   }, [])
@@ -70,11 +69,8 @@ export default function ImageWithSkeleton({
   // (e.g. from browser memory cache or HTTP disk cache)
   const setRef = useCallback((node: HTMLImageElement | null) => {
     imgRef.current = node
-    if (node && node.complete && node.naturalWidth > 0) {
-      if (node.src) loadedImagesCache.add(node.src)
-      setIsLoaded(true)
-    }
-  }, [])
+    checkComplete(node)
+  }, [checkComplete])
 
   useEffect(() => {
     const img = imgRef.current
@@ -90,10 +86,11 @@ export default function ImageWithSkeleton({
     }
   }, [resolvedSrc, checkComplete])
 
-  const handleLoad = useCallback(() => {
-    if (resolvedSrc) loadedImagesCache.add(resolvedSrc)
+  const handleLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
+    if (!event.currentTarget.naturalWidth) return
+    if (fallback !== 'logo') loadedImagesCache.add(resolvedSrc)
     setIsLoaded(true)
-  }, [resolvedSrc])
+  }
 
   const finalSrc = fallback === 'logo' ? FALLBACK_IMAGE : resolvedSrc
 
@@ -104,14 +101,20 @@ export default function ImageWithSkeleton({
     finalSrc.startsWith('http')
 
   const optimizeCdnImage = optimizeEditorialMedia && isEditorialCdnImage(resolvedSrc)
-  const shouldBeUnoptimized = fallback !== null || (unoptimized ?? (isCdn && !optimizeCdnImage))
+  const shouldBeUnoptimized = finalSrc === FALLBACK_IMAGE || fallback === 'original' || (unoptimized ?? (isCdn && !optimizeCdnImage))
+  const fallbackSizes = sizes || '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw'
+  // A lazy fill image can use its rendered width, including when the site is zoomed.
+  const imageSizes = fill && !priority && !shouldBeUnoptimized ? `auto, ${fallbackSizes}` : fallbackSizes
 
   const handleError = () => {
-    if (optimizeCdnImage && !shouldBeUnoptimized) {
+    if (finalSrc === FALLBACK_IMAGE) {
+      setIsLoaded(true)
+    } else if (!shouldBeUnoptimized) {
+      setIsLoaded(false)
       setFallback('original')
     } else {
+      setIsLoaded(false)
       setFallback('logo')
-      setIsLoaded(true)
     }
   }
 
@@ -130,7 +133,7 @@ export default function ImageWithSkeleton({
         fill={fill}
         width={fill ? undefined : (width || 400)}
         height={fill ? undefined : (height || 267)}
-        sizes={sizes || '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw'}
+        sizes={imageSizes}
         fetchPriority={priority ? 'high' : 'auto'}
         loading={priority ? 'eager' : 'lazy'}
         decoding={priority ? 'sync' : 'async'}

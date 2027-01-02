@@ -66,7 +66,7 @@ export async function generateMetadata(props: {
       creator: '@AgriGuruOnline',
     },
     icons: {
-      apple: '/logo.png',
+      apple: '/apple-touch-icon.png',
     },
   }
 }
